@@ -109,6 +109,8 @@ private:
         // SHOWDOWN.KillPoints: the killer's attribute points for a contender kill in the final field, the one death share the
         // final pays (App Spec §2.2).
         bool bShowdownKill = false;
+        // The AI-only final level floor (GrantShowdownLevelFloor): an exact XP top-up the final field admits.
+        bool bShowdownFloor = false;
 #if WITH_DEV_AUTOMATION_TESTS
         TArray<FName> DevLevelCards;
 #endif
@@ -125,6 +127,11 @@ private:
         const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason,
         const FString& LogDetail = FString());
     ALDGameMode* Mode() const;
+    // Once, in the first Transactions phase of the final field: every opponent AI below the highest contender level - 2
+    // (never below 1) takes the exact XP to reach that level, its level-ups paying points and card offers as usual. Human
+    // contenders never take it. False only on an authority fault.
+    bool GrantShowdownLevelFloor(const FLDGameplayWritePermit& Permit, FString& Error);
+    bool bShowdownFloorDone = false;
 #if WITH_DEV_AUTOMATION_TESTS
     // Commits every pending DEV grant in ticket order; false only on an authority fault.
     bool CommitDevGrants(const FLDGameplayWritePermit& Permit, FString& Error);

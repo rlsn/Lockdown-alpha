@@ -305,6 +305,22 @@
 - **研究工作台**（`ULDDevTestPanel`）：固定六页、零滚动，常驻无限技能、补满与重置冷却；整局与 AI 控件只向房主启用。
   构筑草稿与本人投影分离，读取和提交均经本人权威回执；预设文件不包含事务身份。遥测只在该页打开时每秒请求本人样本，不读取服务器隐藏状态。
   入口、预设范围与统计限制见[开发指南](../DEVELOPMENT.md#运行与联机)。
+- **构筑与终局演出**（Phase 2 体验批次，纯表现，不改规则与布局）：
+  - 配方首秀（S3，`LDHUDNext::FRecipeDebuts`）：某槽本局新凑成配方后首次命中敌人，头顶滑出 0.7 s 黑底金边斜体铭牌，每个配方每局一次；成方技能的瞄准环外沿叠细金脉冲；它实际铺下的技能区域外沿也叠细金呼吸边，所有观察者可见（观察 schema 49 的公开位 `FLDObservedProjectileView::bRecipe`，只出现在区域外观上）。
+  - 连锁徽章（S4，`LDHUDNext::FChainBadge`）：本人连锁达到 4 步及以上时操作条右上画斜切「N 连反应」，步数跳升时弹跳并升调，颜色取这条连锁最后一个带元素的步骤（`LDHudNext::ChainEndElement`：碎冰 / 冻结 / 冻伤冰、超载 / 导电电、融化 / 沼气火、雾水、发酵 / 腐蚀腐）；刷新本机连锁图鉴纪录时盖「★ 新收录」。
+  - 赛点与读条（A1）：赛点持章者的脊线席位牌改为流动金红描边，闸机与加速带呼吸加快；`TURF.DeliverKillAdvanceSec` 推条时闸机爆金环（`LDObjectiveProps::GateGlow`），读条最后 1 秒叠渐快上扬紧迫音（`LDHUDNext::DeliverUrgeBeat`）。
+  - 决胜封条（A2，`ULDResultReport::SealOf`）：分出冠军后结算横幅前先压暗四角，砸下 0.45 s 金底黑字斜封条，交章决胜写「绝杀交章 · 定局！」，超时写「终局落定！」；封条期间冠军镜头沿击杀推近的曲线再推近最多 12% 后回落（`LDCameraMotion::SealArmFactor`）。
+  - 背负物（A3，`LDObjectiveProps::CarryJostle`/`CarriedGlow`）：背章/背箱随移速颠簸；徽章过热时自发光转赤红并微颤；被掏兜叠层时背章歪晃一次并迸金点（只在攻击者本机可见）。
+- **拿牌、复盘与街区活体**（Phase 2 体验批次 3，纯表现，冻结构筑页只改 `OnPaint`/`RenderTransform`）：
+  - 拿牌飞槽（A4，`LDHudNext::FInstallWatch`/`InstallSlotOf`）：本人新装或换槽的牌从所选候选牌的左 / 中 / 右卡位（以面板中心为准，面板已关则屏幕中心；`LDHudNext::SlotFlightOrigin`）飞一颗光球 0.24 s 落入对应 `Q/W/E/D/体` 槽，光球取装入的元素色，否则取牌的属性色，再否则金色（`PickInk`）；落槽弹跳并扫光。
+  - 重随翻切（A5，`LDWorkshop`）：候选卡刷新时 160 ms 错峰横向翻转；翻出能直接凑成配方的牌时扫金光并响泛音（按 `Radar.Completes` 判断）。
+  - 档位觉醒（A6，`LDHudNext::RisenTiers`）：本人五维升档时胸前迸代表色光环，生命/劲条扫同色光，状态栏新档位图标回落并外框爆闪。
+  - 街具（B1，`ALDBreakableProp`）：受击未碎时无碰撞副本模型做 140 ms 阻尼侧倾（±3.5°）；引爆前最后 0.65 s 地面危险圈橙黄频闪。
+  - 声呐涟漪（B2）：迷雾外持章/背箱者的脉冲到达时，朝脉冲源方向扫一道 0.45 s 金色波前弧；只在脉冲时刻，本人携带时不画。
+  - Boss 与贩子（B3，`LDWorldLabels::BossPulse`/`GreetPeddler`）：画饼老板存活时脚下暗金双圈脉冲；本人进入二手贩子 6 m（离开 7.2 m 才复位）时铭牌弹一下并扫绿光。
+  - 死因透视（B4，`FLDDeathRecapView::Builds`）：服务器为回放窗口内每个选手攻击者记下其造成伤害最多的技能（`LDDamageRecap::MainSkills`，最多 6 位）当时的配方与构筑牌；悬停任一带构筑的攻击者行（或致命构筑行；致命者无自身构筑时显示致命构筑）弹出浮窗：★ 与斜体金字配方名，再逐张画 22 px 卡牌图标与牌名（无图标只写名字）。
+  - 构筑蓝图（B5，`ULDBlueprintPanel`/`LDBuildPin::PinLanes`）：蓝图改为牌面槽位、连线与金章；「钉为下局路标」时金印「已钉路标」砸落（`PinStampScale`）；连锁图鉴每条已发现连锁在文字下画一排步骤色块（元素色、击杀红、牌步灰，`LDHudNext::ChainStepInk`），块间以箭头相连。
+  - 房间与结算（B6）：席位切换准备时斜切闩锁合拢并扫光；结算左下 `Q/W/E/普他` 实伤 0.55 s 滚动涨条，输出第一的槽亮金边。
 
 ## 检查入口
 

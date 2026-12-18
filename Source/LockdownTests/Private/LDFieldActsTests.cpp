@@ -499,6 +499,22 @@ bool FLDFieldActsRestDummyTest::RunTest(const FString& Parameters)
     Unmoved.Step(5000, Foot, true, Ring, 1500, 1000);
     bGood &= TestTrue(TEXT("A hit that never moved it is judged short at the next still sample"),
         Unmoved.Step(5000 + 1000, Foot, false, Ring, 1500, 1000) == EStep::Judged && Unmoved.View.Phase == ELDRestDummyPhase::Short);
+    FLDRestDummyState Combo;
+    Combo.Reset(Foot, Ring);
+    Combo.Step(8000, Foot, true, Ring, 1500, 1000);
+    bGood &= TestTrue(TEXT("A push-less first tick waits out the lift-off grace instead of a 0 cm verdict"),
+        Combo.Step(8004, Foot, false, Ring, 1500, 1000) == EStep::None
+        && Combo.Step(8000 + LDRestDummy::LiftGraceMs - 1, Foot, false, Ring, 1500, 1000) == EStep::None);
+    bGood &= TestTrue(TEXT("The combo's later knock-back is tracked until the dummy stops"),
+        Combo.Step(8400, Foot + FVector(200, 0, 0), false, Ring, 1500, 1000) == EStep::None
+        && Combo.Step(8450, Foot + FVector(400, 0, 0), false, Ring, 1500, 1000) == EStep::None
+        && Combo.Step(8500, Foot + FVector(400, 0, 0), false, Ring, 1500, 1000) == EStep::Judged
+        && Combo.View.Phase == ELDRestDummyPhase::PushedOut);
+    FLDRestDummyState Dud;
+    Dud.Reset(Foot, Ring);
+    Dud.Step(9000, Foot, true, Ring, 1500, 1000);
+    bGood &= TestTrue(TEXT("Still unmoved once the grace ends, it is judged short"),
+        Dud.Step(9000 + LDRestDummy::LiftGraceMs, Foot, false, Ring, 1500, 1000) == EStep::Judged);
     return bGood;
 }
 

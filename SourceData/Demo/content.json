@@ -322,6 +322,7 @@
     },
     "SHOWDOWN.KillPoints": 2,
     "SHOWDOWN.OvertimeDailyRemainingSec": {"unit": "s", "value": 90},
+    "SHOWDOWN.EmblemPickupFloorSec": {"unit": "s", "value": 15},
     "SHOWDOWN.RespawnGateThreatCm": {"unit": "cm", "value": 4500},
     "SHOWDOWN.RespawnGateGuardCm": {"unit": "cm", "value": 1400},
     "SHOWDOWN.RespawnGateKeepCount": 2,
@@ -2712,11 +2713,7 @@
           "op": "dash_split",
           "distance": {
             "unit": "cm",
-            "value": 260
-          },
-          "duration": {
-            "unit": "s",
-            "value": 1
+            "value": 300
           }
         }
       ]
@@ -8742,7 +8739,8 @@
       "name_key": "card_double_dash.name",
       "name_text": "两段冲刺",
       "description_key": "card_double_dash.description",
-      "description_text": "冲刺分两段。",
+      "description_text": "冲刺多一层充能，单次冲刺[dash_split.distance]米。",
+      "detail_text": "每层独立回充，备用层不会过期",
       "icon_id": "icon_card_double_dash"
     },
     {

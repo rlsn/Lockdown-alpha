@@ -3622,13 +3622,16 @@ void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot
 // and the primary + secondary milestone stats. Accounts for the composed Q/W/E ratios (a face's own skill power
 // follows the build's lean), and
 // basic-attack/attack-speed/crit/mobility card & skill vocabulary, without excluding StatAgility.
+// OutOutputStat (optional) is the build's damage stat, strength or brains, always relevant: a goal naming a defensive or
+// agility stat would otherwise leave the body without damage and its camps would take minutes to clear.
 bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<int64>& OutPoints,
-    TArray<bool>& OutRelevant, int32& OutPrimaryStat, int32& OutSecondaryStat, FString& Error)
+    TArray<bool>& OutRelevant, int32& OutPrimaryStat, int32& OutSecondaryStat, FString& Error, int32* OutOutputStat = nullptr)
 {
     OutPoints.Reset();
     OutRelevant.Reset();
     OutPrimaryStat = INDEX_NONE;
     OutSecondaryStat = INDEX_NONE;
+    if (OutOutputStat) { *OutOutputStat = INDEX_NONE; }
     const auto& Content = Catalog.Get();
     if (Self.StatPoints.Num() != Content.Stats.Num())
     {
@@ -3793,6 +3796,23 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         }
         OutRelevant.Add(bRel);
         Weights.Add(bRel ? Weight : -1);
+    }
+
+    // The damage stat: brains for a build leaning on skill power, strength otherwise (basic attacks always scale with it).
+    {
+        const int32 StrengthStat = StatOrder.IndexOfByPredicate(
+            [](const FLDDemoStatDefinition* Stat) { return Stat->GetNativeId() == ELDDemoStatId::StatStrength; });
+        const int32 BrainsStat = StatOrder.IndexOfByPredicate(
+            [](const FLDDemoStatDefinition* Stat) { return Stat->GetNativeId() == ELDDemoStatId::StatBrains; });
+        const bool bBrains = OutRelevant.IsValidIndex(BrainsStat) && OutRelevant[BrainsStat]
+            && (APWeight > EffectiveStrengthWeight || !OutRelevant.IsValidIndex(StrengthStat) || !OutRelevant[StrengthStat]);
+        const int32 Output = bBrains ? BrainsStat : StrengthStat;
+        if (OutRelevant.IsValidIndex(Output) && !OutRelevant[Output])
+        {
+            OutRelevant[Output] = true;
+            Weights[Output] = 0;
+        }
+        if (OutOutputStat) { *OutOutputStat = Output; }
     }
 
     // The primary milestone stat is the heaviest relevant stat; a goal naming a stat overrides it afterwards (ApplyGoalStat).
@@ -4560,7 +4580,8 @@ bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
     TArray<bool> Relevant;
     int32 PrimaryStat = INDEX_NONE;
     int32 SecondaryStat = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    int32 OutputStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error, &OutputStat)) { return false; }
     ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
     Out.SetNumZeroed(Catalog.Get().Stats.Num());
     int64 Left = Self.UnspentPoints;
@@ -4580,13 +4601,16 @@ bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
     // Milestones count each stat's points with its installed cards' (LDMilestones): the primary stat takes its first two tiers,
     // then physique takes its first tier so no build fights on base health alone, then the primary climbs to its top tier
     // (experience ends with the last field segment and the top tier needs the most points); then the secondary takes its
-    // first and second tiers, and only then does the surplus spread over the relevant stats.
+    // first and second tiers, and only then does the surplus spread over the relevant stats. A primary that is not the
+    // damage stat (a goal naming physique, thick skin or agility) lets the damage stat take its first tier right after the
+    // primary's, so camps still fall at a normal pace.
     TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
     const TArray<const FLDDemoStatDefinition*> StatOrder = Catalog.Get().StatsInDesignOrder();
     const int32 PhysiqueStat = StatOrder.IndexOfByPredicate(
         [](const FLDDemoStatDefinition* Stat) { return Stat && Stat->GetNativeId() == ELDDemoStatId::StatPhysique; });
-    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {PrimaryStat, 2}, {PhysiqueStat, 1}, {PrimaryStat, LDMilestones::TopTier},
-        {SecondaryStat, 1}, {SecondaryStat, 2}};
+    const int32 DamageStat = OutputStat != PrimaryStat ? OutputStat : INDEX_NONE;
+    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {DamageStat, 1}, {PrimaryStat, 2}, {PhysiqueStat, 1},
+        {PrimaryStat, LDMilestones::TopTier}, {SecondaryStat, 1}, {SecondaryStat, 2}};
     for (const TPair<int32, int32>& Target : Goals)
     {
         const int32 Stat = Target.Key;
@@ -5518,7 +5542,8 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
     TArray<bool> Relevant;
     int32 PrimaryStat = INDEX_NONE;
     int32 SecondaryStat = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    int32 OutputStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error, &OutputStat)) { return false; }
     ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
     const FLDDemoMilestoneParameters& Milestone = Content.Parameters.Milestone;
     if (LDMilestones::Threshold(Milestone, 1) <= 0)
@@ -5527,7 +5552,8 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
         return false;
     }
     // Spare points per stat never cost a reached milestone tier (points with cards count): a primary or secondary stat keeps
-    // every point below its top tier, any other stat keeps its reached tier and gives the rest.
+    // every point below its top tier, the damage stat keeps every point below its first tier (AllocatePoints funds it next),
+    // any other stat keeps its reached tier and gives the rest.
     const TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
     TArray<int32> Tiers;
     TArray<int64> Spare;
@@ -5539,7 +5565,8 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
         const int32 Tier = LDMilestones::TierFor(Milestone, Progress[Index]);
         Tiers.Add(Tier);
         const int64 Above = Progress[Index] - LDMilestones::Threshold(Milestone, Tier);
-        const int64 Give = bTarget && Tier < LDMilestones::TopTier ? 0 : Tier > 0 ? Above : Points[Index];
+        const int64 Give = (bTarget && Tier < LDMilestones::TopTier) || (Index == OutputStat && Tier == 0) ? 0
+            : Tier > 0 ? Above : Points[Index];
         Spare[Index] = FMath::Clamp<int64>(FMath::Min(Give, Points[Index]), 0, MAX_uint8);
         SpareTotal += Spare[Index];
     }

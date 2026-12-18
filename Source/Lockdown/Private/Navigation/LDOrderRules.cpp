@@ -1,4 +1,5 @@
 #include "Navigation/LDOrderRules.h"
+#include "Combat/LDCombatSourceRules.h"
 
 int32 LDOrderRules::NearestCandidate(const TArray<FLDObservedUnitView>& Units, const FVector& FootCm,
     double RadiusCm, const FGuid& Self)
@@ -247,4 +248,18 @@ LDOrderRules::ECastFollowUp LDOrderRules::CastFollowUpStep(ELDOrderStatus Status
         return Failure==ELDOrderFailure::None && bTargetVisible ? ECastFollowUp::Attack : ECastFollowUp::Drop;
     default: return ECastFollowUp::Drop;
     }
+}
+bool LDOrderRules::BlinkRecastReady(int64 BlinkUntilMs, int64 ReadyAtMs, int32 Charges, int64 CooldownMs, int64 NowMs)
+{
+    return BlinkUntilMs>NowMs && ReadyAtMs>NowMs
+        && LDCombatSourceRules::ChargesReady(ReadyAtMs,NowMs,FMath::Max<int32>(Charges,1),CooldownMs)<=0;
+}
+
+LDOrderRules::ESkillPress LDOrderRules::SkillPressStep(bool bHeld, bool bSelf, bool bAimed, bool bFiresOnPress, bool bQuickCast,
+    bool bBlinkReady)
+{
+    if (!bHeld || bFiresOnPress) { return ESkillPress::Activate; }
+    if ((bSelf || bAimed) && bBlinkReady) { return ESkillPress::Blink; }
+    if (bSelf || (bAimed && bQuickCast)) { return ESkillPress::Hold; }
+    return ESkillPress::Activate;
 }

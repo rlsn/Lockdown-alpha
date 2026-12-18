@@ -19,6 +19,8 @@ namespace LDPathSteering
     constexpr double ElevationCornerMaxVerticalDiffCm=35.;
     // How much thinner than the body the detour's sweeps are (TryBlockerDetour): a body pressed into a prop starts inside it.
     constexpr double DetourContactSkinCm=2.;
+    // Blockers no wider than this (half-extent) are props whose footprint a detour may walk past end to end.
+    constexpr double DetourPropExtentCm=400.;
 
     // True when an intermediate corner Path[Index] (Index < Path.Num() - 1) has been reached/passed.
     // Approaching or leaving an elevation change (>15 cm) or standing on a sloped floor (<0.999 normal Z) requires

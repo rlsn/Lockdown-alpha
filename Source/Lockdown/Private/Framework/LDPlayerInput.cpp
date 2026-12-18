@@ -235,6 +235,8 @@ void ALDPlayerController::V05Back()
     if (RootUI->CloseTopModal()) { return; }
     // The winner moment: Esc ends only this machine's moment and opens the results page.
     if (SkipWinnerMoment()) { return; }
+    // S0: Esc while a skill key is held cancels that press with the cancel tick; its release then casts nothing.
+    if (HasAnyQuickCastHold() && CancelQuickCastHolds()) { LDAudioFeel::AimCancel(*this); CancelArmedCombat(); return; }
     if (CancelArmedCombat()) { return; }
     if (HUDUI && HUDUI->CancelStorage()) { return; }
     if (RootUI->CloseTopPanel()) { return; }
@@ -289,6 +291,15 @@ void ALDPlayerController::V05Pressed(FName Action)
         {
             if (ArmedEntry!=ELDCombatEntry::None)
             { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT dropped action=Select reason=over-ui armed=%u"),uint32(ArmedEntry)); }
+            return;
+        }
+        // S0: a left click while a skill key is held casts it at once by the release's own aim rules (a unit snaps near the
+        // pointer, a self skill heads to it), and its hold ends so the key's later release sends nothing more.
+        if (!bAttackMoveArmed && ArmedEntry!=ELDCombatEntry::None && IsQuickCastHolding(ArmedEntry))
+        {
+            const ELDCombatEntry HeldEntry=ArmedEntry;
+            ClearQuickCastHold(HeldEntry);
+            ExecuteQuickCastAim(HeldEntry);
             return;
         }
         // A dragged ground skill armed by its key: the left press pins its line, the left release lays it (V05Released).

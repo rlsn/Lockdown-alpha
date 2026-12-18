@@ -545,9 +545,21 @@ namespace LDHUD
         FString Tag;
         bool bFatal=false;
         bool bComposition=false;
+        // A composition row: the recipe its cards completed (display name; empty without one), the hover callout's title.
+        FString Recipe;
+        // B4 死因透视: the hover callout of any row that has a composition (the composition row: the fatal skill; an attacker
+        // row: the skill it hurt this life with most, FLDDeathRecapView::Builds). Cards are the card names (copies as ×N),
+        // CardIcons their icon ids in the same order (empty: no picture). bCallout false: hovering the row shows nothing.
+        bool bCallout=false;
+        FString CalloutSkill;
+        FString CalloutRecipe;
+        TArray<FString> CalloutCards;
+        TArray<FString> CalloutIcons;
         bool operator==(const FDeathAttackerRow& Other) const
         {return Name==Other.Name&&Seat==Other.Seat&&bCamp==Other.bCamp&&Amount==Other.Amount&&Share==Other.Share&&HealthShare==Other.HealthShare
-            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition;}
+            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition&&Recipe==Other.Recipe
+            &&bCallout==Other.bCallout&&CalloutSkill==Other.CalloutSkill&&CalloutRecipe==Other.CalloutRecipe&&CalloutCards==Other.CalloutCards
+            &&CalloutIcons==Other.CalloutIcons;}
     };
     struct FDamageListView
     {
@@ -784,6 +796,9 @@ namespace LDHUD
         // Opacity in [0,1] of an echo at NowMs (0 once faded).
         static float Alpha(const FEcho& Echo,int64 NowMs);
         void Reset(){Echoes.Reset();Last.Reset();}
+        // B2: counts every new pulse of a carried marker that is not live (the place it came from in WaveAt).
+        uint32 Waves=0;
+        FVector WaveAt=FVector::ZeroVector;
     private:
         struct FLast { int64 PulseAtMs=0; int64 PeriodMs=0; FVector At=FVector::ZeroVector; };
         TMap<uint64,FLast> Last;
@@ -846,11 +861,8 @@ namespace LDHUD
         int64 ReadyAtMs=0;        // this source's own track end on the authority clock
         int64 CooldownMs=0;       // duration last issued on this track, for the sweep only (one charge's recovery)
         int64 InstallmentMs=0;    // 分期: the part of CooldownMs the last release added for its momentum shortfall
-        int32 Charges=1;          // the skill's charges (LDCombatSourceRules::SkillCharges)
+        int32 Charges=1;          // the active's charges (LDCombatSourceRules::SkillCharges, D05's dash charges)
         int64 BlinkUntilMs=0;     // blink_back: the cooling key dashes back (free) until this authority time
-        // D05: the split dash's free later segments still open and until when; the slot reads ready with their count.
-        uint8 SplitLeft=0;
-        int64 SplitUntilMs=0;
         int64 QuickWitUntilMs=0;  // 脑子转得快: this skill's next release is cut until this authority time (0 = none)
         int32 RangeCm=0;          // the active's current reach (the dash distance for D)
         bool bControlled=false;   // an own control status forbids this entry kind
@@ -1656,6 +1668,8 @@ namespace LDHUD
         bool bRecipe=false;
     };
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
+    // The named recipe the own cards on a Q/W/E skill complete (the one ComposedIcon pictures); null when none or unknown.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery
     // (a landing, a flight, a targeted strike, a self cast). Empty for any other mode.
     LOCKDOWN_API FString DeliveryPlaceholderIcon(ELDDemoTargetMode Mode);

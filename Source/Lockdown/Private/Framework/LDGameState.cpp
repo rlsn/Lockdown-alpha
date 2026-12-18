@@ -109,6 +109,14 @@ void ALDGameState::SyncLockerMarker()
         Marker=World->SpawnActor<ALDLockerMarker>(Spawn);
         if (!Marker) { return; }
         LockerMarker=Marker;
+        // 3B: each shown locker draws its opening reach (EXPLORE.LockerRadiusCm) on the ground.
+        FString Error;
+        TSharedPtr<const FLDDemoContentSnapshot> Content;
+        if (LDDemoEntry::LoadRuntimeContent(Content,Error)&&Content)
+        {
+            const FLDDemoRational& Reach=Content->Get().Parameters.Explore.LockerRadiusCm;
+            Marker->SetReachCm(Reach.Denominator>0?double(Reach.Numerator)/double(Reach.Denominator):0.);
+        }
     }
     const ALDCaptureMarker* Flagpole=CaptureMarker.Get();
     Marker->Sync(PublicMatch,Flagpole?Flagpole->GetCenter():FVector::ZeroVector);
@@ -127,7 +135,9 @@ void ALDGameState::SyncHotspotSmoke()
     }
     int64 NowMs=PublicMatch.ServerNowMs;
     if (const ALDPlayerController* PC=World?Cast<ALDPlayerController>(World->GetFirstPlayerController()):nullptr) { PC->ReadDemoAuthorityTimeMs(NowMs); }
-    const bool bShow=bWatch&&LDCapture::HotspotSmokeLive(PublicMatch,NowMs);
+    // 3E: the ground band stays for the open hot zone; only the smoke column is the pre-opening warning.
+    const bool bShow=bWatch&&LDCapture::HotspotRingLive(PublicMatch,NowMs);
+    const bool bColumn=bShow&&LDCapture::HotspotSmokeLive(PublicMatch,NowMs);
     ALDHotspotSmokeMarker* Smoke=HotspotSmoke.Get();
     if (!bShow)
     {
@@ -143,7 +153,7 @@ void ALDGameState::SyncHotspotSmoke()
         HotspotSmoke=Smoke;
     }
     // Each hotspot centre stands on the ground it was planned on; the ring takes the segment's hot zone radius.
-    Smoke->Show(Rotation.Hotspots,double(Rotation.HotRadiusCm));
+    Smoke->Show(Rotation.Hotspots,double(Rotation.HotRadiusCm),bColumn);
 }
 
 void ALDGameState::SyncArenaFence()
@@ -191,14 +201,20 @@ bool ALDGameState::ShowsWorldEvents() const
 
 void ALDGameState::SyncAirdropMarker()
 {
+    SyncDropMarker(PublicMatch.Airdrop,AirdropMarker,AirdropMarkerFailedGeneration);
+    // 3A: the 外卖雨 daily's extra hotspot drop gets its own bag and ring, beside the field airdrop.
+    SyncDropMarker(PublicMatch.Daily.RainDrop,RainAirdropMarker,RainAirdropMarkerFailedGeneration);
+}
+
+void ALDGameState::SyncDropMarker(const FLDAirdropView& Drop,TWeakObjectPtr<ALDAirdropMarker>& Slot,uint32& FailedGeneration)
+{
     UWorld* World=GetWorld();
-    const FLDAirdropView& Drop=PublicMatch.Airdrop;
     const bool bShow=Drop.Phase!=ELDAirdropPhase::None&&ShowsWorldEvents();
-    ALDAirdropMarker* Marker=AirdropMarker.Get();
+    ALDAirdropMarker* Marker=Slot.Get();
     if (Marker&&(!bShow||Marker->GetGeneration()!=PublicMatch.Generation||Marker->GetSerial()!=Drop.Serial))
     {
         Marker->Destroy();
-        AirdropMarker.Reset();
+        Slot.Reset();
         Marker=nullptr;
     }
     if (!bShow) { return; }
@@ -207,7 +223,7 @@ void ALDGameState::SyncAirdropMarker()
         Marker->ShowPhase(Drop.Phase);
         return;
     }
-    if (AirdropMarkerFailedGeneration==PublicMatch.Generation) { return; }
+    if (FailedGeneration==PublicMatch.Generation) { return; }
     FString Error;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     double Radius=0;
@@ -223,18 +239,21 @@ void ALDGameState::SyncAirdropMarker()
     {
         if (Marker) { Marker->Destroy(); }
         if (Error.IsEmpty()) { Error=TEXT("The airdrop marker actor could not be spawned."); }
-        AirdropMarkerFailedGeneration=PublicMatch.Generation;
+        FailedGeneration=PublicMatch.Generation;
         UE_LOG(LogLDMatch,Error,TEXT("LD_AIRDROP_MARKER_UNAVAILABLE generation=%u %s"),PublicMatch.Generation,*Error);
         return;
     }
-    AirdropMarker=Marker;
+    Slot=Marker;
 }
 
 void ALDGameState::SyncEscortMarker()
 {
     UWorld* World=GetWorld();
     const FLDObjectiveView* Escort=LDFieldPacing::FindKind(PublicMatch.Objectives,ELDObjectiveKind::Escort);
-    const bool bShow=Escort&&Escort->Phase==ELDObjectivePhase::Open&&ShowsWorldEvents()&&World;
+    // 3D: the announced escort already shows where its box will appear (OriginCm).
+    const bool bAnnounced=Escort&&Escort->Phase==ELDObjectivePhase::Announced;
+    const bool bShow=Escort&&(Escort->Phase==ELDObjectivePhase::Open||bAnnounced)&&ShowsWorldEvents()&&World;
+    const FVector BoxAt=Escort?(bAnnounced?Escort->OriginCm:Escort->BoxCm):FVector::ZeroVector;
     const uint64 Serial=Escort?uint64(Escort->Serial):0;
     ALDAirdropMarker* Marker=EscortMarker.Get();
     if (Marker&&(!bShow||Marker->GetGeneration()!=PublicMatch.Generation||Marker->GetSerial()!=Serial))
@@ -244,7 +263,13 @@ void ALDGameState::SyncEscortMarker()
         Marker=nullptr;
     }
     if (!bShow) { return; }
-    if (Marker) { Marker->MoveTo(Escort->BoxCm); Marker->ShowEscortCrate(ALDAirdropMarker::EscortCrateShown(*Escort)); return; }
+    if (Marker)
+    {
+        Marker->MoveTo(BoxAt);
+        Marker->ShowEscortCrate(ALDAirdropMarker::EscortCrateShown(*Escort));
+        Marker->ShowEscortAnnounced(bAnnounced);
+        return;
+    }
     if (EscortMarkerFailedGeneration==PublicMatch.Generation) { return; }
     FString Error;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
@@ -257,7 +282,7 @@ void ALDGameState::SyncEscortMarker()
     FActorSpawnParameters Spawn;
     Spawn.ObjectFlags|=RF_Transient;
     Marker=Content?World->SpawnActor<ALDAirdropMarker>(Spawn):nullptr;
-    if (!Marker||!Marker->BuildEscort(Escort->BoxCm,Radius,PublicMatch.Generation,Serial,Error))
+    if (!Marker||!Marker->BuildEscort(BoxAt,Radius,PublicMatch.Generation,Serial,Error))
     {
         if (Marker) { Marker->Destroy(); }
         if (Error.IsEmpty()) { Error=TEXT("The escort box marker actor could not be spawned."); }
@@ -266,6 +291,7 @@ void ALDGameState::SyncEscortMarker()
         return;
     }
     Marker->ShowEscortCrate(ALDAirdropMarker::EscortCrateShown(*Escort));
+    Marker->ShowEscortAnnounced(bAnnounced);
     EscortMarker=Marker;
 }
 

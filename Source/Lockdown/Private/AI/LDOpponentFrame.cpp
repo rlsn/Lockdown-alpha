@@ -449,10 +449,9 @@ bool ReadOwnCombat(const FLDCombatOwnerView& Combat, int64 NowMs, FLDOpponentSel
         const bool bCharged = LDCombatSourceRules::ChargesReady(Entry.ReadyAtMs, NowMs, Entry.Charges, Entry.CooldownMs) > 0;
         const bool bSilenced = Entry.SourceKind == ELDCombatSourceKind::Learned && SilencedUntilMs > NowMs;
         Source.bReady = Entry.Unavailable == ELDCombatReject::None && bCharged && !bSilenced;
-        // The view keeps a cooling learned skill pressable inside its blink_back window (or its open split dash segment, which
-        // the policy does not press).
+        // The view keeps a cooling learned skill pressable inside its blink_back window.
         Source.bBlinkBack = Entry.SourceKind == ELDCombatSourceKind::Learned && Entry.Unavailable == ELDCombatReject::None
-            && !bCharged && !bSilenced && Entry.SplitLeft == 0;
+            && !bCharged && !bSilenced;
         Source.RangeCm = Entry.RangeCm;
         // The price the authority would take now (ALDCombatDirector::EffectiveMomentumCostP2: 脑子转得快's cut included), the one
         // every affordability check of the policy reads.

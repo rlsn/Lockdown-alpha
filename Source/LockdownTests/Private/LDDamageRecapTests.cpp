@@ -11,6 +11,7 @@
 #include "Internationalization/StringTableRegistry.h"
 #include "Misc/AutomationTest.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDRecapChain.h"
 #include "UI/LDResultReport.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
@@ -1071,7 +1072,44 @@ bool FLDDamageRecapControlSourcesTest::RunTest(const FString& Parameters)
     const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
     TestTrue(TEXT("The fatal cast's composition closes the attacker list"), List.Attackers.Num() == 2 && List.Attackers.Num() == List.Rows.Num()
         && List.Attackers.Last().bComposition && List.Attackers.Last().Name == TEXT("active_test_fatal") && List.Attackers.Last().Tag == TEXT("致命")
-        && List.Attackers.Last().Moves == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")}));
+        && List.Attackers.Last().Moves == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")}) && List.Attackers.Last().Recipe.IsEmpty());
+    // B4: the recipe those cards completed rides the composition row for the hover callout.
+    Recap.FatalRecipe = TEXT("recipe_test_combo");
+    const LDHUD::FDamageListView Recipe = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestTrue(TEXT("The composition row names the fatal recipe"), Recipe.Attackers.Num() == 2 && Recipe.Attackers.Last().bComposition
+        && Recipe.Attackers.Last().Recipe == TEXT("recipe_test_combo") && Recipe.Attackers[0].Recipe.IsEmpty());
+    TestTrue(TEXT("The composition row's callout names the fatal skill, recipe and cards once each"), Recipe.Attackers.Last().bCallout
+        && Recipe.Attackers.Last().CalloutSkill == TEXT("active_test_fatal") && Recipe.Attackers.Last().CalloutRecipe == TEXT("recipe_test_combo")
+        && Recipe.Attackers.Last().CalloutCards == TArray<FString>({TEXT("card_test_a×2"), TEXT("card_test_b")})
+        && Recipe.Attackers.Last().CalloutIcons.Num() == 2);
+
+    // B4 死因透视: every contender attacker's main crafted skill (the one that hurt most, basics never) carries its own callout.
+    Recap.Lines = {Line(Helper, Source(ELDCombatSourceKind::Learned, TEXT("active_test_main")), 7000),
+        Line(Helper, Source(ELDCombatSourceKind::Basic), 9000), Line(Helper, Source(ELDCombatSourceKind::Learned, TEXT("active_test_side")), 2000),
+        Line(Killer, Source(ELDCombatSourceKind::Learned, TEXT("active_test_fatal")), 5000), Line(TimelineVictim, Source(ELDCombatSourceKind::Learned, TEXT("active_test_self")), 900)};
+    const TArray<TPair<FGuid, FLDCombatSourceRef>> Mains = LDDamageRecap::MainSkills(Recap.Lines, TimelineVictim);
+    TestTrue(TEXT("Each contender attacker's main skill, in the lines' order, never the victim's own"), Mains.Num() == 2
+        && Mains[0].Key == Helper && Mains[0].Value.DefinitionId == TEXT("active_test_main") && Mains[1].Key == Killer
+        && Mains[1].Value.DefinitionId == TEXT("active_test_fatal"));
+    FLDRecapBuild HelperBuild;
+    HelperBuild.Attacker = Helper;
+    HelperBuild.Source = Source(ELDCombatSourceKind::Learned, TEXT("active_test_main"));
+    HelperBuild.Cards = {TEXT("card_test_b"), TEXT("card_test_b")};
+    HelperBuild.Recipe = TEXT("recipe_test_helper");
+    Recap.Builds = {HelperBuild};
+    const LDHUD::FDamageListView Builds = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    const int32 HelperRow = Builds.Attackers.IndexOfByPredicate([](const LDHUD::FDeathAttackerRow& Row) { return Row.CalloutSkill == TEXT("active_test_main"); });
+    TestTrue(TEXT("A non-fatal attacker row shows its own composition"), Builds.Attackers.IsValidIndex(HelperRow) && !Builds.Attackers[HelperRow].bComposition
+        && Builds.Attackers[HelperRow].CalloutRecipe == TEXT("recipe_test_helper")
+        && Builds.Attackers[HelperRow].CalloutCards == TArray<FString>({TEXT("card_test_b×2")})
+        && LDRecapChain::CalloutRowOf(Builds.Attackers, HelperRow) == HelperRow);
+    TArray<LDHUD::FDeathAttackerRow> Hover;
+    Hover.AddDefaulted(3);
+    Hover[1].bFatal = true;
+    Hover[2].bComposition = Hover[2].bFatal = Hover[2].bCallout = true;
+    TestTrue(TEXT("The fatal attacker without its own composition shows the fatal one; a plain row shows none"),
+        LDRecapChain::CalloutRowOf(Hover, 1) == 2 && LDRecapChain::CalloutRowOf(Hover, 0) == INDEX_NONE
+        && LDRecapChain::CalloutRowOf(Hover, 2) == 2 && LDRecapChain::CalloutRowOf(Hover, 5) == INDEX_NONE);
     return true;
 }
 
@@ -1315,6 +1353,9 @@ bool FLDDamageRecapSkillSlotPageTest::RunTest(const FString& Parameters)
         && ULDResultReport::SkillDamageText(Mine.P2[1], Mine.Share[1]) == TEXT("3,000 · 37%")
         && ULDResultReport::SkillDamageText(Mine.P2[3], Mine.Share[3]) == TEXT("0 · 0%"));
     const ULDResultReport::FSkillDamage Theirs = ULDResultReport::SkillDamageOf(Summary, Result, Rival);
+    TestTrue(TEXT("B6: the leading slot gets the gold edge, a seat that dealt nothing none"), ULDResultReport::TopSkillSlot(Mine) == 0
+        && ULDResultReport::TopSkillSlot(Theirs) == INDEX_NONE && ULDResultReport::SkillRollIn(ULDResultReport::SkillRollSeconds) == 1.f
+        && ULDResultReport::SkillRollIn(ULDResultReport::SkillRollSeconds * .5f) < 1.f);
     TestTrue(TEXT("A seat without final damage still reads the final field, all at zero"), Theirs.bAvailable && !Theirs.bWholeMatch
         && Theirs.TotalP2 == 0 && Theirs.P2[0] == 0 && Theirs.Share[0] == 0.f);
     FString Title, Subtitle;

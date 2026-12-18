@@ -60,10 +60,12 @@ bool FLDBreakablePropReviewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The first damage event is accepted"), Vehicle->AcceptDamage(Hit));
     TestFalse(TEXT("A second delivery from the same damage event is ignored"),Vehicle->AcceptDamage(Hit));
     TestEqual(TEXT("A van still needs two further hits"),Vehicle->HitsRemaining(),2);
-    TestTrue(TEXT("Second distinct hit accepted"),Vehicle->AcceptDamage(FGuid::NewGuid()));
+    const FGuid Striker=FGuid::NewGuid();
+    TestTrue(TEXT("Second distinct hit accepted"),Vehicle->AcceptDamage(FGuid::NewGuid(),false,Striker));
     TestFalse(TEXT("Second hit leaves the vehicle intact"),Vehicle->IsBroken());
     TestTrue(TEXT("Third distinct hit accepted"),Vehicle->AcceptDamage(FGuid::NewGuid()));
     TestTrue(TEXT("Third hit breaks the vehicle"),Vehicle->IsBroken());
+    TestEqual(TEXT("An unowned last hit leaves the break credited to the last contender who struck it"),Vehicle->Breaker(),Striker);
     TestFalse(TEXT("Debris has no collision"),Vehicle->Solid->IsQueryCollisionEnabled());
     TestFalse(TEXT("Damage cannot restart a broken prop's timer"), Vehicle->AcceptDamage(FGuid::NewGuid()));
     // P4-D: the debris clears after 2.5 s, but a broken prop still stands again only after its twenty seconds and the fade.

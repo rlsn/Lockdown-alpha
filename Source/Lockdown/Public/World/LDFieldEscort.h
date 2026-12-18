@@ -108,6 +108,8 @@ namespace LDFieldEscort
     // route, only where the route turns by at most PadSeatMaxTurnDeg over the footprint, and lies along the road within
     // PadSeatMaxAxisDeg of the route's chord (a grid route cuts a ramp's corner; the ramp runs straight down).
     constexpr double PadSeatSlideOfRadius = 4.;
+// A derived pad unseated within that slide looks again up to PadSeatWideSlideOfRadius radii either way along its route.
+constexpr double PadSeatWideSlideOfRadius = 8.;
     constexpr double PadSeatMaxTurnDeg = 20.;
     constexpr double PadSeatMaxAxisDeg = 45.;
     // A road's edges are looked for out to PadSeatReachOfRadius radii either side (a 400 cm street whose route hugs one kerb

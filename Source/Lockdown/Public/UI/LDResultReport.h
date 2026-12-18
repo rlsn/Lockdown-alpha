@@ -61,12 +61,21 @@ public:
     // How far (0..1) the row at Place has come in and how far the figures have counted, Age seconds into the reveal (<0: 1).
     static float RowIn(float Age,int32 Place);
     static float CountIn(float Age);
+    // B6: the slot panel's own roll (SkillRollSeconds, eased) and the slot that led a seat's skill damage (the highest positive
+    // figure, the first on ties; INDEX_NONE when nothing was dealt), which gets the gold sweep once rolled up.
+    static constexpr float SkillRollSeconds=.55f;
+    static float SkillRollIn(float Age);
+    static int32 TopSkillSlot(const FSkillDamage& Skills);
     // The winner moment's banner instead of the page, Age seconds into it (<0: the page).
     void SetMoment(float Age);
     bool IsShowingMoment() const {return MomentAge>=0.f;}
     // The banner's lines for a result (tests read them): the title, the champion's name (empty without one) and the reason:
     // the winning delivery's number (交了第N枚徽章), or the timeout criterion that decided (score, earlier score, sprays).
     static void MomentLines(const FLDResultView& Result,FString& OutTitle,FString& OutName,FString& OutReason);
+    // A2: the seal slammed down for SealSeconds before the winner banner: a delivery that decided it 「绝杀交章 · 定局！」,
+    // any other crowned end 「终局落定！」, none without a champion.
+    static FString SealOf(const FLDResultView& Result);
+    static constexpr float SealSeconds=.45f;
     // The page header's verdict before the gold 淫人王 (bCrowned) for a result and its champion's name.
     static FString VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned);
     // The design-space table rows the comparison picks from (probes press them through the real hit test).
@@ -181,7 +190,7 @@ private:
     // The frozen result the page was built from (the winner moment reads it).
     FLDResultView ShownView;
     float MomentAge=-1.f;
-    FString MomentTitle,MomentName,MomentReason;
+    FString MomentTitle,MomentName,MomentReason,MomentSeal;
     int32 WinnerSeat=INDEX_NONE;
     TArray<FString> StatNames;
     // The points that open milestone tiers 1-3.

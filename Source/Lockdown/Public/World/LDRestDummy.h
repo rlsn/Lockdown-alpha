@@ -24,6 +24,9 @@ namespace LDRestDummy
     LOCKDOWN_API bool ClearOfAggro(const FVector& SpotCm, double RingCm, TConstArrayView<FCircle> Circles);
     // Whether a dummy that came to rest at RestCm left the RingCm ring around HomeCm, and how far from home it stopped.
     LOCKDOWN_API bool PushedOut(const FVector& HomeCm, const FVector& RestCm, double RingCm, double& OutDistanceCm);
+    // A lit dummy that has not moved yet is not judged before this lift-off grace: a combo's first tick (or a status
+    // opener) carries no push, the knock-back lands on a later hit.
+    inline constexpr int64 LiftGraceMs = 350;
 }
 
 // One rest life's dummy as its owner reads it (FLDOwnerPacingView::RestDummy) and the judge's clock.
@@ -34,6 +37,8 @@ struct LOCKDOWN_API FLDRestDummyState
     int64 HitAtMs = 0;
     int64 SampledAtMs = 0;
     FVector LastFootCm = FVector::ZeroVector;
+    // Whether the lit dummy has moved at all since the hit; before that LDRestDummy::LiftGraceMs holds the judgement.
+    bool bLifted = false;
 
     enum class EStep : uint8 { None, Lit, Judged, ResetDue };
     // One boundary: a new hit of the owner's skill lights the ring (Standing -> Ring); a lit dummy whose foot no longer moved

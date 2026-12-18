@@ -1475,6 +1475,7 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.WarningRemainingMs = Fact->WarningRemainingMs;
         View.Elements = Fact->Elements;
         View.FlightVisual = Fact->FlightVisual;
+        View.bRecipe = Fact->bRecipe;
         View.Cue = Fact->Cue;
         View.CueAgePlusOneMs = Fact->Cue != 0 ? Fact->CueAgePlusOneMs : 0;
         View.CueFromCm = Fact->Cue == 0 ? FVector::ZeroVector

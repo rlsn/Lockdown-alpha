@@ -1081,7 +1081,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             {
                 Projectile.PropsStruck.Add(Prop);
                 const bool bStops = Prop->StopsShots();
-                if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId, Projectile.Payload.DemolishBp>0); }
+                if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId, Projectile.Payload.DemolishBp>0, Projectile.Payload.CreditOwner); }
                 if (!bStops) { continue; }
                 EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
                 // A flight stopped by a prop leaves what it carries beside the prop, on the ground there.
@@ -1784,22 +1784,46 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         LDDamageRecap::Timeline(Body.DamageLog,Body.ControlLog,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Body.Victim.EntityId,
             Death.Assisters,Death.RecapHits,Death.RecapControls);
         Death.RecapMaxHealthP2=Body.Resources.MaxHpP2;
+        // A crafted skill's composition on its holder: the build cards installed on it (one per copy) and their recipe.
+        const auto Compose=[&Content](const FLDCombatEntityRecord& Holder, FName SkillId, TArray<FName>& OutCards, FName& OutRecipe)
+        {
+            for (const FLDInstalledCardValue& Installed : Holder.Build.Cards)
+            {
+                const FLDDemoCardDefinition* Card=nullptr;
+                FString CardError;
+                if (OutCards.Num()<LDDamageRecap::MaxFatalCards && Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==SkillId
+                    && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build)
+                { OutCards.Add(Installed.CardId); }
+            }
+            if (OutCards.IsEmpty()) { return; }
+            const FLDDemoAbilityDefinition* Skill=nullptr;
+            FString SkillError;
+            if (Content->FindAbilityByName(SkillId,Skill,SkillError) && Skill)
+            {
+                if (const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::SkillRecipe(Holder.Projection,SkillId,Content->Get(),Skill->Target.Mode))
+                { OutRecipe=FName(*Recipe->Id); }
+            }
+        };
         // The fatal cast's composition, for the dead player alone: the killer's crafted skill and its installed build cards.
         if (Hit.Source.Kind==ELDCombatSourceKind::Learned && Hit.SourceBody.Victim.Kind==ELDVictimKind::Contender
             && Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Death.VictimContender)
         {
             if (const FLDCombatEntityRecord* Killer=FindRecord(Hit.SourceBody.Victim.EntityId))
             {
-                for (const FLDInstalledCardValue& Installed : Killer->Build.Cards)
-                {
-                    const FLDDemoCardDefinition* Card=nullptr;
-                    FString CardError;
-                    if (Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==Hit.Source.DefinitionId
-                        && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build)
-                    { Death.FatalCards.Add(Installed.CardId); }
-                }
+                Compose(*Killer,Hit.Source.DefinitionId,Death.FatalCards,Death.FatalRecipe);
                 if (!Death.FatalCards.IsEmpty()) { Death.FatalSource=Hit.Source; }
             }
+        }
+        // B4: every other contender in the window too, through the skill it hurt this life with most.
+        for (const TPair<FGuid,FLDCombatSourceRef>& Main : LDDamageRecap::MainSkills(Death.Recap,Death.VictimContender))
+        {
+            const FLDCombatEntityRecord* Holder=FindRecord(Main.Key);
+            if (!Holder) { continue; }
+            FLDRecapBuild Build;
+            Build.Attacker=Main.Key;
+            Build.Source=Main.Value;
+            Compose(*Holder,Main.Value.DefinitionId,Build.Cards,Build.Recipe);
+            if (!Build.Cards.IsEmpty()) { Death.RecapBuilds.Add(MoveTemp(Build)); }
         }
         if (!Hit.CreditOwner.IsValid() && Hit.SourceBody.Victim.Kind==ELDVictimKind::CampMember)
         {

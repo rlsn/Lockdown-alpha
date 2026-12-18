@@ -107,6 +107,26 @@ namespace LDObjectiveProps
     // The fixture's emissive feedback for a read: black when idle, a quick swell of RunningInk (the gate's gold, the dock's green)
     // while it runs, a slow live-red throb while it is held.
     LOCKDOWN_API FLinearColor ReadGlow(ERead Read, double Seconds, const FLinearColor& RunningInk);
+    // A1: the gate's glow: its read's (ReadGlow, gold), breathing faster while a match-point contender carries the emblem
+    // (an idle gate then throbs faint gold), plus a bright gold burst fading over GateBurstSeconds after a kill pushed the read
+    // on (FlashAge seconds since; negative = none).
+    constexpr double GateBurstSeconds = .5;
+    constexpr double MatchPointBreathScale = 1.6;
+    LOCKDOWN_API FLinearColor GateGlow(ERead Read, double Seconds, bool bMatchPoint, double FlashAge);
+    // A1: a read's due time moving earlier by more than this (same read serial) is a kill's push.
+    constexpr int64 GateBurstLeadMs = 200;
+    LOCKDOWN_API bool IsReadPushed(int64 SeenDueAtMs, int64 DueAtMs);
+
+    // A3: the carried item's motion on the back, on top of BackMount: a stride bounce (±CarryBounceCm at full run, scaled by
+    // the body's ground speed over CarryRunCmPerSec), a fast fine shiver while it overheats, and one sharp tilt fading over
+    // CarryJoltSeconds after a pickpocket stack (JoltAge seconds since; negative = none).
+    constexpr double CarryBounceCm = 3.;
+    constexpr double CarryRunCmPerSec = 600.;
+    constexpr double CarryJoltSeconds = .45;
+    struct FCarryJostle { double ZCm = 0.; double PitchDeg = 0.; double RollDeg = 0.; };
+    LOCKDOWN_API FCarryJostle CarryJostle(double Seconds, double SpeedCmPerSec, bool bOverheated, double JoltAge);
+    // The overheated emblem's glow on the back: a live-red shimmer instead of its gold.
+    LOCKDOWN_API FLinearColor CarriedGlow(double Seconds, bool bOverheated);
 
     // A locker that left the public view before its close (field progress T) was opened; one leaving at its close expired.
     LOCKDOWN_API bool LockerOpened(const FLDLockerView& LastSeen, int64 FieldNowT);

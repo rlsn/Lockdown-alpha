@@ -382,7 +382,7 @@ class ApprovedDemoData(unittest.TestCase):
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
             ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "100"),
             # PO 「好玩 2 倍」: the final-field kill points, overtime second hotspot, gate respawn guard and delivery kill advance.
-            ("SHOWDOWN.OvertimeDailyRemainingSec", "ms", "90"), ("SHOWDOWN.RespawnGateThreatCm", "cm", "4500"),
+            ("SHOWDOWN.OvertimeDailyRemainingSec", "ms", "90"), ("SHOWDOWN.EmblemPickupFloorSec", "ms", "15"), ("SHOWDOWN.RespawnGateThreatCm", "cm", "4500"),
             ("SHOWDOWN.RespawnGateGuardCm", "cm", "1400"), ("TURF.DeliverKillAdvanceSec", "ms", ".8"),
             ("COMBAT.DashCancelRecastSec", "ms", "1"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.8"), ("LIFE.SpawnChoiceSec", "ms", "6"),

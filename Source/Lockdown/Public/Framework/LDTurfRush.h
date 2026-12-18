@@ -19,7 +19,10 @@ struct FLDTurfRushParams
     // An emblem's whole life from its mint, carried or on the ground.
     int64 LifeMs = 0;
     double PickupRadiusCm = 0;
-    bool IsValid() const { return WinScore > 0 && DeliverMs > 0 && LifeMs > DeliverMs && PickupRadiusCm > 0; }
+    // SHOWDOWN.EmblemPickupFloorSec 换手保底: a contender picking up an emblem lying on the ground with less than this much
+    // life left tops it up to this much from the pickup, once per contender per emblem (0: never).
+    int64 PickupFloorMs = 0;
+    bool IsValid() const { return WinScore > 0 && DeliverMs > 0 && LifeMs > DeliverMs && PickupRadiusCm > 0 && PickupFloorMs >= 0; }
 };
 
 struct FLDTurfGate
@@ -28,6 +31,9 @@ struct FLDTurfGate
     FVector2D CentreCm = FVector2D::ZeroVector;
     double RadiusCm = 0;
     bool Contains(const FVector& FootCm) const { return FVector2D::DistSquared(FVector2D(FootCm), CentreCm) <= RadiusCm * RadiusCm; }
+    // A read already running at this gate keeps going while the foot stays within LDTurfRush::GateKeepCm beyond its rim
+    // (hysteresis: a dash's slide past the edge does not break it); a read only starts inside (Contains).
+    bool Keeps(const FVector& FootCm) const;
 };
 
 // A contender body as the boundary sees it. Seat is the roster position (the last pickup tiebreak). bZoneHeld: a rival's
@@ -41,6 +47,8 @@ struct FLDTurfBodySample
     bool bProtected = false;
     int32 Seat = 0;
     bool bZoneHeld = false;
+    // Knockbacks that landed on this body life so far (ALDCombatDirector::ReadKnockbackSerial); 0 where no combat runs.
+    uint64 PushSerial = 0;
 };
 
 // One emblem: carried (Carrier valid) or lying on the ground; it vanishes at ExpireAtMs, LifeMs from its mint. 交章读条停表:
@@ -55,6 +63,8 @@ struct FLDEmblem
     // 掏兜: each former carrier whose emblem was knocked down cannot pick it up again before his instant here; another
     // contender carrying or dropping it meanwhile does not end the lock.
     TMap<FGuid, int64> NoPickupUntilMs;
+    // The contenders whose pickup of this emblem already used its 换手保底 (FLDTurfRushParams::PickupFloorMs).
+    TSet<FGuid> FloorTakenBy;
     bool IsCarried() const { return Carrier.IsValid(); }
 };
 
@@ -71,6 +81,11 @@ struct FLDTurfDelivery
     bool bLeftGate = false;
     // Phase 2F: the hold comes from a rival's 画地为牢 zone (no rival stands in the gate).
     bool bZoneHeld = false;
+    // The reader's PushSerial when the read started. The keep tolerance only forgives his own momentum: once a knockback
+    // or pull lands during the read, only the gate's true rim holds it.
+    uint64 PushSerial = 0;
+    bool KeepsOn(const FLDTurfGate& Read, const FVector& FootCm, uint64 BodyPushSerial) const
+    { return BodyPushSerial == PushSerial ? Read.Keeps(FootCm) : Read.Contains(FootCm); }
 };
 
 struct FLDTurfScore
@@ -136,6 +151,8 @@ namespace LDTurfRush
     // The real-time cadence: the retired LiveMarker rule's marker (before Phase 2F's sonar pulse), and the live marker of a
     // carrier reading at a gate or overheated (FLDCarrierPing).
     constexpr int64 MarkerRefreshMs = 500;
+    // 交章防穿圈: how far past a gate's rim a running read (the final's emblem, F3's black box) still holds.
+    constexpr double GateKeepCm = 35.;
     // 跑没影: a carrier's feet since his pickup (instant, foot), oldest first.
     using FCarrierTrail = TArray<TPair<int64, FVector>>;
     // Adds the foot sampled at AtMs and keeps only the newest sample at least GhostMs old and everything after it.
@@ -291,7 +308,7 @@ public:
     // AtMs + RegrabMs. True when he carried one.
     bool Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out);
     // Remember even a brief exit between two boundary samples. Step settles it after lifetime and ownership changes.
-    void NoteFoot(const FGuid& Contender, const FVector& FootCm);
+    void NoteFoot(const FGuid& Contender, const FVector& FootCm, uint64 PushSerial);
     // A landed, unprotected stun breaks the current read, not ownership of the emblem.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // TURF.DeliverKillAdvanceSec: the read of Contender at a gate (held or running, still in its gate) gains AdvanceMs at once:

@@ -3,8 +3,10 @@
 #include "Vision/LDViewTypes.h"
 #include "World/LDFieldEscort.h"
 #include "World/LDFieldPacing.h"
+#include "World/LDObjectiveProps.h"
 #include "NiagaraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Materials/Material.h"
@@ -380,6 +382,32 @@ ALDCaptureMarker::ALDCaptureMarker()
     RootComponent = Ring;
     Base = LDGroundRing::Create(*this, TEXT("Base"));
     Base->SetupAttachment(Ring);
+    TargetPost = LDObjectiveProps::CreateFixture(*this, TEXT("SprayTargetPost"));
+    TargetPost->SetupAttachment(Ring);
+    TargetCan = LDObjectiveProps::CreateFixture(*this, TEXT("SprayTargetCan"));
+    TargetCan->SetupAttachment(Ring);
+}
+
+void ALDCaptureMarker::ShowSprayTarget()
+{
+    // 3E: the spray target on the centre, so a spray never paints thin air; the can lies at the post's foot, off its side.
+    constexpr double CanOffsetCm = 55.;
+    for (UStaticMeshComponent* Part : {TargetPost.Get(), TargetCan.Get()})
+    {
+        if (!Part) { continue; }
+        const bool bPost = Part == TargetPost.Get();
+        UStaticMesh* Mesh = Generation ? LDObjectiveProps::FindMesh(*this, bPost ? LDObjectiveProps::MiniflagBanner : LDObjectiveProps::EmblemSpraycan,
+            TEXT("the capture circle's spray target (none)")) : nullptr;
+        if (!Mesh || !LDObjectiveProps::Dress(*Part, Mesh)) { Part->SetVisibility(false); continue; }
+        const FTransform Placement = bPost ? FTransform::Identity : FTransform(FRotator(0., 35., 0.), FVector(CanOffsetCm, CanOffsetCm * .4, 0.));
+        Part->SetRelativeTransform(LDObjectiveProps::OnFootprint(Mesh->GetBoundingBox(), Placement));
+        Part->SetVisibility(true);
+    }
+}
+
+bool ALDCaptureMarker::IsSprayTargetShown() const
+{
+    return TargetPost && TargetPost->IsVisible() && TargetPost->GetStaticMesh();
 }
 
 bool ALDCaptureMarker::Build(const FVector& CenterCm, double RadiusCm, uint32 InGeneration, FString& Error)
@@ -408,6 +436,7 @@ bool ALDCaptureMarker::Build(const FVector& CenterCm, double RadiusCm, uint32 In
         if (LDGroundRing::BaseTrackTransforms(RadiusCm, Tracks)) { for (const FTransform& Track : Tracks) { Base->AddInstance(Track); } }
         if (BasePaint) { BasePaint->SetVectorParameterValue(TEXT("Tint"), LDGroundRing::ContestedGold()); }
     }
+    ShowSprayTarget();
     ShowState(ELDCircleState::NotOpen);
     Error.Reset();
     return true;
@@ -418,6 +447,7 @@ void ALDCaptureMarker::ShowState(ELDCircleState State)
     Shown = State;
     if (Paint) { Paint->SetVectorParameterValue(TEXT("Tint"), ViewerTint.IsSet() ? ViewerTint.GetValue() : ColorFor(State)); }
     ShowBand();
+    if (TargetPost && TargetPost->IsVisible()) { LDObjectiveProps::SetGlow(*TargetPost, ColorFor(State) * (State == ELDCircleState::NotOpen ? .05f : .3f)); }
 }
 
 void ALDCaptureMarker::ShowViewerTint(const FLinearColor* Ink)
@@ -451,5 +481,6 @@ int32 ALDCaptureMarker::GetBaseSegmentCount() const
 
 bool ALDCaptureMarker::IsPresentationOnly() const
 {
-    return LDGroundRing::IsPresentationOnly(Ring) && LDGroundRing::IsPresentationOnly(Base);
+    return LDGroundRing::IsPresentationOnly(Ring) && LDGroundRing::IsPresentationOnly(Base)
+        && LDGroundRing::IsPresentationOnly(TargetPost) && LDGroundRing::IsPresentationOnly(TargetCan);
 }

@@ -51,7 +51,8 @@ namespace LDObservation
     // 46 adds the 回春 MendAura and 补一脚 ChaseRing cue flags (Phase 2E, also own).
     // 47 adds a camp unit's bRestDummy (Phase 2B 弹簧假人) after bPeddler.
     // 48 adds the Reconnecting cue flag (P4-B 脱战保护: a disconnected contender parked untargetable after its settlement window).
-    constexpr uint32 Schema = 48;
+    // 49 adds an area's recipe mark (FLDObservedProjectileView::bRecipe, S3: a completed recipe laid it).
+    constexpr uint32 Schema = 49;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
@@ -354,6 +355,8 @@ struct FLDObservedProjectileView
     // A crafted flight's elements (LDObservation::MainElementOf packing); 0 for every other look.
     UPROPERTY() uint8 Elements = 0;
     UPROPERTY() uint8 FlightVisual = 0; // Only presentation flags for an authorized directional flight.
+    // S3 (schema 49): a skill area a completed recipe laid (LDObservation::IsRecipeAreaLook); its rim runs gold for everyone.
+    UPROPERTY() bool bRecipe = false;
     // LDObservation::ECreationCue and 1 + its age; 0 = none within the window. CueFromCm: where a move or a bounce came from.
     UPROPERTY() uint8 Cue = 0;
     UPROPERTY() uint16 CueAgePlusOneMs = 0;
@@ -542,6 +545,7 @@ struct FLDObservedProjectileFact
     uint32 WarningRemainingMs = 0;
     uint8 Elements = 0;
     uint8 FlightVisual = 0;
+    bool bRecipe = false;
     // LDObservation::ECreationCue within RecentHitWindowMs, 1 + its age and where it came from (0 = none).
     uint8 Cue = 0;
     uint16 CueAgePlusOneMs = 0;
@@ -577,6 +581,13 @@ struct FLDOwnerState
 
 namespace LDObservation
 {
+    // The looks a recipe mark may ride: a skill's standing area.
+    constexpr bool IsRecipeAreaLook(ELDObservedProjectileLook Look)
+    {
+        return Look == ELDObservedProjectileLook::AreaFire || Look == ELDObservedProjectileLook::AreaWater
+            || Look == ELDObservedProjectileLook::AreaMagic || Look == ELDObservedProjectileLook::AreaPlain;
+    }
+
     LOCKDOWN_API bool DecodeCoverageRuns(TConstArrayView<uint8> Runs, TArray<uint8>& Bits);
     // The bytes a coverage bitmap of CoverageBytes takes on the wire after its two-byte header: its runs, or the raw bitmap
     // when the runs would not be shorter. With Prior (same size) it measures the change Bits ^ Prior instead. Allocates nothing.

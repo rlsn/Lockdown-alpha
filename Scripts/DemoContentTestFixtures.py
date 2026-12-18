@@ -79,7 +79,7 @@ def content_fixture():
         ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.ReturnSec", "s", 4),
         ("REST.EntryReadyTimeoutSec", "s", 20), ("MATCH.WinnerMomentSec", "s", 4), ("MATCH.RematchCountdownSec", "s", 12), ("MATCH.RematchExtendSec", "s", 8),
         ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", 0.25), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", 0.15), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", 357), ("PRESENTATION.ThreatDisplaceCm", "cm", 150), ("PRESENTATION.ThreatFarCm", "cm", 400), ("PRESENTATION.ThreatFarDim", "ratio", 0.4), ("PRESENTATION.ThreatFrameLiftCm", "cm", 4), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", 0.8), ("PRESENTATION.FlightFastRatio", "ratio", 1.25), ("PRESENTATION.FlightSupersonicRatio", "ratio", 1.6), ("SHOWDOWN.KillMomentum", "momentum", 40),
-        ("SHOWDOWN.OvertimeDailyRemainingSec", "s", 60), ("SHOWDOWN.RespawnGateThreatCm", "cm", 3000), ("SHOWDOWN.RespawnGateGuardCm", "cm", 1000),
+        ("SHOWDOWN.OvertimeDailyRemainingSec", "s", 60), ("SHOWDOWN.EmblemPickupFloorSec", "s", 10), ("SHOWDOWN.RespawnGateThreatCm", "cm", 3000), ("SHOWDOWN.RespawnGateGuardCm", "cm", 1000),
         ("TURF.DeliverKillAdvanceSec", "s", 0.5), ("COMBAT.DashCancelRecastSec", "s", 0.75),
         ("LIFE.RespawnBaseSec", "s", 5), ("LIFE.RespawnPerLevelSec", "s", 0.75), ("LIFE.SpawnChoiceSec", "s", 5),
         ("OBJECTIVE.StartSec", "s", 50), ("OBJECTIVE.AnnounceLeadSec", "s", 8), ("OBJECTIVE.FlagWindowSec", "s", 25),

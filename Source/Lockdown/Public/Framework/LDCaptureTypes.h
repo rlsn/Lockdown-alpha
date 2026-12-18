@@ -617,6 +617,9 @@ namespace LDCapture
     // rotation with hotspots and a hot zone, a timed field segment running (not the final), and the field T inside
     // [SmokeFromT, SmokeUntilT).
     LOCKDOWN_API bool HotspotSmokeLive(const FLDPublicMatchView& View, int64 ServerNowMs);
+    // 3E: the hot zone's amber ground band stands from the smoke lead on for the rest of the segment's field (only the column
+    // folds away once the hotspot opens); none in a rest or the final.
+    LOCKDOWN_API bool HotspotRingLive(const FLDPublicMatchView& View, int64 ServerNowMs);
     // A match has at most this many contenders, so the scoreboard at most this many rows.
     inline constexpr int32 MaxScoreRows = LDMatchLifecycle::MaxContenders;
     LOCKDOWN_API bool ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error);

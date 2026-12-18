@@ -48,6 +48,7 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     Rush.DeliverMs = Settings.DeliverMs;
     Rush.LifeMs = Settings.EmblemLifeMs;
     Rush.PickupRadiusCm = Settings.PickupRadiusCm;
+    Rush.PickupFloorMs = Settings.EmblemPickupFloorMs;
     CaptureReducer.SetRatchets(Settings.SprayFloorsMs);
     if (!TurfRush.Begin(Rush, Gates, Error)) { return false; }
     // The streets hold only the final: the field's monsters leave (the rest already cleared recovery packs, airdrops and
@@ -198,6 +199,7 @@ bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs,
         Row.bAlive = true;
         Row.bProtected = Life->ProtectedUntilMs > AtMs;
         Row.Seat = Seat;
+        Row.PushSerial = Combat ? Combat->ReadKnockbackSerial(Body) : 0;
     }
     TArray<FLDTurfEvent> Events;
     // A full spray mints the wave's emblem at its own instant inside the step; the sprayer carries it from his foot. His

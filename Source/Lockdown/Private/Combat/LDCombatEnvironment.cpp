@@ -63,11 +63,14 @@ namespace LDCombatPropDetail
     double PropCm(const FLDDemoRational& Value)
     { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
 
-    // Street props own nothing: no entity, credit, reward or momentum stands behind their elements.
-    FLDElementApplier Nobody()
+    // A street prop's elements carry the level-1 snapshot of nobody's stats and no source entity (no ground quota, turf or
+    // self-immunity of anyone); only their credit is the contender who broke it (ALDBreakableProp::Breaker), so a kill by its
+    // overload, puddle or ice pays and recaps him. Invalid: unowned.
+    FLDElementApplier PropApplier(const FGuid& Credit)
     {
         FLDElementApplier Applier;
         Applier.Level=1;
+        Applier.CreditOwner=Credit;
         return Applier;
     }
 }
@@ -77,15 +80,16 @@ bool ALDCombatDirector::IsPropGround(const FLDGroundState& Ground) const
     return PropGroundSerials.Contains(Ground.CreatedSerial);
 }
 
-bool ALDCombatDirector::ApplyPropElement(FLDBodyCombatState& Body, ELDCombatElement Kind, int32 FireStacks, int64 NowMs, FString& Error)
+bool ALDCombatDirector::ApplyPropElement(FLDBodyCombatState& Body, ELDCombatElement Kind, int32 FireStacks, const FGuid& Credit, int64 NowMs,
+    FString& Error)
 {
     if (Body.bPendingDeath) { return true; }
     // A freeze roots (a hard control): a prop's water never starts one.
     if (LDCombatElements::ReactionOf(ElementOfBody(Body,NowMs),Kind)==ELDCombatReaction::Freeze) { return true; }
-    return ApplyElement(Body,Kind,LDCombatPropDetail::Nobody(),FireStacks,FGuid::NewGuid(),NowMs,Error);
+    return ApplyElement(Body,Kind,LDCombatPropDetail::PropApplier(Credit),FireStacks,FGuid::NewGuid(),NowMs,Error);
 }
 
-bool ALDCombatDirector::BurstPropOverload(const FVector& FootCm, int64 NowMs, FString& Error)
+bool ALDCombatDirector::BurstPropOverload(const FVector& FootCm, const FGuid& Credit, int64 NowMs, FString& Error)
 {
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { Error=TEXT("A street prop's overload requires the approved Demo content."); return false; }
@@ -103,11 +107,11 @@ bool ALDCombatDirector::BurstPropOverload(const FVector& FootCm, int64 NowMs, FS
         {
             const ELDCombatElement Held=ElementOfBody(*Body,NowMs);
             if (Held!=ELDCombatElement::None && Held!=ELDCombatElement::Shock && Held!=ELDCombatElement::Fire) { ClearMark(*Body); }
-            if (!ApplyPropElement(*Body,ELDCombatElement::Shock,0,NowMs,Error)) { return false; }
-            if (!Body->bPendingDeath && !ApplyPropElement(*Body,ELDCombatElement::Fire,int32(Terms.OverloadBurnStacks),NowMs,Error)) { return false; }
+            if (!ApplyPropElement(*Body,ELDCombatElement::Shock,0,Credit,NowMs,Error)) { return false; }
+            if (!Body->bPendingDeath && !ApplyPropElement(*Body,ELDCombatElement::Fire,int32(Terms.OverloadBurnStacks),Credit,NowMs,Error)) { return false; }
         }
     }
-    UE_LOG(LogLDCombat,Log,TEXT("LD_PROP_OVERLOAD t=%lld at=%s bodies=%d"),NowMs,*FootCm.ToString(),Reached.Num());
+    UE_LOG(LogLDCombat,Log,TEXT("LD_PROP_OVERLOAD t=%lld at=%s bodies=%d credit=%s"),NowMs,*FootCm.ToString(),Reached.Num(),*LDLog::Id(Credit));
     return true;
 }
 
@@ -124,15 +128,16 @@ bool ALDCombatDirector::SettlePropBreak(ALDBreakableProp& Prop, bool bForced, in
     const FLDDemoPropParameters& Terms=Parameters.Props;
     const FVector Foot=Prop.FootCm();
     const uint32 Match=Mode->GetMatchContext().Generation;
+    const FGuid Credit=Prop.Breaker();
     const auto LayGround=[&](ELDGroundStateKind Kind, double RadiusCm, int64 LifeMs)
     {
-        if (!SpawnGround(Kind,Nobody(),Foot,NowMs,Error,RadiusCm,LifeMs)) { return false; }
+        if (!SpawnGround(Kind,PropApplier(Credit),Foot,NowMs,Error,RadiusCm,LifeMs)) { return false; }
         // SpawnGround appends the new state last.
         if (!GroundStates.IsEmpty()) { PropGroundSerials.Add(GroundStates.Last().CreatedSerial); }
         return true;
     };
-    UE_LOG(LogLDCombat,Log,TEXT("LD_PROP_TACTIC t=%lld prop=%s tactic=%u forced=%d at=%s"),NowMs,*Prop.GetName(),uint32(Tactic),
-        bForced ? 1 : 0,*Foot.ToString());
+    UE_LOG(LogLDCombat,Log,TEXT("LD_PROP_TACTIC t=%lld prop=%s tactic=%u forced=%d at=%s credit=%s"),NowMs,*Prop.GetName(),uint32(Tactic),
+        bForced ? 1 : 0,*Foot.ToString(),*LDLog::Id(Credit));
     switch (Tactic)
     {
     case ELDPropTactic::Hydrant:
@@ -142,14 +147,14 @@ bool ALDCombatDirector::SettlePropBreak(ALDBreakableProp& Prop, bool bForced, in
         { Error=TEXT("Prop hydrant: ")+Error; return false; }
         for (const FLDCombatBodyRef& Ref : Reached)
         {
-            if (FLDBodyCombatState* Body=FindBody(Ref); Body && !ApplyPropElement(*Body,ELDCombatElement::Water,0,NowMs,Error)) { return false; }
+            if (FLDBodyCombatState* Body=FindBody(Ref); Body && !ApplyPropElement(*Body,ELDCombatElement::Water,0,Credit,NowMs,Error)) { return false; }
         }
         // The standard water ground at its standard radius, for the prop's own life.
         return LayGround(ELDGroundStateKind::Puddle,0.,Terms.HydrantPuddleMs);
     }
     case ELDPropTactic::Overload:
-        if (bForced) { return BurstPropOverload(Foot,NowMs,Error); }
-        PropFuses.Add({&Prop,Prop.BreakSerial(),Match,Foot,NowMs+Terms.OverloadFuseMs});
+        if (bForced) { return BurstPropOverload(Foot,Credit,NowMs,Error); }
+        PropFuses.Add({&Prop,Prop.BreakSerial(),Match,Foot,NowMs+Terms.OverloadFuseMs,Credit});
         return true;
     case ELDPropTactic::Cooler:
     {
@@ -195,16 +200,16 @@ bool ALDCombatDirector::AdvanceProps(int64 NowMs, FString& Error)
         if (!SettlePropBreak(*Prop,Prop->TakeForcedBreak(),NowMs,Error)) { return false; }
     }
     // Vehicle bursts whose warning ran out.
-    TArray<FVector> Due;
+    TArray<FLDPropFuse> Due;
     PropFuses.RemoveAll([NowMs,&Due](const FLDPropFuse& Fuse)
     {
         if (Fuse.DueMs>NowMs) { return false; }
-        Due.Add(Fuse.FootCm);
+        Due.Add(Fuse);
         return true;
     });
-    for (const FVector& Foot : Due)
+    for (const FLDPropFuse& Fuse : Due)
     {
-        if (!BurstPropOverload(Foot,NowMs,Error)) { return false; }
+        if (!BurstPropOverload(Fuse.FootCm,Fuse.Credit,NowMs,Error)) { return false; }
     }
     // The cooler's momentum orb: the nearest living field contender within the recovery orb's pickup radius whose bar is not
     // full takes it.
@@ -262,6 +267,7 @@ bool ALDCombatDirector::PushIntoProp(FLDBodyCombatState& Body, ALDCharacter& Act
     if (!Prop || Prop->IsBroken()) { return true; }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { Error=TEXT("A push into a street prop requires the approved Demo content."); return false; }
+    const FGuid PushCredit=Impact.Push ? Impact.Push->CreditOwner : FGuid();
     const auto SettleForced=[&]()
     {
         return !Prop->IsBroken() || SettlePropBreak(*Prop,Prop->TakeForcedBreak(),NowMs,Error);
@@ -271,15 +277,15 @@ bool ALDCombatDirector::PushIntoProp(FLDBodyCombatState& Body, ALDCharacter& Act
     if (FMath::Clamp(Prop->HitsToBreak,1,3)>1)
     {
         // A sturdy prop holds like a wall (the caller pins the body on it) and loses one hit; its last hit breaks it outright.
-        if (Prop->HitsRemaining()<=1) { Prop->BreakByForce(); }
-        else { Prop->AcceptDamage(Impact.EffectId.IsValid() ? Impact.EffectId : FGuid::NewGuid()); }
+        if (Prop->HitsRemaining()<=1) { Prop->BreakByForce(PushCredit); }
+        else { Prop->AcceptDamage(Impact.EffectId.IsValid() ? Impact.EffectId : FGuid::NewGuid(),false,PushCredit); }
         return SettleForced();
     }
     // A fragile prop shatters, and the body flies on with PROP.PushThroughKeep of what the push had left, like a rebound. The
     // remainder is this push's own settled displacement: it goes on along the same heading without passing the displacement
     // resistance, the crowd chain or an enemy's ice a second time (they already shaped RemainingCm), and still stops at the next
     // real block and lands on legal ground like any push.
-    Prop->BreakByForce();
+    Prop->BreakByForce(PushCredit);
     bOutThrough=true;
     if (!SettleForced()) { return false; }
     const double KeepCm=FMath::Max(RemainingCm,0.)*double(Content->Get().Parameters.Props.PushThroughKeepBp)/10000.;

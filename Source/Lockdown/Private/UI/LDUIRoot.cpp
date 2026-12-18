@@ -21,6 +21,7 @@
 #include "UI/LDHUDFx.h"
 #include "UI/LDMotion.h"
 #include "UI/LDChainCodex.h"
+#include "UI/LDHUDNext.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IPAddress.h"
 #include "Misc/App.h"
@@ -2376,6 +2377,18 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
                 const float Stay=1.f-LDTween::Progress(At-ReadyAt-.32,.38,LDTween::ECurve::EaseOut);
                 LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(Box.Min,FVector2D(FMath::Lerp(Box.Min.X,Box.Max.X,Across),Box.Max.Y)),Ink.CopyWithNewOpacity(.85f*Stay));
                 LDFx::Burst(Paint,Paint.Layer+2,Box,Ink,At-ReadyAt-.16,1.25f);
+                // B6: two slanted bolts close over the plate's ends in 180 ms (the latch), then one sheen runs across.
+                const double Latch=LDTween::Progress(At-ReadyAt,.18,LDTween::ECurve::EaseOut);
+                const float Bolt=FMath::Min(Box.GetSize().Y*.9f,22.f)*float(Latch);
+                const float H=float(Box.GetSize().Y),Lean=H*.35f;
+                for(const int32 Side:{-1,1})
+                {
+                    const float Edge=Side<0?float(Box.Min.X):float(Box.Max.X);
+                    const float Inner=Edge-float(Side)*Bolt;
+                    TArray<FVector2D> Wedge={FVector2D(Edge,Box.Min.Y),FVector2D(Inner+Lean*.5f,Box.Min.Y),FVector2D(Inner-Lean*.5f,Box.Max.Y),FVector2D(Edge,Box.Max.Y),FVector2D(Edge,Box.Min.Y)};
+                    Paint.Stroke(Paint.Layer+3,Wedge,LDBroadcast::White.CopyWithNewOpacity(.8f*Stay),2.f);
+                }
+                LDFx::Sheen(Paint,Paint.Layer+3,Box,At-ReadyAt-.18,LDBroadcast::White.CopyWithNewOpacity(.5f));
             }
             const float Wipe=LDTween::Progress(At-ChangedAt,LDBroadcast::SlideIn,LDTween::ECurve::EaseOut);
             Paint.Line(Paint.Layer+1,{14,10},{10,10+20*Wipe},Ink,7);
@@ -2634,6 +2647,30 @@ void ULDUIRoot::OpenCodex()
             {LDMotion::Present(Explanation,!LDMotion::IsShown(Explanation),UIRootHow(LDMotion::EFrom::Above,12.f,ESlateVisibility::HitTestInvisible,.14));});
         Open->SetContent(Line);CastChecked<UButtonSlot>(Line->Slot)->SetHorizontalAlignment(HAlign_Fill);
         Row->AddChildToVerticalBox(Open);
+        // B5: the chain as coloured steps, one swatch per step in its element's colour, a chevron between each.
+        auto* Swatches=WidgetTree->ConstructWidget<USizeBox>();
+        Swatches->SetHeightOverride(12.f*Scale);
+        TArray<FLinearColor> Inks;
+        for(const FName Step:Steps){Inks.Add(LDHudNext::ChainStepInk(Step));}
+        Swatches->SetContent(PaintLayer(WidgetTree,[Inks](const LDUIPaint::FContext& Paint)
+        {
+            const FBox2D All=BoxOf(Paint);
+            const double H=All.GetSize().Y,Gap=H*1.4,Each=FMath::Min(96.,(All.GetSize().X-Gap*double(FMath::Max(Inks.Num()-1,0)))/double(FMath::Max(Inks.Num(),1)));
+            double X=All.Min.X;
+            for(int32 Index=0;Index<Inks.Num();++Index)
+            {
+                if(Index>0)
+                {
+                    const double Mid=X-Gap*.5;
+                    Paint.Polygon(Paint.Layer+1,{FVector2D(Mid-H*.25,All.Min.Y),FVector2D(Mid+H*.3,All.Min.Y+H*.5),FVector2D(Mid-H*.25,All.Max.Y)},
+                        LDUIPaint::FFill::Solid(LDPopup::Faint));
+                }
+                LDBroadcastPaint::Block(Paint,Paint.Layer,FBox2D(FVector2D(X,All.Min.Y),FVector2D(X+Each,All.Max.Y)),Inks[Index]);
+                X+=Each+Gap;
+            }
+        }));
+        Swatches->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Row->AddChildToVerticalBox(Swatches)->SetPadding(FMargin(18,8,18,0));
         Row->AddChildToVerticalBox(Explanation)->SetPadding(FMargin(18,12,18,0));
         UWidget* Found=Tile(Row);
         if(Entry.FirstSeenUnix>SeenUnix)

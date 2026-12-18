@@ -218,6 +218,10 @@ namespace LDProgression
     // Review1-C 温和逆风追赶: how many whole levels Level stands below the median of Levels (the levels of the contenders in
     // the match, Level's own among them; an even count takes the mean of the middle two); 0 at or above it.
     LOCKDOWN_API int32 LevelsBehindMedian(uint8 Level, TConstArrayView<uint8> Levels);
+    // The final's AI level floor: the highest contender level - 2, never below 1 nor above the cap. FloorTopUpXP is the exact
+    // XP a contender at CumulativeXP needs to reach FloorLevel; 0 at or above it (or for a threshold the content lacks).
+    LOCKDOWN_API int32 ShowdownFloorLevel(const FLDDemoProgressionDefinition& Progression, int32 MaxContenderLevel);
+    LOCKDOWN_API int64 FloorTopUpXP(const FLDDemoProgressionDefinition& Progression, int32 FloorLevel, uint8 Level, int64 CumulativeXP);
     // The catch-up XP share in bp for a contender LevelsBehind levels below the median: 0 under REWARD.CatchupXPMinLevelGap,
     // else REWARD.CatchupXPRatioPerLevel for that gap and each level past it, capped at REWARD.CatchupXPRatioMax.
     LOCKDOWN_API int64 CatchupXPBp(const FLDDemoContentParameters& Parameters, int32 LevelsBehind);

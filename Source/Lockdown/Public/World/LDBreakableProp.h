@@ -99,10 +99,14 @@ public:
     UFUNCTION(BlueprintPure, Category="Breakable") bool IsBroken() const { return State.BrokenAt >= 0.; }
     UFUNCTION(BlueprintPure, Category="Breakable") int32 HitsRemaining() const;
     // bDemolish (a build_demolish hit, P4-D): a tactical prop (IsTacticalHere) blows at once whatever its durability.
-    bool AcceptDamage(const FGuid& HitId, bool bDemolish = false);
+    // By: the contender whose hit it is (invalid: none); the last one before the break is its Breaker.
+    bool AcceptDamage(const FGuid& HitId, bool bDemolish = false, const FGuid& By = FGuid());
     // P4-D, authority: the prop breaks outright (a push through it, demolition); false when already broken. The break is
     // marked forced, so a tactical vehicle bursts with no warning (TakeForcedBreak).
-    bool BreakByForce();
+    bool BreakByForce(const FGuid& By = FGuid());
+    // Authority: the contender credited with the current break (the last contender hit, or the forcing push's owner); its
+    // tactic's overload, wet and ice carry his credit. Invalid when nobody is known.
+    const FGuid& Breaker() const { return BreakerId; }
     // P4-C 一键复原街区 (authority): a broken prop stands again at once and a damaged one is mended; false when nothing changed
     // or a body stands in its footprint.
     bool RestoreNow();
@@ -163,7 +167,16 @@ private:
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> OrbGlow;
     // The break serial whose overload blast already played here.
     uint32 BlastShownSerial = 0;
+    // B1 presentation: a hit that does not break the prop rocks a collisionless copy of its mesh for a moment (the prop's
+    // own static mesh and its collision never move).
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shaker;
+    uint8 SeenHits = 0;
+    double WobbleAt = -1.;
+    void NoteHits();
+    void EndWobble();
     bool bForcedBreak = false;
+    FGuid LastStruckBy;
+    FGuid BreakerId;
     mutable TOptional<bool> TacticalHere;
     void Break(bool bForced);
     void PresentTactic(double Now);

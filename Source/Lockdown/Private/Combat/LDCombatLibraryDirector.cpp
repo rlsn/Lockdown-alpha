@@ -217,7 +217,8 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             const bool bHeld=Tied && Tied->HpP2>0 && Caster && CasterActor && !Caster->bPendingDeath;
             const FVector CasterFoot=bHeld ? FootOf(*CasterActor) : FVector::ZeroVector;
             const double Apart=bHeld ? FVector::Dist2D(CasterFoot,Tied->CentreCm) : 0.;
-            if (!bHeld || Tie.EndMs<=NowMs || Apart>Tie.BreakCm || !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())
+            if (!bHeld || Tie.EndMs<=NowMs
+                || LDCombatTetherRules::Snaps(NowMs,Tie.GuardUntilMs,Apart,Tie.BreakCm,!Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty()))
             {
                 UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER_END t=%lld caster=%s bag=1"),NowMs,*LDLog::Id(Tie.Caster.Victim.EntityId));
                 Tethers.RemoveAt(Index);
@@ -242,7 +243,8 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         const bool bLeftField=Tie.bDaily && bAlive && (Caster->bSuspended || Tied->bSuspended
             || (Life && (Life->IsInRestSpace(Tie.Caster.Victim.EntityId) || Life->IsInRestSpace(Tie.Target.Victim.EntityId))));
         if (!bAlive || bLeftField || Tie.EndMs<=NowMs
-            || (!Tie.bDaily && (Apart>Tie.BreakCm || !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())))
+            || (!Tie.bDaily && LDCombatTetherRules::Snaps(NowMs,Tie.GuardUntilMs,Apart,Tie.BreakCm,
+                !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())))
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER_END t=%lld caster=%s target=%s daily=%d"),NowMs,*LDLog::Id(Tie.Caster.Victim.EntityId),
                 *LDLog::Id(Tie.Target.Victim.EntityId),Tie.bDaily ? 1 : 0);
@@ -959,6 +961,7 @@ bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)
     Tie.EndMs=NowMs+Hit.TetherMs;
     Tie.LengthCm=Hit.TetherLengthCm;
     Tie.BreakCm=Hit.TetherBreakCm;
+    Tie.GuardUntilMs=NowMs+LDCombatTetherRules::GuardMs;
     Tie.CastLedger=Hit.CastLedger;
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER t=%lld caster=%s target=%s until=%lld"),NowMs,*LDLog::Id(Hit.SourceEntity),
         *LDLog::Id(Hit.Target.Victim.EntityId),Tie.EndMs);

@@ -641,6 +641,16 @@ bool ALDCampDirector::SpawnInitialBatch(int32 Count, const FLDGameplayWritePermi
     return true;
 }
 
+namespace LDCampStanding
+{
+    // Standing still on walkable floor that is not its registered support (not falling or flung).
+    bool OffSupport(const ACharacter* Body, bool bGrounded)
+    {
+        const UCharacterMovementComponent* Move = Body ? Body->GetCharacterMovement() : nullptr;
+        return !bGrounded && Move && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor();
+    }
+}
+
 bool ALDCampDirector::ReadMember(const FLDCampSpec& Spec, const FLDCombatBodyRef& Ref, FMemberRead& Out, FString& Error) const
 {
     return ReadBody(Spec.SurfaceId, Ref, Out, Error);
@@ -1083,8 +1093,11 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
                     UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_RETURN_BLOCKED camp=%s slot=%d epoch=%llu %s"),
                         *Spec.CampId.ToString(), Slot, Epoch, *PlanError);
                 }
-                // Refused plans are spaced by the stall interval, so the limit spans seconds rather than ticks.
-                if (Watch->PlanRefused(Now, DeadEndPlans, CampStallSeconds)) { DeadEnd(TEXT("refused_plans")); }
+                // Refused plans are spaced by the stall interval, so the limit spans seconds rather than ticks. A member off its
+                // registered support already failed the swept way back (PlanPath's terrain exit): it is a dead end at once, so
+                // the reset moves it onto ground with a way home without seconds of standing stranded.
+                if (LDCampStanding::OffSupport(Self.Body, Self.bGrounded)) { Watch->bDeadEnd = true; DeadEnd(TEXT("off_support")); }
+                else if (Watch->PlanRefused(Now, DeadEndPlans, CampStallSeconds)) { DeadEnd(TEXT("refused_plans")); }
                 break;
             }
             case ELDCampIntent::RequestBasicAttack:
@@ -1473,20 +1486,22 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
     // HomeProof: true same-surface support within the approved arrival radius of the fixed home.
     const bool bHome = Self.bGrounded && Self.SurfaceId == Spec.SurfaceId
         && FVector::DistSquared2D(Self.FootCm, Spec.Members[Slot].HomeCm) <= Arrival * Arrival;
-    // #28 dead end: a return with no legal way home resets where the member stands, on real support only.
+    // #28 dead end: a return with no legal way home first moves the member to nearby ground with a complete way home, and
+    // otherwise resets where it stands, on real support only. A member stranded off its registered support (a ledge or a box
+    // top beside the camp, a pier edge under the walking surface) is moved the same way rather than left there for good.
     const FLDCampReturnWatch* Watch = Returns.Find(Ref.Victim.EntityId);
-    const bool bInPlace = !bHome && Self.bGrounded && Watch && Watch->bDeadEnd
-        && Watch->Epoch == State.FindCamp(Camp)->Members[Slot].ReturnEpoch;
-    if (!bHome && !bInPlace)
-    {
-        Error.Reset();
-        return true;
-    }
-    if (bInPlace)
+    const bool bDeadEnd = !bHome && Watch && Watch->bDeadEnd && Watch->Epoch == State.FindCamp(Camp)->Members[Slot].ReturnEpoch;
+    const bool bInPlace = bDeadEnd && Self.bGrounded;
+    if (bInPlace || (bDeadEnd && LDCampStanding::OffSupport(Self.Body, Self.bGrounded)))
     {
         bool bMoved = false;
         if (!RelocateStranded(Spec, Slot, Ref, Self, Permit, bMoved, Error)) { return false; }
         if (bMoved) { return true; }
+    }
+    if (!bHome && !bInPlace)
+    {
+        Error.Reset();
+        return true;
     }
     FLDCampResetKey Key;
     FLDCombatBodyRead Body;

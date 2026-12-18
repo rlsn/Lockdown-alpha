@@ -309,7 +309,7 @@ def parameter_projection(parameters):
         ("MATCH.WinnerMomentSec", "WinnerMomentMs"), ("LIFE.DisconnectSettleSec", "DisconnectSettleMs"),
         ("MATCH.RematchCountdownSec", "RematchCountdownMs"), ("MATCH.RematchExtendSec", "RematchExtendMs"),
         ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
-        ("SHOWDOWN.OvertimeDailyRemainingSec", "ShowdownOvertimeDailyRemainingMs"), ("TURF.DeliverKillAdvanceSec", "TurfDeliverKillAdvanceMs"),
+        ("SHOWDOWN.OvertimeDailyRemainingSec", "ShowdownOvertimeDailyRemainingMs"), ("SHOWDOWN.EmblemPickupFloorSec", "ShowdownEmblemPickupFloorMs"), ("TURF.DeliverKillAdvanceSec", "TurfDeliverKillAdvanceMs"),
         ("COMBAT.DashCancelRecastSec", "DashCancelRecastMs"),
         ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),

@@ -653,8 +653,16 @@ void LDFieldEscort::SeatBoostPads(TConstArrayView<FVector> Pads, TConstArrayView
             continue;
         }
         const bool bStraight = Kinds.IsValidIndex(Index) && Kinds[Index] == 1;
-        SeatBoostPad(*Line, Pair->Main, Pads[Index], PadRadiusCm, Walkable, bMove ? PadSeatSlideOfRadius * PadRadiusCm : 0., bStraight, Others,
-            StartClearCm, EndClearCm, Seat);
+        if (!SeatBoostPad(*Line, Pair->Main, Pads[Index], PadRadiusCm, Walkable, bMove ? PadSeatSlideOfRadius * PadRadiusCm : 0., bStraight, Others,
+                StartClearCm, EndClearCm, Seat) && bMove)
+        {
+            // A pad with no seat within its slide (L_Demo's entry pad on the north-slope stairs) looks twice as far, either way,
+            // before it is left unseated on a stair or a kerb.
+            FPadSeat Wider;
+            if (SeatBoostPad(*Line, Pair->Main, Pads[Index], PadRadiusCm, Walkable, PadSeatWideSlideOfRadius * PadRadiusCm, true, Others,
+                    StartClearCm, EndClearCm, Wider))
+            { Seat = Wider; }
+        }
         Placed[Index] = Seat.CentreCm;
     }
 }

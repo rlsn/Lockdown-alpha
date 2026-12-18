@@ -15,6 +15,28 @@ ALDAirdropMarker::ALDAirdropMarker()
     RootComponent = Ring;
     Crate = LDGroundRing::Create(*this, TEXT("Crate"));
     Crate->SetupAttachment(Ring);
+    Beacon = LDGroundRing::Create(*this, TEXT("Beacon"));
+    Beacon->SetupAttachment(Ring);
+}
+
+bool ALDAirdropMarker::LayBeacon(FString& Error, const FLinearColor& Ink)
+{
+    // 3D: while the drop is only announced a thin dim beacon column stands over its landing point, so the 15 s wait reads.
+    if (!Beacon || !Beacon->GetStaticMesh()) { return true; }
+    UMaterialInstanceDynamic* NewPaint = nullptr;
+    if (!LDGroundRing::Paint(*this, *Beacon, NewPaint, Error)) { return false; }
+    BeaconPaint = NewPaint;
+    BeaconPaint->SetVectorParameterValue(TEXT("Tint"), Ink * .55f);
+    Beacon->ClearInstances();
+    Beacon->AddInstance(BeaconTransform());
+    return true;
+}
+
+FTransform ALDAirdropMarker::BeaconTransform()
+{
+    // The engine cube (100 cm) scaled to a BeaconWidthCm square column BeaconHeightCm tall standing on the ground.
+    return FTransform(FRotator::ZeroRotator, FVector(0., 0., BeaconHeightCm * .5),
+        FVector(BeaconWidthCm / 100., BeaconWidthCm / 100., BeaconHeightCm / 100.));
 }
 
 bool ALDAirdropMarker::Build(const FLDAirdropView& View, double RadiusCm, uint32 InGeneration, FString& Error)
@@ -47,6 +69,7 @@ bool ALDAirdropMarker::Build(const FLDAirdropView& View, double RadiusCm, uint32
     Crate->EmptyOverrideMaterials();
     Crate->ClearInstances();
     Crate->AddInstance(Placement);
+    if (!LayBeacon(Error, Color())) { return false; }
     Center = View.PositionCm;
     Radius = RadiusCm;
     Generation = InGeneration;
@@ -63,6 +86,7 @@ void ALDAirdropMarker::ShowPhase(ELDAirdropPhase Phase)
     const bool bOnGround = Phase == ELDAirdropPhase::Announced || Phase == ELDAirdropPhase::Landed;
     Ring->SetVisibility(bOnGround);
     Crate->SetVisibility(Phase == ELDAirdropPhase::Landed);
+    if (Beacon) { Beacon->SetVisibility(Phase == ELDAirdropPhase::Announced && Beacon->GetInstanceCount() > 0); }
 }
 
 bool ALDAirdropMarker::BuildEscort(const FVector& BoxCm, double RadiusCm, uint32 InGeneration, uint64 InSerial, FString& Error)
@@ -90,6 +114,8 @@ bool ALDAirdropMarker::BuildEscort(const FVector& BoxCm, double RadiusCm, uint32
     Crate->EmptyOverrideMaterials();
     Crate->ClearInstances();
     Crate->AddInstance(Placement);
+    // 3D: the announced F3 box point gets the same dim beacon in hazard yellow until the box appears.
+    if (!LayBeacon(Error, EscortColor())) { return false; }
     Center = BoxCm;
     Radius = RadiusCm;
     Generation = InGeneration;
@@ -117,6 +143,12 @@ void ALDAirdropMarker::ShowEscortCrate(bool bShow)
     if (Crate && Crate->IsVisible() != bShow) { Crate->SetVisibility(bShow); }
 }
 
+void ALDAirdropMarker::ShowEscortAnnounced(bool bAnnounced)
+{
+    if (Beacon) { Beacon->SetVisibility(bAnnounced && Beacon->GetInstanceCount() > 0); }
+    if (bAnnounced) { ShowEscortCrate(false); }
+}
+
 FLinearColor ALDAirdropMarker::EscortColor()
 {
     // Industrial hazard yellow (LDBroadcast::HazardYellow), apart from the final's gold emblem.
@@ -136,5 +168,10 @@ bool ALDAirdropMarker::IsCrateVisible() const
 
 bool ALDAirdropMarker::IsPresentationOnly() const
 {
-    return LDGroundRing::IsPresentationOnly(Ring) && LDGroundRing::IsPresentationOnly(Crate);
+    return LDGroundRing::IsPresentationOnly(Ring) && LDGroundRing::IsPresentationOnly(Crate) && LDGroundRing::IsPresentationOnly(Beacon);
+}
+
+bool ALDAirdropMarker::IsBeaconVisible() const
+{
+    return Beacon && Beacon->IsVisible() && Beacon->GetInstanceCount() > 0;
 }

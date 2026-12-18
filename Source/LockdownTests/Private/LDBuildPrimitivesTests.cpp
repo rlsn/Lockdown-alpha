@@ -95,9 +95,10 @@ struct FLDBuildPrimitivesAccess
     static auto& Flings(ALDCombatDirector& Driver) { return Driver.Flings; }
     static bool TryBlinkBack(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
         int64 NowMs, bool& bBlinked, FString& Error) { return Driver.TryBlinkBack(Body, Actor, Source, NowMs, bBlinked, Error); }
-    static bool SkillDashSegment(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
-        const FLDCombatActiveTerms& Terms, const FVector& Heading, int64 NowMs, bool& bDashed, FString& Error)
-    { return Driver.TrySkillDashSegment(Body, Actor, Source, Terms, Heading, NowMs, bDashed, Error); }
+    static void NoteBlinkAnchor(ALDCombatDirector& Driver, const FGuid& Source, const FGuid& EffectId, int64 AtMs, const FLDBodyCombatState* Knocked)
+    { Driver.NoteBlinkAnchor(Source, EffectId, AtMs, Knocked); }
+    static bool BlinkSpot(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot,
+        FVector& Spot, double& StandOff) { return Driver.BlinkSpot(Body, EffectId, Foot, Spot, StandOff); }
     static bool AdvanceBranches(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBranches(NowMs, Error); }
     static bool AdvanceRoutes(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceRoutes(NowMs, Error); }
     static auto& MonsterStrikes(ALDCombatDirector& Driver){return Driver.MonsterStrikes;}
@@ -143,7 +144,7 @@ struct FLDBuildPrimitivesAccess
     { bool bApplied = false; return Driver.ApplyKnockback(Target, Body, Hit, NowMs, bApplied, Error); }
     // Phase 4R: a street vehicle's overload burst at FootCm (LDCombatEnvironment.cpp).
     static bool BurstPropOverload(ALDCombatDirector& Driver, const FVector& FootCm, int64 NowMs, FString& Error)
-    { return Driver.BurstPropOverload(FootCm, NowMs, Error); }
+    { return Driver.BurstPropOverload(FootCm, FGuid(), NowMs, Error); }
     static bool ForcedPush(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Push,
         const FVector& Way, int64 NowMs, FString& Error)
     { return Driver.ForcedPush(Target, Body, Push, Way, false, NowMs, Error); }
@@ -3133,12 +3134,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD05Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleD05Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    // An open later segment keeps D usable through the cooldown the first segment issued (the admission and the owner view
-    // share the same gate), and the owner view counts it for the D slot.
+    // Product decision 2026-12 (charges_300cm): the card adds a dash charge to D. Each charge recovers on its own along the
+    // track (one cooldown each, queued) and a spare one never expires; the owner view counts the charges and reads one dash
+    // as the card's 3 m (the admission and the owner view share the same gate).
     return RunCardRule(*this, {TEXT("card_double_dash"), ELDDemoEffectOp::DashSplit, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32)
+        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
     {
         F.Now(1000);
+        const int32 Charges = 1 + Copies;
         FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
         FLDCombatTrack* Track = Record.Tracks.FindByPredicate([](const FLDCombatTrack& Row) { return Row.Kind == ELDCombatSourceKind::Innate; });
         if (!Track)
@@ -3147,17 +3150,24 @@ bool FLDCardRuleD05Test::RunTest(const FString& Parameters)
             Track->Kind = ELDCombatSourceKind::Innate;
             Track->DefinitionId = LDCombatSourceRules::InnateDashId();
         }
-        Track->ReadyAtMs = 6000;
         Track->LastDurationMs = 5000;
         FLDBodyCombatState& Body = F.Body(Holder);
+        Record.Projection = Body.AttributeProjection;
         const auto Dash = [&](int64 NowMs) { return FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::Dash, NowMs); };
-        bool bGood = TestEqual(TEXT("Without an open segment D cools"), uint8(Dash(1000).Unavailable), uint8(ELDCombatReject::Cooldown));
-        Body.SplitDashLeft = 1;
-        Body.SplitDashUntilMs = 1500;
-        const FLDCombatEntryView Open = Dash(1000);
-        bGood &= TestEqual(TEXT("An open second segment keeps D ready"), uint8(Open.Unavailable), uint8(ELDCombatReject::None));
-        bGood &= TestTrue(TEXT("and counts it"), Open.SplitLeft == 1 && Open.SplitUntilMs == 1500);
-        bGood &= TestEqual(TEXT("Its window closed, D cools again"), uint8(Dash(1501).Unavailable), uint8(ELDCombatReject::Cooldown));
+        // One charge spent: a spare is still ready.
+        Track->ReadyAtMs = 6000;
+        const FLDCombatEntryView Spare = Dash(1000);
+        bool bGood = TestEqual(TEXT("Each copy adds one charge to D"), int32(Spare.Charges), Charges);
+        bGood &= TestEqual(TEXT("With one charge spent the spare keeps D ready"), uint8(Spare.Unavailable), uint8(ELDCombatReject::None));
+        bGood &= TestEqual(TEXT("One dash runs the card's 3 m"), Spare.RangeCm, 300);
+        bGood &= TestEqual(TEXT("The spare never expires"), uint8(Dash(5999).Unavailable), uint8(ELDCombatReject::None));
+        // All spent (each queued after the one before): D cools until one charge is back, then they come back in turn.
+        const int64 AllBackMs = 1000 + int64(Charges) * 5000;
+        Track->ReadyAtMs = AllBackMs;
+        bGood &= TestEqual(TEXT("Every charge spent, D cools"), uint8(Dash(1000).Unavailable), uint8(ELDCombatReject::Cooldown));
+        bGood &= TestEqual(TEXT("One cooldown later a charge is back"), uint8(Dash(6000).Unavailable), uint8(ELDCombatReject::None));
+        bGood &= TestEqual(TEXT("and one charge only"), LDCombatSourceRules::ChargesReady(AllBackMs, 6000, Charges, 5000), 1);
+        bGood &= TestEqual(TEXT("All are back after one cooldown each"), LDCombatSourceRules::ChargesReady(AllBackMs, AllBackMs, Charges, 5000), Charges);
         return bGood;
     });
 }
@@ -7364,8 +7374,15 @@ bool FLDCombatLibraryTetherTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The tie advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1100, Error))) { return false; }
     bGood &= TestEqual(TEXT("and holds within its length"), Ties.Num(), 1);
     F.Place(Target, 1200, 0);
-    if (!TestTrue(TEXT("The break settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1200, Error))) { return false; }
-    bGood &= TestEqual(TEXT("Past its break length the tie is cut"), Ties.Num(), 0);
+    if (!TestTrue(TEXT("The guarded step settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1200, Error))) { return false; }
+    bGood &= TestTrue(TEXT("Within its 250 ms guard a fresh tie does not snap past its break length"), Ties.Num() == 1
+        && Ties[0].GuardUntilMs == 1000 + LDCombatTetherRules::GuardMs);
+    F.Place(Target, 1200, 0);
+    if (!TestTrue(TEXT("The break settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1000 + LDCombatTetherRules::GuardMs, Error))) { return false; }
+    bGood &= TestEqual(TEXT("Past its break length the tie is cut once the guard ends"), Ties.Num(), 0);
+    bGood &= TestTrue(TEXT("The guard also covers the caster's own lunge or shove, not afterwards"),
+        !LDCombatTetherRules::Snaps(1249, 1250, 100., 900., true) && LDCombatTetherRules::Snaps(1250, 1250, 100., 900., true)
+        && !LDCombatTetherRules::Snaps(1250, 1250, 900., 900., false));
     return bGood;
 }
 
@@ -10871,8 +10888,8 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
     const TCHAR* const Host = TEXT("craft_q_directional");
     const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
     bool bGood = true;
-    // Compile: 闷头撞到底 lengthens the skill's dash (and each segment of a split one); 两段冲刺 runs it as segments of its
-    // distance; a skill without a dash takes neither.
+    // Compile: 闷头撞到底 lengthens the skill's dash (and the charged one's); 两段冲刺 adds a dash charge and runs each dash
+    // the card's distance; a skill without a dash takes neither.
     {
         FFixture F;
         if (!F.Init(*this)) { return false; }
@@ -10893,10 +10910,11 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
         const double RammedHalvesCm = DashCm({Bolt, Split, Ram}, RammedHalves), BareCm = DashCm({Split, Ram, Reset}, Bare);
         bGood &= TestTrue(FString::Printf(TEXT("闷头撞到底: 开溜 runs +60%% (%.1f -> %.1f cm)"), PlainCm, RammedCm),
             PlainCm > 0. && FMath::IsNearlyEqual(RammedCm, PlainCm * 1.6, .5) && Rammed.DashScaleBp == 10000);
-        bGood &= TestTrue(FString::Printf(TEXT("两段冲刺: 开溜 runs two segments of the card's distance (%.1f cm), the ram's +60%% on each (%.1f cm)"),
-            HalvesCm, RammedHalvesCm), Halves.SplitSegments == 2 && FMath::IsNearlyEqual(HalvesCm, CmOf(Halves.SplitDistanceCm), .5)
-            && FMath::IsNearlyEqual(RammedHalvesCm, HalvesCm * 1.6, .5) && RammedHalves.SplitSegments == 2);
-        bGood &= TestTrue(TEXT("A skill without a dash takes no dash card"), BareCm == 0. && Bare.SplitSegments == 0 && Bare.DashScaleBp == 10000);
+        bGood &= TestTrue(FString::Printf(TEXT("两段冲刺: 开溜 runs the card's distance per dash (%.1f cm), the ram's +60%% on it (%.1f cm), one more charge each"),
+            HalvesCm, RammedHalvesCm), Halves.DashExtraCharges == 1 && FMath::IsNearlyEqual(HalvesCm, CmOf(Halves.DashChargeDistanceCm), .5)
+            && FMath::IsNearlyEqual(HalvesCm, 300., .5)
+            && FMath::IsNearlyEqual(RammedHalvesCm, HalvesCm * 1.6, .5) && RammedHalves.DashExtraCharges == 1);
+        bGood &= TestTrue(TEXT("A skill without a dash takes no dash card"), BareCm == 0. && Bare.DashExtraCharges == 0 && Bare.DashScaleBp == 10000);
         TArray<FLDPassiveEffectRef> Refs;
         FString Error;
         const FLDCombatBodyRef Holder = F.AddBody();
@@ -10929,28 +10947,21 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
         Run.Release(*Blank, Cards, Kind, ELDCombatReject::None, [&Probe](int32 Step) { if (Step == -1) { Probe(); } });
         for (int32 Index = Before; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
     };
-    // 两段冲刺: the release opens the skill's second segment; the key pressed again inside the window runs that segment only.
+    // 两段冲刺: the dashing skill holds one more charge; its release spends one, the spare keeps the key ready (and never
+    // expires), and the next spend queues its recovery after the first.
     Release(TEXT("split"), {Bolt}, {TEXT("card_double_dash")}, [&]()
     {
-        FLDBodyCombatState& Body = F.Body(Run.Caster);
-        const FLDCombatTrack* Cooling = Track();
-        const int64 ReadyAtMs = Cooling ? Cooling->ReadyAtMs : 0, MomentumP2 = Body.Resources.MomentumP2;
-        const FLDCombatEntryView Open = ViewQ();
-        bGood &= TestTrue(TEXT("The release opens its second segment and keeps the cooling key pressable"),
-            Cooling && ReadyAtMs > Run.NowMs && Body.SplitDashLeft == 1 && Body.SplitDashSkill == FName(Host)
-            && Open.Unavailable == ELDCombatReject::None && Open.SplitLeft == 1);
-        FLDCombatActiveTerms Terms;
-        FString StepError;
-        bool bDashed = false;
-        const int32 HitsBefore = FAccess::PendingHits(*F.Driver).Num();
-        const bool bRan = FAccess::ActiveOf(*F.Driver, Record(), Source, Blank, Terms)
-            && FAccess::SkillDashSegment(*F.Driver, Body, F.Actor(Run.Caster), Source, Terms, FVector(0, 1, 0), Run.NowMs, bDashed, StepError);
-        bGood &= TestTrue(TEXT("The second press dashes along its own aim: ") + StepError, bRan && bDashed && Body.DashUntilMs > Run.NowMs
-            && Body.VoluntaryDash.IsSet() && Body.VoluntaryDash->Source == Source
-            && FVector::DotProduct(F.Actor(Run.Caster).GetActorForwardVector().GetSafeNormal2D(), FVector(0, 1, 0)) > .99);
-        bGood &= TestTrue(TEXT("It pays nothing, starts no cooldown and releases nothing else"), Track() && Track()->ReadyAtMs == ReadyAtMs
-            && Body.Resources.MomentumP2 == MomentumP2 && FAccess::PendingHits(*F.Driver).Num() == HitsBefore);
-        bGood &= TestTrue(TEXT("Its segment used, the key cools again"), Body.SplitDashLeft == 0 && ViewQ().Unavailable == ELDCombatReject::Cooldown);
+        FLDCombatTrack* Cooling = Track();
+        const int64 ReadyAtMs = Cooling ? Cooling->ReadyAtMs : 0, CooldownMs = Cooling ? Cooling->LastDurationMs : 0;
+        const FLDCombatEntryView Spare = ViewQ();
+        bGood &= TestTrue(TEXT("The release spends one of two charges and keeps the cooling key ready"),
+            Cooling && ReadyAtMs > Run.NowMs && CooldownMs > 0 && Spare.Charges == 2 && Spare.Unavailable == ELDCombatReject::None);
+        int64 Queued = 0;
+        bGood &= Cooling && TestTrue(TEXT("The second spend queues after the first"),
+            LDCombatSourceRules::SpendCharge(ReadyAtMs, Run.NowMs, CooldownMs, Queued) && Queued == ReadyAtMs + CooldownMs);
+        if (Cooling) { Cooling->ReadyAtMs = Queued; }
+        bGood &= TestEqual(TEXT("Both spent, the key cools"), uint8(ViewQ().Unavailable), uint8(ELDCombatReject::Cooldown));
+        if (Cooling) { Cooling->ReadyAtMs = ReadyAtMs; }
     });
     // 撞着就刷新: the skill's dash meeting a contender refreshes that skill's cooldown.
     Release(TEXT("reset"), {Bolt}, {TEXT("card_bump_reset")}, [&]()
@@ -10972,7 +10983,7 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
     Release(TEXT("no dash"), {}, {TEXT("card_double_dash"), TEXT("card_bump_reset"), TEXT("card_pass_through")}, [&]()
     {
         const FLDBodyCombatState& Body = F.Body(Run.Caster);
-        bGood &= TestTrue(TEXT("The bare skill takes no dash card"), Body.SplitDashLeft == 0 && !Body.DashContact.IsValid()
+        bGood &= TestTrue(TEXT("The bare skill takes no dash card"), ViewQ().Charges == 1 && !Body.DashContact.IsValid()
             && ViewQ().Unavailable == ELDCombatReject::Cooldown);
     });
     return bGood;
@@ -11617,6 +11628,26 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         });
         bGood &= TestTrue(TEXT("blink_back: the release opens its window"), bWindow);
         bGood &= TestTrue(TEXT("blink_back: the second press dashes to the bag"), bBlinked);
+    }
+    // blink_back: a pushed body stays the anchor for the whole window from the hit, long after its slide stopped.
+    {
+        FAccess::ClearBags(*F.Driver);
+        FAccess::Ground(*F.Driver).Reset();
+        FAccess::Zones(*F.Driver).Reset();
+        FLDBodyCombatState& Caster = F.Body(Run.Caster);
+        FLDBodyCombatState& Pushed = F.Body(Run.Target);
+        Pushed.Knockbacks.Reset();
+        const FGuid Effect = FGuid::NewGuid();
+        Caster.BlinkBacks.Reset();
+        Caster.BlinkBacks.Add({TEXT("craft_q_ground"), Effect, Run.NowMs + 3000, 3000, {}});
+        FAccess::NoteBlinkAnchor(*F.Driver, Run.Caster.Victim.EntityId, Effect, Run.NowMs + 1200, &Pushed);
+        FVector Spot;
+        double StandOff = 0;
+        const bool bAnchored = FAccess::BlinkSpot(*F.Driver, Caster, Effect, F.Foot(Run.Caster), Spot, StandOff)
+            && FVector::Dist2D(Spot, F.Foot(Run.Target)) < 1. && StandOff > 0;
+        bGood &= TestTrue(TEXT("blink_back: the pushed body is the anchor after its slide"), bAnchored);
+        bGood &= TestEqual(TEXT("blink_back: the push restarts the window from the hit"), Caster.BlinkBacks[0].UntilMs, Run.NowMs + 4200);
+        Caster.BlinkBacks.Reset();
     }
     // link_line: zones and tapes are valid endpoints; a lone stake links back to its caster.
     {

@@ -86,6 +86,13 @@ namespace LDOrderRules
     constexpr double OverreachArcDegrees = 30.;
     // A quick tap's (under the hold preview time) landing mark flashes this long where the cast lands.
     constexpr double TapImprintSeconds = .15;
+    // blink_back: inside its window a cooling key with no ready charge dashes back to what its release left.
+    LOCKDOWN_API bool BlinkRecastReady(int64 BlinkUntilMs, int64 ReadyAtMs, int32 Charges, int64 CooldownMs, int64 NowMs);
+    // S0: what a bound Q/W/E key does when it goes down. Blink: a blink_back recast is sent at once whatever the skill aims
+    // with (no hold, no preview); Hold: a self skill, or an aimed one under QuickCast, waits for its release, a left click
+    // or a cancel; Activate: the ordinary press (the D, an empty slot, an aimed skill without QuickCast arms).
+    enum class ESkillPress : uint8 { Activate, Hold, Blink };
+    LOCKDOWN_API ESkillPress SkillPressStep(bool bHeld, bool bSelf, bool bAimed, bool bFiresOnPress, bool bQuickCast, bool bBlinkReady);
     // #335 §1.2: intersects a pointer ray with horizontal plane Z = PlaneZ (ignoring walls/roofs) and resolves the
     // planar aim direction from CasterFeet; within AimDeadzoneCm (8 cm) of CasterFeet it falls back to CasterForward.
     constexpr double AimDeadzoneCm = 8.;

@@ -1,5 +1,6 @@
 #include "World/LDLockerMarker.h"
 #include "Art/LDArtCatalog.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -27,6 +28,54 @@ ALDLockerMarker::ALDLockerMarker()
     SetCanBeDamaged(false);
     Origin = CreateDefaultSubobject<USceneComponent>(TEXT("Origin"));
     RootComponent = Origin;
+    FieldReach = LDGroundRing::Create(*this, TEXT("FieldReach"));
+    FieldReach->SetupAttachment(Origin);
+    ColdReach = LDGroundRing::Create(*this, TEXT("ColdReach"));
+    ColdReach->SetupAttachment(Origin);
+}
+
+void ALDLockerMarker::LayReach()
+{
+    TArray<TPair<FName, bool>> Want;
+    for (const FSlot& Slot : Slots) { if (!Slot.bOpened) { Want.Emplace(Slot.Last.AnchorId, Slot.Last.bCold); } }
+    if (Want == Laid) { return; }
+    Laid = Want;
+    TArray<FTransform> Chords;
+    const bool bDrawable = ReachCm > 0. && LDGroundRing::ChordTransforms(ReachCm, Chords);
+    for (const bool bCold : {false, true})
+    {
+        UInstancedStaticMeshComponent* Ring = bCold ? ColdReach : FieldReach;
+        if (!Ring || !Ring->GetStaticMesh()) { continue; }
+        Ring->ClearInstances();
+        TObjectPtr<UMaterialInstanceDynamic>& Paint = bCold ? ColdReachPaint : FieldReachPaint;
+        if (bDrawable && !Paint)
+        {
+            FString Error;
+            UMaterialInstanceDynamic* NewPaint = nullptr;
+            if (LDGroundRing::Paint(*this, *Ring, NewPaint, Error))
+            {
+                Paint = NewPaint;
+                Paint->SetVectorParameterValue(TEXT("Tint"), bCold ? ColdGlow() : FieldGlow());
+            }
+        }
+        for (int32 Index = 0; bDrawable && Paint && Index < Slots.Num(); ++Index)
+        {
+            const FSlot& Slot = Slots[Index];
+            if (Slot.bOpened || Slot.Last.bCold != bCold) { continue; }
+            for (const FTransform& Chord : Chords)
+            {
+                FTransform Placed = Chord;
+                Placed.AddToTranslation(Slot.Last.PositionCm);
+                Ring->AddInstance(Placed);
+            }
+        }
+        Ring->SetVisibility(Ring->GetInstanceCount() > 0);
+    }
+}
+
+int32 ALDLockerMarker::GetReachChordCount() const
+{
+    return (FieldReach ? FieldReach->GetInstanceCount() : 0) + (ColdReach ? ColdReach->GetInstanceCount() : 0);
 }
 
 FLinearColor ALDLockerMarker::FieldGlow()
@@ -109,6 +158,7 @@ void ALDLockerMarker::Clear()
     for (UStaticMeshComponent* Body : Bodies) { if (IsValid(Body)) { Body->DestroyComponent(); } }
     Bodies.Reset();
     Slots.Reset();
+    LayReach();
 }
 
 void ALDLockerMarker::Sync(const FLDPublicMatchView& Public, const FVector& FaceTowardCm)
@@ -144,6 +194,7 @@ void ALDLockerMarker::Sync(const FLDPublicMatchView& Public, const FVector& Face
         // Stocked again at the same point: it stands closed and lit once more.
         if (Slots[Index].bOpened) { ShowOpened(Index, false); }
     }
+    LayReach();
     SetActorTickEnabled(!Slots.IsEmpty());
 }
 
@@ -179,6 +230,7 @@ int32 ALDLockerMarker::GetOpenedCount() const
 
 bool ALDLockerMarker::IsPresentationOnly() const
 {
+    if (!LDGroundRing::IsPresentationOnly(FieldReach) || !LDGroundRing::IsPresentationOnly(ColdReach)) { return false; }
     for (const UStaticMeshComponent* Body : Bodies)
     {
         if (!LDGroundRing::IsPresentationOnly(Body) || Body->CastShadow) { return false; }

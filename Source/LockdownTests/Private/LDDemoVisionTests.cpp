@@ -660,7 +660,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     // creation, what just happened to it and from where).
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
         TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements"),
-        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm"), TEXT("FlightVisual")});
+        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm"), TEXT("FlightVisual"), TEXT("bRecipe")});
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
@@ -1728,6 +1728,20 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
         Bolt.FlightVisual = 16;
         TestFalse(TEXT("Unknown flight presentation bits are refused"), LDObservation::ValidateProjectile(Bolt, Reason));
+    }
+    {
+        // S3 (schema 49): a recipe's area keeps its gold-rim mark on the wire; no other look may carry it.
+        FLDWorldView Sent = Full;
+        auto& Area = Sent.Projectiles[0];
+        Area.Look = ELDObservedProjectileLook::AreaMagic;
+        Area.RadiusCm = 240.f;
+        Area.bRecipe = true;
+        FLDWorldView Received;
+        TestTrue(TEXT("A recipe area keeps its mark on the wire"), Wire(Sent, Received) && !Received.Projectiles.IsEmpty()
+            && Received.Projectiles[0].bRecipe && !Received.Projectiles[1].bRecipe);
+        FString Reason;
+        Area.Look = ELDObservedProjectileLook::Chalk;
+        TestFalse(TEXT("A flight carries no recipe mark"), LDObservation::ValidateProjectile(Area, Reason));
     }
     TestTrue(TEXT("A full set of flights round-trips"), Wire(Full, Read) && Read.Projectiles.Num() == LDObservation::MaxProjectiles);
     bool bSame = Read.Projectiles.Num() == Full.Projectiles.Num();

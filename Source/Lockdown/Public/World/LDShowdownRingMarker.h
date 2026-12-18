@@ -59,6 +59,8 @@ public:
     // a delivery gate's turnstile and the open F3 dock's counter on its edge facing the centre (the gate towards the turf, the dock
     // towards the box's start), lit while a delivery read runs or is held; an F1 mini flag's banner inside its circle in the seat
     // tint of whoever sprays it (neutral when nobody does). None for any other circle, or while its prop is not in the catalog.
+    // 3D: an announced F3 dock already stands on standby, lit at DockStandbyGlow of the dock green.
+    static constexpr float DockStandbyGlow = .08f;
     enum class EFixture : uint8 { None, Gate, Dock, Flag };
     EFixture GetFixture() const { return Fixture; }
     bool IsFixtureShown() const;
@@ -110,6 +112,10 @@ private:
     FVector PropToward = FVector::ZeroVector;
     FLinearColor PropGlow = FLinearColor(-1.f, -1.f, -1.f, -1.f);
     FLinearColor PropTint = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+    // A1: the gate's last seen read (emblem serial, due time) and when a kill last pushed it on (world seconds; <0 none).
+    uint32 SeenDueSerial = 0;
+    int64 SeenDueAtMs = 0;
+    double GateBurstAt = -1.;
     FVector Centre = FVector::ZeroVector;
     FLinearColor SafeTint = FLinearColor::Transparent;
     // The tint Build painted the circle in: its glow's colour (ShowSafeTint repaints only the line).

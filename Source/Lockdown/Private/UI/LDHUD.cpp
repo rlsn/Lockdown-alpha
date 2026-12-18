@@ -2683,6 +2683,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     SyncGateRings(Public,bOwnMatch);
     SyncBoostRings(Public,bOwnMatch);
     SyncObjectiveRing(Public,bOwnMatch);
+    SyncCampDecor(*PC,Public,bOwnMatch);
     SyncRestDummyRing(Public,bOwnMatch?&O.Pacing.RestDummy:nullptr);
     {
         // 画地: the circles the own zone contests read in the own seat ink, on this machine only.
@@ -2772,7 +2773,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 PendingKillNames.Add(Newest?LDHUD::RosterName(Lobby,Newest->Victim):FString());
                 FKillShow& Show=PendingKillShows.AddDefaulted_GetRef();
                 Show.Streak=Streak;
-                if(Content&&(Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted)){Show.Pay=LDHudNext::FinalKillPay(Content->Parameters);}
+                if(Content&&(Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted)){
+                    const FLDProgressionView* Grown=PC->ReadOwnProgression();
+                    Show.Pay=LDHudNext::FinalKillPay(Content->Parameters,Grown&&Grown->bValid&&Grown->Level>=Grown->MaxLevel);
+                }
             }
             // FL-10: the segment's last point-paying kill says the rest pay only XP, once per segment. Counted from the own
             // kills this screen saw, so a rejoin may stay silent but never tells it early.
@@ -2818,6 +2822,17 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(DeliveryJump.Observe(TurfBarView.Goal==LDHUD::ETurfGoal::Deliver&&TurfBarView.bOwnChannel&&bClock?TurfBarView.OwnProgress:-1.f,
             Public.Showdown.DeliverMs,Content?Content->Parameters.TurfDeliverKillAdvanceMs:0,NowMs,FPlatformTime::Seconds()))
         {DeliveryJumpText=LDTerms::DeliveryAdvance(Content->Parameters.TurfDeliverKillAdvanceMs);}
+        // A1: the own delivery's last second ticks every quarter, each a step higher.
+        {
+            const bool bOwnDeliver=TurfBarView.Goal==LDHUD::ETurfGoal::Deliver&&TurfBarView.bOwnChannel&&TurfBarView.bDelivering&&bClock&&TurfBarView.OwnProgress>=0.f;
+            const int32 Beat=bOwnDeliver?LDHudNext::DeliverUrgeBeat(TurfBarView.OwnProgress,Public.Showdown.DeliverMs):-1;
+            if(Beat>=0&&Beat!=DeliverUrgeBeat)
+            {
+                UGameInstance* Instance=GetGameInstance();
+                if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(ELDAudioCue::CountdownTick,.8f,LDHudNext::DeliverUrgePitch(Beat));}
+            }
+            DeliverUrgeBeat=Beat;
+        }
         ChannelClock.Reset();
         const bool bCarrying=TurfBarView.bCarrying&&Public.Emblems.Num()==1&&Public.Emblems[0].Carrier==O.ContenderId;
         if(bCarrying&&ReadingEmblem!=0&&ReadingEmblem==Public.Emblems[0].Serial&&!TurfBarView.bDelivering
@@ -2834,10 +2849,19 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(SonarMatch!=Public.Generation){SonarEchoes.Reset();SonarMatch=Public.Generation;}
         if(bClock)
         {
-            for(const FLDEmblemView& Emblem:Public.Emblems){SonarEchoes.Observe(Emblem.Serial,Emblem.Carrier.IsValid(),Emblem.PositionCm,Emblem.Ping,NowMs);}
+            for(const FLDEmblemView& Emblem:Public.Emblems)
+            {
+                const uint32 WavesBefore=SonarEchoes.Waves;
+                SonarEchoes.Observe(Emblem.Serial,Emblem.Carrier.IsValid(),Emblem.PositionCm,Emblem.Ping,NowMs);
+                // B2: another carrier's pulse sweeps a wavefront in from its side (the own carry is not told to its carrier).
+                if(SonarEchoes.Waves!=WavesBefore&&Emblem.Carrier!=O.ContenderId){SonarWaveFrom=SonarEchoes.WaveAt;SonarWaveAt=FPlatformTime::Seconds();}
+            }
             for(const FLDObjectiveView& Goal:Public.Objectives)
             {
-                if(Goal.Kind==ELDObjectiveKind::Escort){SonarEchoes.Observe(~uint64(Goal.Serial),Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier.IsValid(),Goal.BoxCm,Goal.Ping,NowMs);}
+                if(Goal.Kind!=ELDObjectiveKind::Escort){continue;}
+                const uint32 WavesBefore=SonarEchoes.Waves;
+                SonarEchoes.Observe(~uint64(Goal.Serial),Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier.IsValid(),Goal.BoxCm,Goal.Ping,NowMs);
+                if(SonarEchoes.Waves!=WavesBefore&&Goal.Carrier!=O.ContenderId){SonarWaveFrom=SonarEchoes.WaveAt;SonarWaveAt=FPlatformTime::Seconds();}
             }
             bReadModelLive|=!SonarEchoes.Echoes.IsEmpty();
         }
@@ -3584,7 +3608,17 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             ChainSerial=End.Serial;
             if(!bLoaded){Codex=LDChainCodex::Load();bLoaded=true;}
             bChanged=true;
-            LDChainCodex::Record(Codex,LDChain::Text(End.Key,TEXT(">")),End.Steps,FDateTime::UtcNow().ToUnixTimestamp());
+            const FString Key=LDChain::Text(End.Key,TEXT(">"));
+            const FLDChainCodexEntry* Known=Codex.FindByPredicate([&Key](const FLDChainCodexEntry& Entry){return Entry.Key==Key;});
+            const int32 Longest=Known?Known->LongestSteps:0;
+            const bool bNew=LDChainCodex::Record(Codex,Key,End.Steps,FDateTime::UtcNow().ToUnixTimestamp());
+            // S4: a chain of four steps or more shows its badge, rising a semitone a step; a new key or a longer run stamps it.
+            if(ChainBadge.Observe(End.Steps,bNew||End.Steps>Longest,FPlatformTime::Seconds()))
+            {
+                ChainBadge.Element=LDHudNext::ChainEndElement(End.Key);
+                UGameInstance* Instance=GetGameInstance();
+                if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(ELDAudioCue::UIRecipe,.7f,LDHudNext::ChainPitch(End.Steps));}
+            }
         }
         if(bChanged&&!LDChainCodex::Save(Codex)){UE_LOG(LogLDUI,Warning,TEXT("LD_UI_CHAIN_CODEX_SAVE_FAILED entries=%d"),Codex.Num());}
     }
@@ -3625,6 +3659,15 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             // A tier lost (a refund, an uninstall, a delivery change) is told in words, not only by its cue.
             for(const FString& Line:LDHUD::MilestoneLossNotices(ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
             LDWidgets::PlayCue(this,LDHUD::MilestoneCue(ToldMilestones,Tiers));
+            // A6: the newest stat whose tier rose glows at the chest; its cell settles and bursts.
+            const uint8 Risen=LDHudNext::RisenTiers(MakeArrayView(ToldMilestones.Tiers),MakeArrayView(Tiers.Tiers));
+            for(int32 Stat=0;Stat<5;++Stat)
+            {
+                if((Risen&(1u<<Stat))==0){continue;}
+                TierRiseStat=Stat;
+                TierRiseAt=FPlatformTime::Seconds();
+                if(StatBar){if(UWidget* Cell=StatBar->MilestoneCell(Stat)){LDMotion::Pop(Cell,1.4f,.32f);}}
+            }
         }
         ToldMilestoneMatch=O.Match;
         ToldMilestones=Tiers;
@@ -5057,6 +5100,64 @@ void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
         ObjectiveRings[Index]->Show(bOpen?Objective.RadiusCm:0.,!bOpen,Objective.RadiusCm);
     }
 }
+void ULDHUD::SyncCampDecor(ALDPlayerController& PC,const FLDPublicMatchView& Public,bool bOwnMatch)
+{
+    UWorld* World=GetWorld();
+    const bool bShow=bOwnMatch&&World&&!World->bIsTearingDown&&(Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen)
+        &&LDDemoEntry::IsWorldMap(World);
+    ALDCampDecorMarker* Decor=CampDecor.Get();
+    if(!bShow)
+    {
+        if(Decor){Decor->Destroy();}
+        CampDecor.Reset();
+        CampAffixSeen=LDCampDecor::FAffixMemory();
+        return;
+    }
+    const FLDOwnerState& O=PC.OwnerState;
+    // The affix reads only from members the own sight shows now; their camp is the nearest camp anchor.
+    TArray<TPair<FName,FVector>> Centres;
+    if(const ULDMapRegistry* Registry=World->GetSubsystem<ULDMapRegistry>())
+    {
+        if(const FLDDemoWorldGeometry* Geometry=Registry->Enabled()?Registry->GetGeometry():nullptr)
+        {
+            for(const FLDDemoWorldAnchor& Anchor:Geometry->Anchors)
+            {
+                if(Anchor.Kind!=ELDDemoWorldAnchorKind::Camp){continue;}
+                const FName Id(*Anchor.Id);
+                if(const FLDMapBinding* Binding=Registry->Resolve(Id,Registry->Generation)){Centres.Emplace(Id,Binding->Position);}
+            }
+        }
+    }
+    TArray<TPair<FVector,ELDCampAffix>> Seen;
+    const bool bAlive=O.LifePhase==ELDLifePhase::Alive;
+    if(const ALDWorldViewRelay* Relay=PC.LocalView())
+    {
+        const FLDObservedFrameRead Read=Relay->ReadObservedFrame();
+        if(const FLDWorldView* Frame=LDMinimapRaster::AuthorizedFrame(bAlive,O.Match,O.Life,Read))
+        {
+            for(const FLDObservedUnitView& Unit:Frame->Units)
+            {
+                if(Unit.Kind==ELDObservedUnitKind::CampMember&&LDCampDecor::HasProp(ELDCampAffix(Unit.CampAffix)))
+                {Seen.Emplace(FVector(Unit.FeetCm),ELDCampAffix(Unit.CampAffix));}
+            }
+        }
+    }
+    const APawn* Own=PC.GetPawn();
+    const FVector OwnAt=bAlive&&Own?Own->GetActorLocation():FVector(TNumericLimits<double>::Max());
+    CampAffixSeen.Observe(Public.Generation,uint8(Public.Timeline.FieldSegment),Centres,Seen,OwnAt);
+    TArray<FLDCampDecorPiece> Pieces;
+    LDCampDecor::Collect(CampAffixSeen.Camps,Public.Markers,&O.Pacing.Commission,LDHUD::MarkerColor(),LDHUD::CommissionColor(),Pieces);
+    if(!Decor)
+    {
+        if(Pieces.IsEmpty()){return;}
+        FActorSpawnParameters Spawn;
+        Spawn.ObjectFlags|=RF_Transient;
+        Decor=World->SpawnActor<ALDCampDecorMarker>(Spawn);
+        if(!Decor){return;}
+        CampDecor=Decor;
+    }
+    Decor->Sync(Pieces);
+}
 void ULDHUD::SyncRestDummyRing(const FLDPublicMatchView& Public,const FLDRestDummyView* Dummy)
 {
     // Phase 2B 弹簧假人: the delivery-gate ring around the own sandbag's home while a push is judged: dashed while it flies or
@@ -5086,6 +5187,8 @@ void ULDHUD::NativeDestruct()
     SetHeart(false);
     if(ALDShowdownRingMarker* Ring=RestDummyRing.Get()){Ring->Destroy();}
     RestDummyRing.Reset();
+    if(ALDCampDecorMarker* Decor=CampDecor.Get()){Decor->Destroy();}
+    CampDecor.Reset();
     if(UAudioComponent* Spraying=SprayLoop.Get()){Spraying->Stop();}
     SprayLoop.Reset();
     if(UAudioComponent* RimHiss=RimLoop.Get()){RimHiss->Stop();}
@@ -5483,7 +5586,8 @@ void ULDHUD::AnimateResult()
     if(ResultReport){ResultReport->SetAge(float(Age));}
     const float Actions=LDTween::Progress(Age-.25,LDHUDStyle::MotionInstallLand+.08,LDTween::ECurve::EaseOut);
     LDTween::SetOpacity(ResultActionsBox,Actions);LDTween::SetTranslation(ResultActionsBox,FVector2D(0.f,(1.f-Actions)*16.f));
-    if(Age>.25+LDHUDStyle::MotionInstallLand+.08){ResultShownAt=-1.;if(ResultReport){ResultReport->SetAge(-1.f);}}
+    // The page keeps its clock until the slot panel has rolled up and its leader's sweep has run (B6).
+    if(Age>FMath::Max(.25+LDHUDStyle::MotionInstallLand+.08,double(ULDResultReport::SkillRollSeconds)+.45)){ResultShownAt=-1.;if(ResultReport){ResultReport->SetAge(-1.f);}}
 }
 void ULDHUD::RollFigure(UTextBlock* Text,LDHudFx::FFigure& Figure,double Now)
 {
@@ -5950,6 +6054,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
                 if(!Pay.Heal.IsEmpty()){Parts.Add({LDTerms::KillPayHeal,Pay.Heal,LDBroadcast::DockGreen,true});}
                 if(!Pay.Momentum.IsEmpty()){Parts.Add({LDTerms::Momentum,Pay.Momentum,LDHUDStyle::Momentum,true});}
                 if(!Pay.Points.IsEmpty()){Parts.Add({LDTerms::KillPayPoints,Pay.Points,LDBroadcast::Gold,false});}
+                if(!Pay.XP.IsEmpty()){Parts.Add({LDTerms::Experience,Pay.XP,LDBroadcast::Gold,false});}
                 double Wide=double(Parts.Num()-1)*18.;
                 for(const FPart& Part:Parts){Wide+=LDBroadcastPaint::Measure(Part.Word,PayFont).X+6.+LDBroadcastPaint::Measure(Part.Figure,PayFigure).X;}
                 const double PayIn=double(LDTween::Progress(KillAge-.12,.18,LDTween::ECurve::EaseOut));
@@ -6215,6 +6320,16 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             TArray<FVector2D> Rim=LDBroadcastPaint::Slab(Spine);
             if(!Rim.IsEmpty()){const FVector2D First=Rim[0];Rim.Add(First);}
             P.Stroke(P.Layer+7,Rim,LDHUDStyle::TopSpineRule,1.f);
+            // A1 赛点章: while a contender one delivery from the win carries the emblem, gold and live red flow round the rim.
+            if(!V.MatchPointSeats.IsEmpty()&&Rim.Num()>=2)
+            {
+                const double Flow=FPlatformTime::Seconds()*1.6;
+                for(int32 Side=0;Side+1<Rim.Num();++Side)
+                {
+                    const float Mix=.5f+.5f*float(FMath::Sin(Flow*UE_DOUBLE_PI*2.+double(Side)*1.4));
+                    P.Stroke(P.Layer+7,{Rim[Side],Rim[Side+1]},FMath::Lerp(LDBroadcast::Gold,LDBroadcast::LiveRed,Mix),2.5f);
+                }
+            }
         }
         TurfBarAbsolute=FBox2D(P.Geometry.LocalToAbsolute(FVector2D(X0,Y0)),P.Geometry.LocalToAbsolute(FVector2D(X0+W,Y0+SpineH)));
         const float Pulse=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
@@ -6712,8 +6827,8 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     };
     if(bOwnCombat&&SweetBuild)
     {
-        // A self skill is never armed (it releases at once): its outer band shows round the feet while its windup runs or a
-        // visible unit stands within HudRangeRingReach of its rim.
+        // A self skill held on its key draws its whole area below (S0); otherwise its outer band shows round the feet while its
+        // windup runs or a visible unit stands within HudRangeRingReach of its rim.
         const FVector SelfFeet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
         for(const FLDCombatEntryView& Entry:PC->CombatView.Entries)
         {
@@ -6844,6 +6959,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     if(Self&&(bArmedEntry||PC->IsAttackMoveArmed()))
     {
         float RangeCm=0.f,ConeDegrees=0.f,HalfWidthCm=0.f;
+        LDHudNext::FSelfMove SelfMove;
         bool bDirection=false,bUnitTarget=false,bPoint=false,bCorridor=false;
         ELDDemoSkillElement SkillElem=ELDDemoSkillElement::None;
         TArray<float,TInlineAllocator<4>> EndpointRadiiCm;
@@ -6869,6 +6985,19 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 {
                     const FLDDemoTargetDefinition& TargetDef=Ability->Target;
                     SkillElem=Ability->Element;
+                    // S0: a self skill moves only through its cards (冲锋/闪电步 ahead, 隐身术 backward, 后坐力 away from what it
+                    // strikes): their compile over this skill (LDHUD::CraftTerms, the server's own merge) says how far and which way.
+                    if(TargetMode==ELDDemoTargetMode::Self&&Own.Growth.Progression.bValid)
+                    {
+                        const FLDProgressionView& Growth=Own.Growth.Progression;
+                        if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(&Content,Source->DefinitionId))
+                        {
+                            const LDHUD::FCraftTerms Crafting=LDHUD::CraftTerms(Content,*Crafted,Growth.Level,
+                                LDHUD::InstalledBuildCards(Growth,Source->DefinitionId,&Content),LDHUD::IsNonAttack(Growth,Source->DefinitionId),
+                                nullptr,nullptr,LDHUD::InstalledBuildElements(Growth,Source->DefinitionId,&Content));
+                            if(Crafting.bValid){SelfMove=LDHudNext::SelfMoveOf(Crafting.Values.Effects);}
+                        }
+                    }
                     if(SkillElem==ELDDemoSkillElement::None)
                     {
                         for(const FLDCardInstanceView& Inst:Own.Growth.Progression.Cards)
@@ -6944,6 +7073,35 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             }
         }
         if(RangeCm>0){RangeRing(Feet,RangeCm,Preview.CopyWithNewOpacity(.55f),1.5f);}
+        // S3: an armed skill whose own cards complete a named recipe rims its reach with a thin pulsing gold edge.
+        if(bArmedEntry&&Source&&RangeCm>0&&LDHUD::SlotRecipe(DisplayContent?&DisplayContent->Get():nullptr,PC->ReadOwnProgression(),Source->DefinitionId))
+        {
+            const float Breath=.5f+.3f*FMath::Sin(float(FPlatformTime::Seconds())*2.f*PI*1.2f);
+            RangeRing(Feet,RangeCm+6.f,LDBroadcast::Gold.CopyWithNewOpacity(Breath),2.f);
+        }
+        // S0 长按显圈: a self skill held on its key shows the area it hits round the feet (the authority's AreaRadiusCm, its
+        // zone when wider), 手感火热's sweet ticks on it, and a dash it carries as an arrow to where it ends toward the pointer.
+        if(bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::Self)
+        {
+            const FVector Ground=Feet+FVector(0,0,4.f);
+            if(Source->AreaRadiusCm>0.f){RangeRing(Ground,Source->AreaRadiusCm,Preview,3.f);}
+            if(Source->ZoneRadiusCm>Source->AreaRadiusCm+1.f){DashedRing(Ground,Source->ZoneRadiusCm,Preview.CopyWithNewOpacity(Preview.A*.6f),1.8f);}
+            for(const double Ring:SweetSpotOf(*Source).RingsCm){RangeRing(Ground,float(Ring),HudSweetTickInk,1.4f);}
+            const double DashCm=SelfMove.Cm;
+            FVector Pointer=FVector::ZeroVector;
+            if(DashCm>0.&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,Pointer))
+            {
+                // A backward card (or 后坐力's leap off what it strikes) runs straight away from the pointer.
+                const FVector Toward=LDOrderRules::ResolveElevationAimDirection(AuthorityFeet,Pointer,Self->GetActorForwardVector());
+                const FVector Dir=SelfMove.bBackward?-Toward:Toward;
+                const FVector Side(-Dir.Y,Dir.X,0.);
+                const FVector Tip=Ground+Dir*DashCm;
+                DrawWorldSegment(Ground,Tip,Preview,2.6f);
+                DrawWorldSegment(Tip,Tip-Dir*45.+Side*32.,Preview,2.6f);
+                DrawWorldSegment(Tip,Tip-Dir*45.-Side*32.,Preview,2.6f);
+                RangeRing(Tip,float(Self->GetCapsuleComponent()->GetScaledCapsuleRadius()),Preview.CopyWithNewOpacity(Preview.A*.8f),1.6f);
+            }
+        }
         FVector AimWorldPoint=FVector::ZeroVector;
         if(bDirection&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,AimWorldPoint))
         {

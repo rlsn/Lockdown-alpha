@@ -68,6 +68,17 @@ struct FLDDamageLine
     }
 };
 
+// B4 死因透视: one contender attacker of a death recap and the crafted skill it hurt the dead life with most in the window
+// (Source), with the build cards installed on it at the death (one per copy) and the recipe they completed (none without one).
+USTRUCT()
+struct FLDRecapBuild
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Attacker;
+    UPROPERTY() FLDCombatSourceRef Source;
+    UPROPERTY() TArray<FName> Cards;
+    UPROPERTY() FName Recipe;
+};
 // One point of a death recap's timeline (ST-03): hits of one attacker and source landing within LDDamageRecap's merge
 // window, placed at the latest of them, BeforeMs before the fatal hit. HealthP2 + ShieldP2 is the committed damage
 // (FLDDamageLine::DamageP2, overkill included), ShieldP2 the part the shield absorbed. HealthAfterP2/ShieldAfterP2 are the
@@ -305,6 +316,10 @@ struct FLDCommittedDeath
     // at the fatal hit (one per copy), the composition the public cast look never shows.
     FLDCombatSourceRef FatalSource;
     TArray<FName> FatalCards;
+    // The headline recipe those cards completed on that skill at the fatal hit (LDSkillCraft::SkillRecipe); none without one.
+    FName FatalRecipe;
+    // B4: every contender attacker's main crafted skill of the recap window and its composition (LDDamageRecap::MaxBuilds).
+    TArray<FLDRecapBuild> RecapBuilds;
     FName KillerMonsterId;
     ELDDeathCause Cause=ELDDeathCause::Damage;
     double OccurredAtSeconds=0;           // raw authority time of the fatal hit
@@ -511,14 +526,11 @@ struct FLDCombatEntryView
     UPROPERTY() int64 CooldownMs=0;                  // duration last issued on this track, for the UI ratio
     // 分期: the part of CooldownMs the last release added for its momentum shortfall (0 = none).
     UPROPERTY() int64 InstallmentMs=0;
-    // Skill charges (LDCombatSourceRules::SkillCharges); the ready ones follow from ReadyAtMs and CooldownMs at any instant
+    // Skill charges (LDCombatSourceRules::SkillCharges, and D05's dash charges on D or a dashing skill); the ready ones follow from ReadyAtMs and CooldownMs at any instant
     // (LDCombatSourceRules::ChargesReady).
     UPROPERTY() uint8 Charges=1;
     // blink_back: until this authority time the cooling key dashes back to the release's creation (free); 0 = no window.
     UPROPERTY() int64 BlinkUntilMs=0;
-    // D05 on the innate dash: the free later segments still open and until when (0 = none); D is ready for them meanwhile.
-    UPROPERTY() uint8 SplitLeft=0;
-    UPROPERTY() int64 SplitUntilMs=0;
     // 脑子转得快 (Phase 2E): until this authority time this learned skill's next release takes the quick-wit momentum cut
     // (another skill's hit armed it); 0 = none. The action bar's cyan arcs.
     UPROPERTY() int64 QuickWitUntilMs=0;

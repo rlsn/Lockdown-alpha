@@ -25,13 +25,13 @@ ALDHotspotSmokeMarker::ALDHotspotSmokeMarker()
     RootComponent = Root;
 }
 
-void ALDHotspotSmokeMarker::Show(TConstArrayView<FVector> HotspotsCm, double RadiusCm)
+void ALDHotspotSmokeMarker::Show(TConstArrayView<FVector> HotspotsCm, double RadiusCm, bool bColumn)
 {
     using namespace LDHotspotSmokeDetail;
     if (!Root) { return; }
     UWorld* World = GetWorld();
     ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
-    const int32 ColumnCount = Impacts && RadiusCm > 0. ? HotspotsCm.Num() * ColumnLayers : 0;
+    const int32 ColumnCount = bColumn && Impacts && RadiusCm > 0. ? HotspotsCm.Num() * ColumnLayers : 0;
     const bool bSame = ShownRadiusCm == RadiusCm && ShownCm.Num() == HotspotsCm.Num()
         && Glows.Num() == HotspotsCm.Num() && !Glows.Contains(nullptr)
         && Columns.Num() == ColumnCount && !Columns.Contains(nullptr);

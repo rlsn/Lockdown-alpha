@@ -585,6 +585,12 @@ private:
     TMap<int32,double> SoldAt;
     TArray<LDBuildRing::FShopItem> OldShelf;
     double ShelfAt=-1.;
+    // A5: a reroll sent for RerollSent; its redrawn batch (RedrawnOffer) turns its cards over one by one from the old ones
+    // (RedrawnOld), and a card that completes a recipe at once gets a gold sweep as it opens.
+    FGuid RerollSent;
+    FGuid RedrawnOffer;
+    TArray<LDBuildRing::FOption> RedrawnOld;
+    double RedrawnAt=-1.;
     int32 ShakeSlot=INDEX_NONE;
     double ShakeAt=-1.;
     float PriceShake(int32 ShopSlot) const;

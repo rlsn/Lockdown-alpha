@@ -42,6 +42,7 @@ constexpr double PropRestoreSeconds = 20. + FadeSeconds;
 constexpr double SpraySeconds = 5.;
 // P4-D presentation: the overload warning ring's crimson and the momentum orb's amber glow.
 const FLinearColor PropOverloadRingTint(1.f, .12f, .08f);
+const FLinearColor PropOverloadStrobeTint(1.f, .62f, .06f);
 const FLinearColor PropMomentumOrbTint(1.f, .72f, .18f);
 
 double PropRationalCm(const FLDDemoRational& Value)
@@ -199,24 +200,67 @@ int32 ALDBreakableProp::HitsRemaining() const
     return IsBroken() ? 0 : FMath::Clamp(HitsToBreak, 1, 3) - State.Hits;
 }
 
-bool ALDBreakableProp::AcceptDamage(const FGuid& HitId, bool bDemolish)
+bool ALDBreakableProp::AcceptDamage(const FGuid& HitId, bool bDemolish, const FGuid& By)
 {
     if (!HasAuthority() || IsBroken() || !HitId.IsValid() || RecentHits.Contains(HitId)) { return false; }
+    if (By.IsValid()) { LastStruckBy = By; }
     // At most three accepted hits per life. Keep the last previous life's receipts too, for retried deliveries.
     if (RecentHits.Num() == 12) { RecentHits.RemoveAt(0); }
     RecentHits.Add(HitId);
     // P4-D: demolition blows a tactical prop at once, whatever is left of it.
-    if (bDemolish && Tactic() != ELDPropTactic::None && IsTacticalHere()) { return BreakByForce(); }
+    if (bDemolish && Tactic() != ELDPropTactic::None && IsTacticalHere()) { return BreakByForce(By); }
     ++State.Hits;
     if (HitsRemaining() <= 0) { Break(false); }
+    else { NoteHits(); }
     ForceNetUpdate();
     return true;
+}
+
+void ALDBreakableProp::NoteHits()
+{
+    const bool bNewHit = State.Hits > SeenHits;
+    SeenHits = State.Hits;
+    if (IsBroken()) { EndWobble(); return; }
+    if (!bNewHit || GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender() || !Intact->GetStaticMesh())
+    {
+        // A state change mid-wobble keeps the copy shown and the tick running until it settles.
+        if (WobbleAt >= 0.) { Intact->SetVisibility(false); SetActorTickEnabled(true); }
+        return;
+    }
+    if (!IsValid(Shaker))
+    {
+        Shaker = NewObject<UStaticMeshComponent>(this, TEXT("Shaker"));
+        Shaker->SetMobility(EComponentMobility::Movable);
+        Shaker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Shaker->SetCanEverAffectNavigation(false);
+        Shaker->SetGenerateOverlapEvents(false);
+        Shaker->SetupAttachment(Intact);
+        Shaker->SetStaticMesh(Intact->GetStaticMesh());
+        for (int32 Index = 0; Index < Intact->GetNumMaterials(); ++Index) { Shaker->SetMaterial(Index, Intact->GetMaterial(Index)); }
+        Shaker->RegisterComponent();
+    }
+    Shaker->SetRelativeRotation(FRotator::ZeroRotator);
+    Shaker->SetVisibility(true);
+    Intact->SetVisibility(false);
+    WobbleAt = GetWorld()->GetTimeSeconds();
+    SetActorTickEnabled(true);
+}
+
+void ALDBreakableProp::EndWobble()
+{
+    if (WobbleAt < 0.) { return; }
+    WobbleAt = -1.;
+    if (IsValid(Shaker)) { Shaker->SetVisibility(false); }
+    Intact->SetVisibility(!IsBroken());
+    SetActorTickEnabled(IsBroken());
 }
 
 void ALDBreakableProp::Break(bool bForced)
 {
     State.Hits = uint8(FMath::Clamp(HitsToBreak, 1, 3));
     State.BrokenAt = ServerTime();
+    BreakerId = LastStruckBy;
+    LastStruckBy.Invalidate();
     State.OverloadAt = State.OverloadUntil = State.OrbUntil = -1.;
     ++State.Serial;
     bForcedBreak = bForced;
@@ -232,9 +276,10 @@ void ALDBreakableProp::Break(bool bForced)
     }
 }
 
-bool ALDBreakableProp::BreakByForce()
+bool ALDBreakableProp::BreakByForce(const FGuid& By)
 {
     if (!HasAuthority() || IsBroken()) { return false; }
+    if (By.IsValid()) { LastStruckBy = By; }
     Break(true);
     ForceNetUpdate();
     return true;
@@ -342,6 +387,8 @@ void ALDBreakableProp::OnRep_State()
     Intact->SetVisibility(!IsBroken());
     SetActorTickEnabled(IsBroken());
     if (!IsBroken()) { ClearDebris(); }
+    if (State.Hits < SeenHits) { SeenHits = State.Hits; }
+    NoteHits();
 }
 
 FBox ALDBreakableProp::Bounds() const
@@ -443,6 +490,13 @@ bool ALDBreakableProp::RestoreIfReady(double Age)
 void ALDBreakableProp::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (WobbleAt >= 0.)
+    {
+        // B1: a damped ±3.5° roll over 140 ms, two swings.
+        const double Age = GetWorld()->GetTimeSeconds() - WobbleAt;
+        if (Age >= .14 || IsBroken() || !IsValid(Shaker)) { EndWobble(); }
+        else { Shaker->SetRelativeRotation(FRotator(0., 0., 3.5 * FMath::Sin(Age * UE_DOUBLE_TWO_PI / .07) * (1. - Age / .14))); }
+    }
     if (!IsBroken()) { return; }
     const double Now = ServerTime();
     const double Age = FMath::Max(0., Now - State.BrokenAt);
@@ -474,8 +528,11 @@ void ALDBreakableProp::PresentTactic(double Now)
     // The red warning ring over the overload's reach until its burst; the burst blasts once, as the vehicle's break did before.
     if (FxOwner && (IsValid(FxAnchor) || OverloadRing))
     {
+        // B1: the fuse's last 0.65 s strobes the ring orange-yellow and brighter.
+        const bool bStrobe = bWarning && State.OverloadUntil - Now < .65 && FMath::Frac(Now * 14.) < .5;
         OverloadRing = LDGroundRing::Glow(*FxOwner, OverloadRing, bWarning && bSeen,
-            uint8(LDSliceVfx::ESystem::RingDanger), FootCm() + FVector(0, 0, 3), State.OverloadRadiusCm, PropOverloadRingTint);
+            uint8(LDSliceVfx::ESystem::RingDanger), FootCm() + FVector(0, 0, 3), State.OverloadRadiusCm,
+            bStrobe ? PropOverloadStrobeTint : PropOverloadRingTint, bStrobe ? 3.4f : 2.2f);
     }
     if (State.OverloadAt >= 0. && Now >= State.OverloadUntil && BlastShownSerial != State.Serial)
     {

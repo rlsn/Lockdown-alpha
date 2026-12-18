@@ -549,7 +549,9 @@ private:
     TArray<FReactionLive> Reactions;
     void PruneReactions();
     void EndReaction(int32 Index);
-    // The fluid systems warm for one frame only (their Grid3D shaders and PSOs), then go.
+    // The fluid systems warm for a few frames (their Grid3D shaders and PSOs), then go.
+    static constexpr uint64 FluidWarmMinFrames = 8;
+    static constexpr uint64 FluidWarmMaxFrames = 240;
     TArray<TWeakObjectPtr<UNiagaraComponent>> WarmingFluid;
     uint64 WarmFluidFrame = 0;
 };

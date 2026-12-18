@@ -271,6 +271,17 @@ ELDGrowthReason LDProgression::LevelGapXP(const FLDDemoContentParameters& Parame
     return ELDGrowthReason::None;
 }
 
+int32 LDProgression::ShowdownFloorLevel(const FLDDemoProgressionDefinition& Progression, int32 MaxContenderLevel)
+{
+    return FMath::Clamp(MaxContenderLevel - 2, 1, FMath::Max(Progression.MaxLevel, 1));
+}
+
+int64 LDProgression::FloorTopUpXP(const FLDDemoProgressionDefinition& Progression, int32 FloorLevel, uint8 Level, int64 CumulativeXP)
+{
+    if (int32(Level) >= FloorLevel || !Progression.XPThresholds.IsValidIndex(FloorLevel - 1)) { return 0; }
+    return FMath::Max<int64>(Progression.XPThresholds[FloorLevel - 1] - CumulativeXP, 0);
+}
+
 int32 LDProgression::LevelsBehindMedian(uint8 Level, TConstArrayView<uint8> Levels)
 {
     if (Levels.IsEmpty()) { return 0; }

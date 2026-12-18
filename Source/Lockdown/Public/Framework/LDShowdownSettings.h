@@ -38,6 +38,8 @@ struct LOCKDOWN_API FLDShowdownParameters
     int64 RespawnMs = 0;
     int64 DeliverMs = 0;
     int64 EmblemLifeMs = 0;
+    // SHOWDOWN.EmblemPickupFloorSec: the life a dropped emblem's new carrier is guaranteed (FLDTurfRushParams::PickupFloorMs).
+    int64 EmblemPickupFloorMs = 0;
     int32 WinScore = 0;
     double DeliveryRadiusCm = 0;
     double PickupRadiusCm = 0;

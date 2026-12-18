@@ -17,6 +17,7 @@ bool FLDShowdownParameters::FromContent(const FLDDemoContentParameters& Content,
     Value.RespawnMs = Content.TurfRespawnMs;
     Value.DeliverMs = Content.TurfDeliverMs;
     Value.EmblemLifeMs = Content.TurfEmblemLifeMs;
+    Value.EmblemPickupFloorMs = Content.ShowdownEmblemPickupFloorMs;
     Value.WinScore = int32(FMath::Clamp<int64>(Content.TurfWinScore, 0, 9));
     Value.DeliveryRadiusCm = Cm(Content.TurfDeliveryRadiusCm);
     Value.PickupRadiusCm = Cm(Content.TurfPickupRadiusCm);
@@ -38,7 +39,7 @@ bool FLDShowdownParameters::Validate(FString& Error) const
     }
     if (UnlockDelayMs < 0 || SprayMs <= 0 || !bFloors || DurationMs <= UnlockDelayMs || DurationMs > MAX_int32
         || UnlockDelayMs + SprayMs > DurationMs || CooldownMs <= 0 || RespawnMs <= 0 || DeliverMs <= 0
-        || EmblemLifeMs <= DeliverMs || WinScore <= 0 || !(DeliveryRadiusCm > 0) || !(PickupRadiusCm > 0)
+        || EmblemLifeMs <= DeliverMs || EmblemPickupFloorMs < 0 || EmblemPickupFloorMs > EmblemLifeMs || WinScore <= 0 || !(DeliveryRadiusCm > 0) || !(PickupRadiusCm > 0)
         || SprayPoints <= 0 || SprayPointCap <= 0 || MintShieldMaxHPBp <= 0 || MintShieldMaxHPBp > 10000 || MintShieldMs <= 0)
     {
         Error = TEXT("Invalid Turf Rush spray, floor, emblem, delivery, respawn, score, reward or shield configuration.");

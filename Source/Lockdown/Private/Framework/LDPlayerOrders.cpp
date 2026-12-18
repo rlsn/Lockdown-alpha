@@ -1,4 +1,5 @@
 #include "Framework/LDPlayerController.h"
+#include "Audio/LDAudioFeel.h"
 #include "World/LDBreakableProp.h"
 #include "Core/LDLog.h"
 #include "Framework/LDGameMode.h"
@@ -447,6 +448,8 @@ void ALDPlayerController::StopCombatAndOrders()
     // S is a new world command: the menu, Settings, a child confirmation, a text edit or an unreleased key keeps it
     // from the world, so it never stops the accepted order those leave running (MOVEMENT_INPUT_AND_CAMERA input ownership).
     if (IsWorldInputSuppressed()) { return; }
+    // S0: S while a skill key is held cancels that press (its release then casts nothing), with the cancel tick.
+    if (HasAnyQuickCastHold() && CancelQuickCastHolds()) { LDAudioFeel::AimCancel(*this); }
     CancelArmedCombat();
     QueuedCombat={};
     Navigation->Stop();
@@ -475,16 +478,14 @@ void ALDPlayerController::SendCombatAction(ELDCombatEntry Entry, const FLDCombat
 {
     if (!IsLocalController()) { return; }
     // blink_back: inside its window a cooling key with no ready charge dashes back, so the press goes out at once (the same
-    // receipt and sequence as any direct press) instead of walking into the skill's reach first. A skill's open split dash
-    // segment goes out at once the same way.
+    // receipt and sequence as any direct press) instead of walking into the skill's reach first.
     if (!bQueue && CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life)
     {
         int64 NowMs=0;
         const FLDCombatEntryView* View=LDPlayerOrdersDetail::FindEntry(CombatView,Entry);
         const bool bClock=View && ReadDemoAuthorityTimeMs(NowMs);
-        if ((bClock && View->BlinkUntilMs>NowMs && View->ReadyAtMs>NowMs
+        if (bClock && View->BlinkUntilMs>NowMs && View->ReadyAtMs>NowMs
             && LDCombatSourceRules::ChargesReady(View->ReadyAtMs,NowMs,FMath::Max<int32>(View->Charges,1),View->CooldownMs)<=0)
-            || (bClock && Entry!=ELDCombatEntry::Dash && View->SplitLeft>0 && View->SplitUntilMs>=NowMs))
         {
             QueuedCombat={};
             SendCombatNow(Entry,Aim);
@@ -671,11 +672,31 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
     const ELDDemoTargetMode Mode=bHeld?ELDDemoTargetMode(View->TargetMode):ELDDemoTargetMode::Self;
     const bool bAimed=bHeld && LDPlayerOrdersDetail::IsArmedMode(Mode) && !LDCombatPreInput::FiresOnPress(Entry);
     const bool bQuick=Controls && Controls->GetQuickCast();
-    // Keyboard QuickCast on an aimed skill: < 0.18s tap hides the preview and casts on release; >= 0.18s hold reveals the
+    // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围"): a bound self skill no longer fires on its key's press. Held,
+    // its area shows round the feet after QuickCastHoldPreviewSeconds; its release (or a left click meanwhile) casts it, and a
+    // right click, S or Esc while held cancels it. Inside a blink_back window the cooling key still dashes back at once.
+    const bool bSelfHold=bHeld && Mode==ELDDemoTargetMode::Self && !LDCombatPreInput::FiresOnPress(Entry);
+    // Keyboard QuickCast on an aimed skill: < 0.10s tap hides the preview and casts on release; >= 0.10s hold reveals the
     // aim indicator and casts on release (a right click while the key is held, however briefly, cancels without firing). Tracked per entry so
     // overlapping Q/W/E presses preserve every pending release-cast.
     const int32 HoldSlot=QuickCastSlotIndex(Entry);
-    if (bQuick && bAimed && HoldSlot!=INDEX_NONE)
+    int64 NowMs=0;
+    const bool bBlink=bHeld && HoldSlot!=INDEX_NONE && ReadDemoAuthorityTimeMs(NowMs)
+        && LDOrderRules::BlinkRecastReady(View->BlinkUntilMs,View->ReadyAtMs,View->Charges,View->CooldownMs,NowMs);
+    const LDOrderRules::ESkillPress Step=HoldSlot==INDEX_NONE ? LDOrderRules::ESkillPress::Activate
+        : LDOrderRules::SkillPressStep(bHeld,bSelfHold,bAimed,LDCombatPreInput::FiresOnPress(Entry),bQuick,bBlink);
+    if (Step==LDOrderRules::ESkillPress::Blink)
+    {
+        // The recast dashes to what the release left whatever the skill aims with: no hold, no preview, sent now.
+        ClearQuickCastHold(Entry);
+        SyncArmedEntryFromQuickCastHolds();
+        FLDCombatTarget Aim;
+        Aim.Kind=ELDCombatTargetKind::Self;
+        Aim.Direction=PointerHeading();
+        SendCombatAction(Entry,Aim,false);
+        return;
+    }
+    if (Step==LDOrderRules::ESkillPress::Hold)
     {
         bAttackMoveArmed=false;
         if (ArmedEntry!=Entry) { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT armed entry=%u"),uint32(Entry)); }
@@ -683,7 +704,7 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
         QuickCastHolds[HoldSlot].bHolding=true;
         QuickCastHolds[HoldSlot].PressSec=QuickCastClockSeconds();
         // A dragged ground skill pins its line where the key went down; the pointer's drag sets the line until release.
-        PinLineAnchor(Entry);
+        if (!bSelfHold) { PinLineAnchor(Entry); }
         return;
     }
     ActivateCombatEntry(Entry);

@@ -13,6 +13,7 @@
 #include "UI/LDTween.h"
 #include "UI/LDUIPaint.h"
 #include "Framework/LDPacingTypes.h"
+#include "World/LDCampDecorMarker.h"
 #include "LDHUD.generated.h"
 class UBorder;
 class UHorizontalBox;
@@ -515,6 +516,10 @@ private:
     void SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncBoostRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch);
+    // 3C camp props: the affixed, bounty and commission camps' street props, on this machine only.
+    TWeakObjectPtr<class ALDCampDecorMarker> CampDecor;
+    LDCampDecor::FAffixMemory CampAffixSeen;
+    void SyncCampDecor(class ALDPlayerController& PC,const FLDPublicMatchView& Public,bool bOwnMatch);
     // Keeps Ring built for (generation, key, centre) or destroys it; false when no ring can be shown.
     bool KeepRing(TWeakObjectPtr<class ALDShowdownRingMarker>& Ring,bool bShow,const FLDPublicMatchView& Public,uint32 Key,const FVector& Centre,const FLinearColor& Tint);
 private:
@@ -779,6 +784,36 @@ private:
     double CursorRefusalAt=-1.;
     // When each off-screen caster's wedge came in.
     mutable TMap<FGuid,double> IncomingSince;
+    // S5: the newest own hit receipt's mark round the pointer, and the span each blink window was first seen with.
+    int64 HitmarkSeenMs=0;
+    uint8 HitmarkFlags=0;
+    double HitmarkAt=-1.;
+    int64 BlinkSeenUntilMs=0,BlinkSpanMs=0;
+    LDHudNext::FPointerArcs PointerArcs;
+    // S6: the own dash leaving a heavy release's shape just before it lands, and the dash launch last taken.
+    LDHudNext::FPerfectDodgeWatch PerfectDodge;
+    double PerfectDodgeLaunchSeen=-1.;
+    void ObservePerfectDodge(const class ALDPlayerController& PC,double Now);
+    // S3: each recipe's first landed blow this match names it over the head once.
+    LDHudNext::FRecipeDebuts RecipeDebut;
+    void ObserveRecipeDebut(const class ALDPlayerController& PC,FName DefinitionId,double Now);
+    // S4: the newest own chain end of four steps or more, by the action bar.
+    LDHudNext::FChainBadge ChainBadge;
+    // A4: cards installed since the last sample fly from the offer into their slot (0..3 the action slots, 4 the body).
+    LDHudNext::FInstallWatch InstallWatch;
+    struct FSlotFlight { int32 Slot=INDEX_NONE; FVector2D FromAbs=FVector2D::ZeroVector; double At=-1.; bool bLanded=false; FLinearColor Ink=FLinearColor::White; };
+    TArray<FSlotFlight> SlotFlights;
+    double SlotLandedAt[5]={-1.,-1.,-1.,-1.,-1.};
+    UWidget* InstallSlotWidget(int32 SlotIndex) const;
+    void ObserveInstalls(const class ALDPlayerController& PC,double Now);
+    // A6: the newest stat tier that opened (its ELDMilestoneStat index) and when.
+    int32 TierRiseStat=INDEX_NONE;
+    double TierRiseAt=-1.;
+    // B2: the newest sonar pulse's place and when it came.
+    FVector SonarWaveFrom=FVector::ZeroVector;
+    double SonarWaveAt=-1.;
+    // A1: the own delivery's last second ticks rising; the last quarter-second beat ticked.
+    int32 DeliverUrgeBeat=-1;
     int64 HeartBeatSeen=-1;
     bool bHeartBeats=false;
     // The return countdown's whole span as first seen, its seconds last beaten, and the votes' places with when each landed.
