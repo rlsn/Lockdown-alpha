@@ -1123,6 +1123,12 @@ namespace
             }
             for (const FLDObservedProjectileView& Projectile : Ink.Frame->Projectiles)
             {
+                // S3: an area a completed recipe laid runs a thin breathing gold rim just outside its edge (every observer).
+                if (Projectile.bRecipe && Projectile.RadiusCm > 1.f)
+                {
+                    const float Breath = .55f + .3f * FMath::Sin(float(FPlatformTime::Seconds()) * 2.f * PI * 1.2f);
+                    Ink.Ring({FVector(Projectile.PositionCm) + FVector(0, 0, 3), double(Projectile.RadiusCm) + 6., LDBroadcast::Gold.CopyWithNewOpacity(Breath), 2.2f, true});
+                }
                 FLDObservedProjectileView Indicator;
                 double Remaining;
                 FLinearColor Color;

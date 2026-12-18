@@ -100,7 +100,11 @@ bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDD
         Command.Element=Element!=ELDDemoElement::None?Element:Target.Element;
         if(!Target.Active.IsNone()&&!FLDDefinitionWire::Encode(Target.Active,Command.TargetDefinition)){Tell(TEXT("没有提交：技能标识无效。"));return false;}
     }
-    return Send(Command);
+    const int32 OptionCount=Options.Num();
+    const ELDDemoElement PickedElement=Command.Element!=ELDDemoElement::None?Command.Element:Element;
+    if(!Send(Command)){return false;}
+    Picked={Index,OptionCount,Id,PickedElement,FPlatformTime::Seconds()};
+    return true;
 }
 bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,ELDDemoElement Element)
 {
@@ -112,18 +116,24 @@ bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,
     if(!Options.IsValidIndex(Index)){return false;}
     const FName Id=Options[Index];
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
+    const auto SendPick=[this,&Command,Index,OptionCount=Options.Num(),Id,Element]()
+    {
+        if(!Send(Command)){return false;}
+        Picked={Index,OptionCount,Id,Element,FPlatformTime::Seconds()};
+        return true;
+    };
     // A full build installs nothing new: the pick (an element card's too, after its choice) goes to the bag (FB-02).
     if(LatestContent&&LDHUD::WorkshopFull(Latest,LatestContent))
     {
         PickedToBag=Id;
         LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
-        return Send(Command);
+        return SendPick();
     }
     if(SlotIndex==BodySlot)
     {
         Command.bInstallIfPossible=true;Command.CardTarget=ELDCardTargetKind::Body;Command.Element=Element;
         LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
-        return Send(Command);
+        return SendPick();
     }
     const FName Active=LDHUD::ActiveInSlot(Latest,SlotIndex);
     if(Active.IsNone()){Tell(TEXT("没有提交：这个技能槽还没有技能。"));return false;}
@@ -135,7 +145,7 @@ bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,
     }
     Command.bInstallIfPossible=true;Command.CardTarget=ELDCardTargetKind::Skill;Command.Element=Element;
     if(!FLDDefinitionWire::Encode(Active,Command.TargetDefinition)){Tell(TEXT("没有提交：技能标识无效。"));return false;}
-    return Send(Command);
+    return SendPick();
 }
 bool ULDChoicesPanel::SetDelivery(uint8 SlotIndex,FName Row)
 {

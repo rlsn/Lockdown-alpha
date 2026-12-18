@@ -680,14 +680,23 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
     // aim indicator and casts on release (a right click while the key is held, however briefly, cancels without firing). Tracked per entry so
     // overlapping Q/W/E presses preserve every pending release-cast.
     const int32 HoldSlot=QuickCastSlotIndex(Entry);
-    if (bSelfHold && HoldSlot!=INDEX_NONE)
+    int64 NowMs=0;
+    const bool bBlink=bHeld && HoldSlot!=INDEX_NONE && ReadDemoAuthorityTimeMs(NowMs)
+        && LDOrderRules::BlinkRecastReady(View->BlinkUntilMs,View->ReadyAtMs,View->Charges,View->CooldownMs,NowMs);
+    const LDOrderRules::ESkillPress Step=HoldSlot==INDEX_NONE ? LDOrderRules::ESkillPress::Activate
+        : LDOrderRules::SkillPressStep(bHeld,bSelfHold,bAimed,LDCombatPreInput::FiresOnPress(Entry),bQuick,bBlink);
+    if (Step==LDOrderRules::ESkillPress::Blink)
     {
-        int64 NowMs=0;
-        const bool bBlink=ReadDemoAuthorityTimeMs(NowMs) && View->BlinkUntilMs>NowMs && View->ReadyAtMs>NowMs
-            && LDCombatSourceRules::ChargesReady(View->ReadyAtMs,NowMs,FMath::Max<int32>(View->Charges,1),View->CooldownMs)<=0;
-        if (bBlink) { ActivateCombatEntry(Entry); return; }
+        // The recast dashes to what the release left whatever the skill aims with: no hold, no preview, sent now.
+        ClearQuickCastHold(Entry);
+        SyncArmedEntryFromQuickCastHolds();
+        FLDCombatTarget Aim;
+        Aim.Kind=ELDCombatTargetKind::Self;
+        Aim.Direction=PointerHeading();
+        SendCombatAction(Entry,Aim,false);
+        return;
     }
-    if ((bSelfHold || (bQuick && bAimed)) && HoldSlot!=INDEX_NONE)
+    if (Step==LDOrderRules::ESkillPress::Hold)
     {
         bAttackMoveArmed=false;
         if (ArmedEntry!=Entry) { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT armed entry=%u"),uint32(Entry)); }

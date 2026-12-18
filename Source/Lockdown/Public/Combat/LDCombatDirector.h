@@ -1322,6 +1322,8 @@ struct FLDCombatZone
     FGuid SourceEntity;
     FGuid CreditOwner;
     FLDCombatSourceRef Source;
+    // S3: its release's skill had a completed recipe (the observed area's gold rim, LDObservation schema 49).
+    bool bRecipe=false;
     FVector CentreCm=FVector::ZeroVector;
     double RadiusCm=0;
     int64 StartMs=0, EndMs=0, DelayMs=0, IntervalMs=0;

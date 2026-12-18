@@ -749,7 +749,7 @@ void ULDBlueprintPanel::PaintStrip(const LDUIPaint::FContext& P)
         const LDUIPaint::FContext Faded=P.WithOpacity(Fade);
         LDBroadcastPaint::Block(Faded,P.Layer+5,Seal,LDBroadcast::Gold.CopyWithNewOpacity(.92f));
         LDBroadcastPaint::Frame(Faded,P.Layer+6,Seal,LDBroadcast::Ink,2.f);
-        LDBroadcastPaint::Text(Faded,P.Layer+7,TEXT("路标 ✓"),LDBroadcastPaint::LabelFont(20.f*Stamp,true,1.f),Center,LDBroadcast::Ink,FVector2D(.5,.5));
+        LDBroadcastPaint::Text(Faded,P.Layer+7,TEXT("已钉路标"),LDBroadcastPaint::LabelFont(20.f*Stamp,true,1.f),Center,LDBroadcast::Ink,FVector2D(.5,.5));
         LDFx::Burst(Faded,P.Layer+5,Seal,LDBroadcast::Gold,Age-StampLand,1.3f);
         LDFx::Sheen(Faded,P.Layer+7,Seal,Age-StampLand,LDBroadcast::White.CopyWithNewOpacity(.6f));
     }

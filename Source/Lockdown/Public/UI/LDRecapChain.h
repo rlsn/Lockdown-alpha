@@ -18,9 +18,12 @@ namespace LDRecapChain
     LOCKDOWN_API float ControlSourcesHeight(int32 Rows, float Scale);
     LOCKDOWN_API void PaintAttackers(const LDUIPaint::FContext& P, TConstArrayView<LDHUD::FDeathAttackerRow> Rows, float Scale);
     // B4: the attacker row under local Y (the list's own space; INDEX_NONE over the title or past the rows). While the cursor
-    // rests on the composition row (or the fatal attacker's row when a composition exists) PaintAttackers adds a callout: ★
-    // and the recipe name in leaning gold, then the build cards it rode.
+    // rests on a row with a composition (FDeathAttackerRow::bCallout: the fatal composition, or any attacker's main skill)
+    // PaintAttackers adds a callout: ★ and the recipe name in leaning gold, then each build card's 22 px picture and name.
     LOCKDOWN_API int32 AttackerRowAt(double Y, int32 Rows, float Scale);
+    // The row whose callout shows over Hovered: itself when it has one, else (the fatal attacker's row) the composition row's;
+    // INDEX_NONE for none.
+    LOCKDOWN_API int32 CalloutRowOf(TConstArrayView<LDHUD::FDeathAttackerRow> Rows, int32 Hovered);
     LOCKDOWN_API void PaintControlSources(const LDUIPaint::FContext& P, TConstArrayView<LDHUD::FDeathControlSource> Sources, float Scale);
     // Reveal (0..1) draws the chart on: the health line runs left to right up to RevealSweep, each hit mark appearing as it
     // passes, then the last (killing) hit lands. 1 is the whole chart at rest.

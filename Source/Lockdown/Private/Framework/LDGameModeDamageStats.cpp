@@ -32,6 +32,7 @@ void ALDGameMode::SendDeathRecap(const FLDCommittedDeath& Fact)
     View.FatalSource = Fact.FatalSource;
     View.FatalCards = Fact.FatalCards;
     View.FatalRecipe = Fact.FatalCards.IsEmpty() ? NAME_None : Fact.FatalRecipe;
+    View.Builds = Fact.RecapBuilds;
     // ST-03 timeline, already bounded by LDDamageRecap::Timeline (MaxHits, MaxControls).
     View.MaxHealthP2 = Fact.RecapMaxHealthP2;
     View.Hits = Fact.RecapHits;

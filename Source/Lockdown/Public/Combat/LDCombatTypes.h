@@ -68,6 +68,17 @@ struct FLDDamageLine
     }
 };
 
+// B4 死因透视: one contender attacker of a death recap and the crafted skill it hurt the dead life with most in the window
+// (Source), with the build cards installed on it at the death (one per copy) and the recipe they completed (none without one).
+USTRUCT()
+struct FLDRecapBuild
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Attacker;
+    UPROPERTY() FLDCombatSourceRef Source;
+    UPROPERTY() TArray<FName> Cards;
+    UPROPERTY() FName Recipe;
+};
 // One point of a death recap's timeline (ST-03): hits of one attacker and source landing within LDDamageRecap's merge
 // window, placed at the latest of them, BeforeMs before the fatal hit. HealthP2 + ShieldP2 is the committed damage
 // (FLDDamageLine::DamageP2, overkill included), ShieldP2 the part the shield absorbed. HealthAfterP2/ShieldAfterP2 are the
@@ -307,6 +318,8 @@ struct FLDCommittedDeath
     TArray<FName> FatalCards;
     // The headline recipe those cards completed on that skill at the fatal hit (LDSkillCraft::SkillRecipe); none without one.
     FName FatalRecipe;
+    // B4: every contender attacker's main crafted skill of the recap window and its composition (LDDamageRecap::MaxBuilds).
+    TArray<FLDRecapBuild> RecapBuilds;
     FName KillerMonsterId;
     ELDDeathCause Cause=ELDDeathCause::Damage;
     double OccurredAtSeconds=0;           // raw authority time of the fatal hit

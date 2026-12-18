@@ -3615,6 +3615,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             // S4: a chain of four steps or more shows its badge, rising a semitone a step; a new key or a longer run stamps it.
             if(ChainBadge.Observe(End.Steps,bNew||End.Steps>Longest,FPlatformTime::Seconds()))
             {
+                ChainBadge.Element=LDHudNext::ChainEndElement(End.Key);
                 UGameInstance* Instance=GetGameInstance();
                 if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(ELDAudioCue::UIRecipe,.7f,LDHudNext::ChainPitch(End.Steps));}
             }
@@ -6958,7 +6959,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     if(Self&&(bArmedEntry||PC->IsAttackMoveArmed()))
     {
         float RangeCm=0.f,ConeDegrees=0.f,HalfWidthCm=0.f;
-        double SelfDashCm=0.;
+        LDHudNext::FSelfMove SelfMove;
         bool bDirection=false,bUnitTarget=false,bPoint=false,bCorridor=false;
         ELDDemoSkillElement SkillElem=ELDDemoSkillElement::None;
         TArray<float,TInlineAllocator<4>> EndpointRadiiCm;
@@ -6984,9 +6985,18 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 {
                     const FLDDemoTargetDefinition& TargetDef=Ability->Target;
                     SkillElem=Ability->Element;
-                    for(const FLDDemoEffectDefinition& Ef:Ability->Values.Effects)
+                    // S0: a self skill moves only through its cards (冲锋/闪电步 ahead, 隐身术 backward, 后坐力 away from what it
+                    // strikes): their compile over this skill (LDHUD::CraftTerms, the server's own merge) says how far and which way.
+                    if(TargetMode==ELDDemoTargetMode::Self&&Own.Growth.Progression.bValid)
                     {
-                        if(Ef.GetOp()==ELDDemoEffectOp::Dash){SelfDashCm=FMath::Max(SelfDashCm,RationalCm(Ef.DistanceCm));}
+                        const FLDProgressionView& Growth=Own.Growth.Progression;
+                        if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(&Content,Source->DefinitionId))
+                        {
+                            const LDHUD::FCraftTerms Crafting=LDHUD::CraftTerms(Content,*Crafted,Growth.Level,
+                                LDHUD::InstalledBuildCards(Growth,Source->DefinitionId,&Content),LDHUD::IsNonAttack(Growth,Source->DefinitionId),
+                                nullptr,nullptr,LDHUD::InstalledBuildElements(Growth,Source->DefinitionId,&Content));
+                            if(Crafting.bValid){SelfMove=LDHudNext::SelfMoveOf(Crafting.Values.Effects);}
+                        }
                     }
                     if(SkillElem==ELDDemoSkillElement::None)
                     {
@@ -7077,11 +7087,13 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             if(Source->AreaRadiusCm>0.f){RangeRing(Ground,Source->AreaRadiusCm,Preview,3.f);}
             if(Source->ZoneRadiusCm>Source->AreaRadiusCm+1.f){DashedRing(Ground,Source->ZoneRadiusCm,Preview.CopyWithNewOpacity(Preview.A*.6f),1.8f);}
             for(const double Ring:SweetSpotOf(*Source).RingsCm){RangeRing(Ground,float(Ring),HudSweetTickInk,1.4f);}
-            const double DashCm=SelfDashCm;
+            const double DashCm=SelfMove.Cm;
             FVector Pointer=FVector::ZeroVector;
             if(DashCm>0.&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,Pointer))
             {
-                const FVector Dir=LDOrderRules::ResolveElevationAimDirection(AuthorityFeet,Pointer,Self->GetActorForwardVector());
+                // A backward card (or 后坐力's leap off what it strikes) runs straight away from the pointer.
+                const FVector Toward=LDOrderRules::ResolveElevationAimDirection(AuthorityFeet,Pointer,Self->GetActorForwardVector());
+                const FVector Dir=SelfMove.bBackward?-Toward:Toward;
                 const FVector Side(-Dir.Y,Dir.X,0.);
                 const FVector Tip=Ground+Dir*DashCm;
                 DrawWorldSegment(Ground,Tip,Preview,2.6f);

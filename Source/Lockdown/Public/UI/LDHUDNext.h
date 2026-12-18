@@ -5,6 +5,8 @@
 
 class UTexture2D;
 struct FLDDemoContentParameters;
+struct FLDDemoEffectDefinition;
+enum class ELDDemoElement : uint8;
 
 // The combat HUD's second set of answers (ui-next-20): the own control's big mark, the incoming heavy cast at the screen's
 // edge, the kill streak, the field's one goal, the delivery's jump and a windup cancelled by the dash. The rules are pure and
@@ -250,6 +252,8 @@ namespace LDHudNext
         int32 Steps=0;
         double At=-1.;
         bool bRecord=false;
+        // The chain's last reaction (ChainStepElement of its last step that has one) tints the figure, rule and burst.
+        ELDDemoElement Element{};
         bool Observe(int32 InSteps,bool bInRecord,double Now);
     };
     // A semitone up per step past the fourth (capped at an octave): the badge's rising overtone.
@@ -277,6 +281,13 @@ namespace LDHudNext
     };
     inline constexpr double SlotFlightSeconds=.24;
     inline constexpr double SlotLandSheenSeconds=.5;
+    // The orb leaves the picked card's place: Index of Options laid left to right PickCardPitch apart about Centre (the
+    // panel's middle); an unknown pick leaves from Centre. Picks older than PickFlightMemorySeconds are not the install's.
+    inline constexpr float PickCardPitch=300.f;
+    inline constexpr double PickFlightMemorySeconds=2.;
+    LOCKDOWN_API FVector2D SlotFlightOrigin(FVector2D Centre,int32 Index,int32 Options,double Pitch);
+    // Its colour: the element it went in with, else its stat's (LDRingPaint::StatInk of StatId), else gold.
+    LOCKDOWN_API FLinearColor PickInk(ELDDemoElement Element,FName StatId);
     LOCKDOWN_API void PaintSlotFlight(const LDUIPaint::FContext& P,int32 Layer,FVector2D From,FVector2D To,const FLinearColor& Ink,double Age);
 
     // ---- A6: a stat tier opened ----
@@ -291,4 +302,25 @@ namespace LDHudNext
     // in towards the body over SonarWaveSeconds.
     inline constexpr double SonarWaveSeconds=.45;
     LOCKDOWN_API void PaintSonarWave(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Heading,double Age);
+
+    // ---- S0: where a held self skill moves its caster ----
+    // Read off the skill's compiled terms (its installed cards merged, LDHUD::CraftTerms): a dash row runs Cm toward the
+    // pointer, or straight away from it when a backward card turned it (bReverse); without one, a dash_back rider (后坐力)
+    // leaps Cm back from what the release strikes (bOnHit), drawn away from the pointer. Cm 0: the skill does not move.
+    struct FSelfMove
+    {
+        double Cm=0.;
+        bool bBackward=false;
+        bool bOnHit=false;
+    };
+    LOCKDOWN_API FSelfMove SelfMoveOf(TConstArrayView<FLDDemoEffectDefinition> Effects);
+
+    // ---- S4: the chain's last reaction tints its badge ----
+    // The element of a chain step's key (reaction_shatter/freeze/frostbite chill, overload/conduct shock, melt/methane fire,
+    // fog water, ferment/corrode rot; the bare element of an applied-status step), None for anything else.
+    LOCKDOWN_API ELDDemoElement ChainStepElement(FName StepKey);
+    // The element of a chain key's last step that has one (None when no step does).
+    LOCKDOWN_API ELDDemoElement ChainEndElement(TConstArrayView<FName> Key);
+    // B5 连锁图鉴: one step's swatch colour: its element's, live red for the kill, grey for a card step.
+    LOCKDOWN_API FLinearColor ChainStepInk(FName StepKey);
 }

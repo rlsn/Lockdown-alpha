@@ -547,9 +547,19 @@ namespace LDHUD
         bool bComposition=false;
         // A composition row: the recipe its cards completed (display name; empty without one), the hover callout's title.
         FString Recipe;
+        // B4 死因透视: the hover callout of any row that has a composition (the composition row: the fatal skill; an attacker
+        // row: the skill it hurt this life with most, FLDDeathRecapView::Builds). Cards are the card names (copies as ×N),
+        // CardIcons their icon ids in the same order (empty: no picture). bCallout false: hovering the row shows nothing.
+        bool bCallout=false;
+        FString CalloutSkill;
+        FString CalloutRecipe;
+        TArray<FString> CalloutCards;
+        TArray<FString> CalloutIcons;
         bool operator==(const FDeathAttackerRow& Other) const
         {return Name==Other.Name&&Seat==Other.Seat&&bCamp==Other.bCamp&&Amount==Other.Amount&&Share==Other.Share&&HealthShare==Other.HealthShare
-            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition&&Recipe==Other.Recipe;}
+            &&ShieldShare==Other.ShieldShare&&Moves==Other.Moves&&Tag==Other.Tag&&bFatal==Other.bFatal&&bComposition==Other.bComposition&&Recipe==Other.Recipe
+            &&bCallout==Other.bCallout&&CalloutSkill==Other.CalloutSkill&&CalloutRecipe==Other.CalloutRecipe&&CalloutCards==Other.CalloutCards
+            &&CalloutIcons==Other.CalloutIcons;}
     };
     struct FDamageListView
     {

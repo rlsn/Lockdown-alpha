@@ -1789,6 +1789,27 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
     struct FRecapMove{FString What;int64 P2=0;};
     // The last hit's attacker: the newest timeline point (the fatal hit, or the group it closed).
     const FLDRecapHit* LastHit=Recap.Hits.IsEmpty()?nullptr:&Recap.Hits.Last();
+    // B4: a composition's hover callout: the skill, the recipe, each card once (copies as ×N) with its icon.
+    const auto FillCallout=[Content](FDeathAttackerRow& Row,const FLDCombatSourceRef& Skill,const TArray<FName>& Cards,FName RecipeId)
+    {
+        Row.bCallout=true;
+        Row.CalloutSkill=DamageSourceName(Content,Skill);
+        if(!RecipeId.IsNone())
+        {
+            Row.CalloutRecipe=ContentName(Content,RecipeId.ToString());
+            if(Row.CalloutRecipe.IsEmpty()){Row.CalloutRecipe=RecipeId.ToString();}
+        }
+        TArray<TPair<FString,int32>> Copies;
+        for(const FName CardId:Cards)
+        {
+            FString CardName=ContentName(Content,CardId.ToString());
+            if(CardName.IsEmpty()){CardName=CardId.ToString();}
+            if(TPair<FString,int32>* Seen=Copies.FindByPredicate([&CardName](const TPair<FString,int32>& Each){return Each.Key==CardName;})){++Seen->Value;continue;}
+            Copies.Add({CardName,1});
+            Row.CalloutIcons.Add(ContentIconId(Content,CardId.ToString()));
+        }
+        for(const TPair<FString,int32>& Copy:Copies){Row.CalloutCards.Add(Copy.Value>1?FString::Printf(TEXT("%s×%d"),*Copy.Key,Copy.Value):Copy.Key);}
+    };
     // The fatal cast's composition takes the last row, inside the same bound.
     const bool bComposition=!Recap.FatalCards.IsEmpty()&&Recap.FatalSource.Kind!=ELDCombatSourceKind::None;
     const int32 RowsMax=DeathRecapAttackersMax-(bComposition?1:0);
@@ -1857,6 +1878,11 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         Row.ShieldShare=bLedger?TallyShare(Attacker.ShieldP2):0.f;
         Row.Tag=Tag;
         Row.bFatal=bLast;
+        if(Head.Contender.IsValid())
+        {
+            if(const FLDRecapBuild* Build=Recap.Builds.FindByPredicate([&Head](const FLDRecapBuild& Each){return Each.Attacker==Head.Contender;}))
+            {FillCallout(Row,Build->Source,Build->Cards,Build->Recipe);}
+        }
         TArray<FRecapMove> Moves;
         for(int32 MoveLine=0;MoveLine<Attacker.Num;++MoveLine)
         {
@@ -1902,6 +1928,7 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         // The panel's composition row: the fatal skill, its cards with their copies counted (×N), the extra ones as +N.
         FDeathAttackerRow& Composed=View.Attackers.AddDefaulted_GetRef();
         Composed.bComposition=true;Composed.bFatal=true;Composed.Name=Skill;Composed.Tag=TEXT("致命");
+        FillCallout(Composed,Recap.FatalSource,Recap.FatalCards,Recap.FatalRecipe);
         if(!Recap.FatalRecipe.IsNone())
         {
             Composed.Recipe=ContentName(Content,Recap.FatalRecipe.ToString());

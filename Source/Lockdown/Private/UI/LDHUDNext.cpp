@@ -585,6 +585,72 @@ float LDHudNext::ChainPitch(int32 Steps)
 {
     return float(FMath::Pow(2.,double(FMath::Clamp(Steps-ChainBadgeMinSteps,0,12))/12.));
 }
+ELDDemoElement LDHudNext::ChainStepElement(FName StepKey)
+{
+    const FString Key=StepKey.ToString();
+    struct FRow{const TCHAR* Suffix;ELDDemoElement Element;};
+    static const FRow Rows[]={
+        {TEXT("shatter"),ELDDemoElement::Chill},{TEXT("freeze"),ELDDemoElement::Chill},{TEXT("frostbite"),ELDDemoElement::Chill},
+        {TEXT("ice"),ELDDemoElement::Chill},
+        {TEXT("overload"),ELDDemoElement::Electric},{TEXT("conduct"),ELDDemoElement::Electric},{TEXT("field"),ELDDemoElement::Electric},
+        {TEXT("melt"),ELDDemoElement::Fire},{TEXT("methane"),ELDDemoElement::Fire},{TEXT("fire"),ELDDemoElement::Fire},
+        {TEXT("fog"),ELDDemoElement::Water},{TEXT("puddle"),ELDDemoElement::Water},
+        {TEXT("ferment"),ELDDemoElement::Rot},{TEXT("corrode"),ELDDemoElement::Rot},{TEXT("miasma"),ELDDemoElement::Rot}};
+    FString Kind;
+    if(Key.StartsWith(TEXT("reaction_"))){Kind=Key.RightChop(9);}
+    else if(Key.StartsWith(TEXT("ground_"))){Kind=Key.RightChop(7);}
+    else{return ELDDemoElement::None;}
+    for(const FRow& Row:Rows){if(Kind.Equals(Row.Suffix,ESearchCase::IgnoreCase)){return Row.Element;}}
+    return ELDDemoElement::None;
+}
+ELDDemoElement LDHudNext::ChainEndElement(TConstArrayView<FName> Key)
+{
+    for(int32 Index=Key.Num()-1;Index>=0;--Index)
+    {
+        if(const ELDDemoElement Element=ChainStepElement(Key[Index]);Element!=ELDDemoElement::None){return Element;}
+    }
+    return ELDDemoElement::None;
+}
+namespace
+{
+FLinearColor ChainInk(ELDDemoElement Element)
+{
+    switch(Element)
+    {
+    case ELDDemoElement::Chill: return LDBroadcast::Chill;
+    case ELDDemoElement::Electric: return LDBroadcast::Shock;
+    case ELDDemoElement::Fire: return LDBroadcast::Fire;
+    case ELDDemoElement::Water: return LDBroadcast::Water;
+    case ELDDemoElement::Rot: return LDBroadcast::Rot;
+    default: return LDInk::QuickWit;
+    }
+}
+}
+FLinearColor LDHudNext::ChainStepInk(FName StepKey)
+{
+    if(const ELDDemoElement Element=ChainStepElement(StepKey);Element!=ELDDemoElement::None){return ChainInk(Element);}
+    return StepKey==FName(TEXT("kill"))?LDBroadcast::LiveRed:LDBroadcast::Grey;
+}
+LDHudNext::FSelfMove LDHudNext::SelfMoveOf(TConstArrayView<FLDDemoEffectDefinition> Effects)
+{
+    const auto Cm=[](const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;};
+    FSelfMove Out;
+    for(const FLDDemoEffectDefinition& Effect:Effects)
+    {
+        if(Effect.GetOp()!=ELDDemoEffectOp::Dash||Cm(Effect.DistanceCm)<=0.){continue;}
+        Out.Cm=FMath::Max(Out.Cm,Cm(Effect.DistanceCm));
+        Out.bBackward=Out.bBackward||Effect.bReverse;
+    }
+    if(Out.Cm>0.){return Out;}
+    for(const FLDDemoEffectDefinition& Effect:Effects)
+    {
+        if(Effect.GetOp()!=ELDDemoEffectOp::DashBack||Cm(Effect.DistanceCm)<=0.){continue;}
+        Out.Cm=FMath::Max(Out.Cm,Cm(Effect.DistanceCm));
+        Out.bBackward=true;
+        Out.bOnHit=true;
+    }
+    return Out;
+}
 void LDHudNext::PaintChainBadge(const LDUIPaint::FContext& P,int32 Layer,FVector2D Anchor,const FChainBadge& Badge,double Now,float TextScale)
 {
     const double Age=Now-Badge.At;
@@ -603,10 +669,11 @@ void LDHudNext::PaintChainBadge(const LDUIPaint::FContext& P,int32 Layer,FVector
     const LDUIPaint::FContext Leaned(P.Elements,P.Layer,NextLeaned(P.Geometry,At+Size*.5),P.Opacity*(1.f-Gone));
     const FBox2D Plate(At-FVector2D(10.,4.),At+Size+FVector2D(12.,4.));
     LDBroadcastPaint::FillSlab(Leaned,Layer,Plate,LDBroadcast::Ink.CopyWithNewOpacity(.86f));
-    LDBroadcastPaint::Rule(Leaned,Layer+1,FVector2D(Plate.Min.X+4.,Plate.Max.Y),FVector2D(Plate.Max.X,Plate.Max.Y),LDInk::QuickWit,2.f);
-    LDBroadcastPaint::Text(Leaned,Layer+2,Steps,Figure,FVector2D(At.X,At.Y+Size.Y*.5),LDInk::QuickWit,FVector2D(0.,.5));
+    const FLinearColor Tint=ChainInk(Badge.Element);
+    LDBroadcastPaint::Rule(Leaned,Layer+1,FVector2D(Plate.Min.X+4.,Plate.Max.Y),FVector2D(Plate.Max.X,Plate.Max.Y),Tint,2.f);
+    LDBroadcastPaint::Text(Leaned,Layer+2,Steps,Figure,FVector2D(At.X,At.Y+Size.Y*.5),Tint,FVector2D(0.,.5));
     LDBroadcastPaint::Text(Leaned,Layer+2,LDTerms::ChainBadge,Word,FVector2D(At.X+FigureSize.X+6.,At.Y+Size.Y*.5),FLinearColor::White,FVector2D(0.,.5));
-    LDFx::Burst(Leaned,Layer+3,Plate,LDInk::QuickWit,Age,1.3f,.3);
+    LDFx::Burst(Leaned,Layer+3,Plate,Tint,Age,1.3f,.3);
     if(Badge.bRecord)
     {
         const FSlateFontInfo Stamp=LDBroadcastPaint::LabelFont(13.f,true,TextScale);
@@ -667,6 +734,16 @@ TArray<int32> LDHudNext::FInstallWatch::Observe(uint32 Match,TConstArrayView<TPa
     SeenMatch=Match;
     bSeeded=true;
     return Out;
+}
+FVector2D LDHudNext::SlotFlightOrigin(FVector2D Centre,int32 Index,int32 Options,double Pitch)
+{
+    if(Options<=0||Index<0||Index>=Options){return Centre;}
+    return Centre+FVector2D((double(Index)-double(Options-1)*.5)*Pitch,0.);
+}
+FLinearColor LDHudNext::PickInk(ELDDemoElement Element,FName StatId)
+{
+    if(Element!=ELDDemoElement::None){return ChainInk(Element);}
+    return StatId.IsNone()?LDBroadcast::Gold:LDRingPaint::StatInk(StatId,LDBroadcast::Gold);
 }
 void LDHudNext::PaintSlotFlight(const LDUIPaint::FContext& P,int32 Layer,FVector2D From,FVector2D To,const FLinearColor& Ink,double Age)
 {
@@ -820,22 +897,26 @@ void ULDHUD::ObserveInstalls(const ALDPlayerController& PC,double Now)
             const int32 Into=LDHudNext::InstallSlotOf(uint8(Card.Target.Kind),Card.Target.Active,Actives);
             if(Into!=INDEX_NONE){Installed.Emplace(int32(Card.Serial),Into);}
         }
-        // A4: from the offer (where it was picked) or, with the panel shut, the screen's middle.
-        FVector2D From=FVector2D::ZeroVector;
-        if(ChoicesPanel&&ChoicesPanel->IsVisible())
+        // A4: from the picked card's place (its left, middle or right seat about the offer's middle; with the panel shut, the
+        // screen's) in its element's or stat's colour.
+        const FGeometry& Around=ChoicesPanel&&ChoicesPanel->IsVisible()?ChoicesPanel->GetCachedGeometry():GetCachedGeometry();
+        FVector2D From=Around.LocalToAbsolute(Around.GetLocalSize()*.5);
+        FLinearColor Ink=LDBroadcast::Gold;
+        if(ChoicesPanel)
         {
-            const FGeometry& Geometry=ChoicesPanel->GetCachedGeometry();
-            From=Geometry.LocalToAbsolute(Geometry.GetLocalSize()*.5);
-        }
-        else
-        {
-            const FGeometry& Geometry=GetCachedGeometry();
-            From=Geometry.LocalToAbsolute(Geometry.GetLocalSize()*.5);
+            const ULDChoicesPanel::FPickNote& Pick=ChoicesPanel->LastPick();
+            if(Pick.At>=0.&&FPlatformTime::Seconds()-Pick.At<LDHudNext::PickFlightMemorySeconds)
+            {
+                From=LDHudNext::SlotFlightOrigin(From,Pick.Index,Pick.Options,double(LDHudNext::PickCardPitch)*FMath::Max(Around.Scale,.25f));
+                const FLDDemoContentDefinitions* PickContent=DisplayContent?&DisplayContent->Get():nullptr;
+                const FString StatId=PickContent?LDHUD::CardStatId(PickContent,Pick.Card):FString();
+                Ink=LDHudNext::PickInk(Pick.Element,StatId.IsEmpty()?NAME_None:FName(*StatId));
+            }
         }
         for(const int32 Into:InstallWatch.Observe(PC.OwnerState.Match,Installed))
         {
             SlotFlights.RemoveAll([Into](const FSlotFlight& Flight){return Flight.Slot==Into;});
-            SlotFlights.Add({Into,From,Now,false});
+            SlotFlights.Add({Into,From,Now,false,Ink});
         }
     }
     for(int32 Index=SlotFlights.Num()-1;Index>=0;--Index)
@@ -1203,7 +1284,7 @@ void ULDHUD::PaintNext(const LDUIPaint::FContext& P,const FVector2D& Size,double
         if(!Target||!Target->IsVisible()){continue;}
         const FGeometry& Geometry=Target->GetCachedGeometry();
         const FVector2D To=P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(Geometry.GetLocalSize()*.5));
-        LDHudNext::PaintSlotFlight(P,P.Layer+14,P.Geometry.AbsoluteToLocal(Flight.FromAbs),To,LDBroadcast::Gold,Now-Flight.At);
+        LDHudNext::PaintSlotFlight(P,P.Layer+14,P.Geometry.AbsoluteToLocal(Flight.FromAbs),To,Flight.Ink,Now-Flight.At);
     }
     const double BodyLanded=SlotLandedAt[LDHudNext::BodyInstallSlot];
     if(BodySlot&&BodySlot->IsVisible()&&BodyLanded>=0.&&Now-BodyLanded<LDHudNext::SlotLandSheenSeconds)

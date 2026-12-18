@@ -22,6 +22,13 @@ float LDCameraMotion::KillArmFactor(float AgeSeconds, float Share)
     return Push > 0.f ? 1.f / (1.f + Push) : 1.f;
 }
 
+float LDCameraMotion::SealArmFactor(float AgeSeconds, float SealSeconds)
+{
+    if (!FMath::IsFinite(SealSeconds) || SealSeconds <= 0.f) { return 1.f; }
+    const float Push = LDCameraMotionDetail::Swing(AgeSeconds, SealSeconds, KillPeakAt) * SealShare;
+    return Push > 0.f ? 1.f / (1.f + Push) : 1.f;
+}
+
 bool LDCameraMotion::IsHeavyHit(uint8 HitFlags, int64 LostP2, int64 MaxHealthP2)
 {
     return (HitFlags & LDObservation::ShieldBroken) != 0 || (MaxHealthP2 > 0 && LostP2 > 0 && LostP2 >= (MaxHealthP2 + 9) / 10);

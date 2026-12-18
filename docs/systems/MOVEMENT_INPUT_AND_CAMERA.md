@@ -10,8 +10,8 @@
 
 - 快速施法的轻点 / 按住按槽独立跟踪（`QuickCastHolds`）；按住 Q/W/E 未松手时点右键（P1-B，用户批准）取消所有按住的槽，不论按了多久
   （不足 0.10 s 的轻点也取消，松手不再放技能；`CancelQuickCastHolds`），技能格红闪一次并播放 `LDAudioFeel::AimCancel`（`UIClick` 升调降音量），且不吞掉这次右键移动。
-- **长按显圈**（S0，用户批准）：战斗中 Q/W/E 按下一律不发射（含自施 `Self` 技能；`D` 仍按下即冲，《说到就到》回闪窗口内的冷却键仍瞬发），
-  按住满 `QuickCastHoldPreviewSeconds`（0.10 s）显示范围——自施技能在脚下画 `AreaRadiusCm` 作用圈、手感火热甜区刻度，带位移的画朝指针的位移箭头与落点。
+- **长按显圈**（S0，用户批准）：战斗中 Q/W/E 按下一律不发射（含自施 `Self` 技能；`D` 仍按下即冲）。《说到就到》回闪窗口内的冷却键不论技能怎么瞄（自施、地面、方向、锁定）都按下即冲回，不进按住、不画预览、不先挂瞄准（`LDOrderRules::SkillPressStep` / `BlinkRecastReady`）。
+  按住满 `QuickCastHoldPreviewSeconds`（0.10 s）显示范围——自施技能在脚下画 `AreaRadiusCm` 作用圈、手感火热甜区刻度；位移读该技能装牌后的编译结果（`LDHUD::CraftTerms` → `LDHudNext::SelfMoveOf`），正向牌朝指针、反向牌与后坐力背离指针，画箭头与落点。
   按住期间点左键立即按松手同款规则（单位吸附、自施朝指针）施放并结束按住，随后松键不再重发；直接松键施放；右键、`S`、`Esc` 取消并播放 `AimCancel`。
 - 锁定技能在指针 `QuickCastSnapPx` 内没有单位时，改用 `ULDNavigationComponent::ReadRecentAttackTarget`：本条命最近一次攻击指令的目标（右键攻击即记；攻击移动由订单回执 `FLDOrderReceipt::Target` 带回本观察者句柄），仍可见才用；S 与新生命清除。
   都没有时本地不发请求，日志记 `LD_COMBAT_INPUT quick-cast-no-target`，改打时记 `quick-cast-recent-target`。

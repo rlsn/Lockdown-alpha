@@ -7,6 +7,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "UI/LDBlueprintPanel.h"
 #include "UI/LDBuildPin.h"
+#include "UI/LDBroadcastStyle.h"
 #include "UI/LDFxPaint.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDNext.h"
@@ -331,6 +332,53 @@ bool FLDHUDNextRitualsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The stamp starts large"),ULDBlueprintPanel::PinStampScale(0.),ULDBlueprintPanel::StampFrom);
     TestEqual(TEXT("lands at its size"),ULDBlueprintPanel::PinStampScale(ULDBlueprintPanel::StampLand+.1),1.f);
     TestEqual(TEXT("and is gone after its stay"),ULDBlueprintPanel::PinStampScale(ULDBlueprintPanel::StampStay),0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextPolishTest,"Lockdown.Rules.HUDNext.Polish",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextPolishTest::RunTest(const FString& Parameters)
+{
+    const auto Effect=[](ELDDemoEffectOp Op,int64 Cm,bool bReverse=false)
+    {
+        FLDDemoEffectDefinition Row;
+        Row.Opcode=uint16(Op);
+        Row.DistanceCm.Numerator=Cm;
+        Row.DistanceCm.Denominator=1;
+        Row.bReverse=bReverse;
+        return Row;
+    };
+    // S0: a held self skill's move comes from its compiled cards: ahead, turned backward, or 后坐力's leap off what it strikes.
+    const LDHudNext::FSelfMove Ahead=LDHudNext::SelfMoveOf({Effect(ELDDemoEffectOp::Damage,0),Effect(ELDDemoEffectOp::Dash,350)});
+    TestTrue(TEXT("A forward dash card runs toward the pointer"),FMath::IsNearlyEqual(Ahead.Cm,350.)&&!Ahead.bBackward&&!Ahead.bOnHit);
+    const LDHudNext::FSelfMove Vanish=LDHudNext::SelfMoveOf({Effect(ELDDemoEffectOp::Dash,300,true)});
+    TestTrue(TEXT("A backward dash card runs away from it"),FMath::IsNearlyEqual(Vanish.Cm,300.)&&Vanish.bBackward&&!Vanish.bOnHit);
+    const LDHudNext::FSelfMove Recoil=LDHudNext::SelfMoveOf({Effect(ELDDemoEffectOp::DashBack,250)});
+    TestTrue(TEXT("后坐力 leaps back off the struck body"),FMath::IsNearlyEqual(Recoil.Cm,250.)&&Recoil.bBackward&&Recoil.bOnHit);
+    const LDHudNext::FSelfMove Both=LDHudNext::SelfMoveOf({Effect(ELDDemoEffectOp::DashBack,250),Effect(ELDDemoEffectOp::Dash,350)});
+    TestTrue(TEXT("The skill's own dash is what the press does"),FMath::IsNearlyEqual(Both.Cm,350.)&&!Both.bBackward);
+    TestTrue(TEXT("A blank self skill does not move"),LDHudNext::SelfMoveOf({Effect(ELDDemoEffectOp::Damage,0)}).Cm==0.);
+    // S4: the badge takes the last reaction's element.
+    TestTrue(TEXT("Shatter, freeze and frostbite read chill"),LDHudNext::ChainStepElement(TEXT("reaction_shatter"))==ELDDemoElement::Chill
+        &&LDHudNext::ChainStepElement(TEXT("reaction_frostbite"))==ELDDemoElement::Chill);
+    TestTrue(TEXT("Overload and conduct read shock"),LDHudNext::ChainStepElement(TEXT("reaction_overload"))==ELDDemoElement::Electric
+        &&LDHudNext::ChainStepElement(TEXT("reaction_conduct"))==ELDDemoElement::Electric);
+    TestTrue(TEXT("Melt and methane read fire, fog water, ferment rot"),LDHudNext::ChainStepElement(TEXT("reaction_methane"))==ELDDemoElement::Fire
+        &&LDHudNext::ChainStepElement(TEXT("reaction_fog"))==ELDDemoElement::Water&&LDHudNext::ChainStepElement(TEXT("reaction_corrode"))==ELDDemoElement::Rot);
+    TestTrue(TEXT("A card or the kill has no element"),LDHudNext::ChainStepElement(TEXT("card_test"))==ELDDemoElement::None
+        &&LDHudNext::ChainStepElement(TEXT("kill"))==ELDDemoElement::None);
+    const TArray<FName> Key={TEXT("card_a"),TEXT("reaction_melt"),TEXT("reaction_shatter"),TEXT("kill")};
+    TestTrue(TEXT("The last step with an element tints the badge"),LDHudNext::ChainEndElement(Key)==ELDDemoElement::Chill);
+    TestTrue(TEXT("A chain of cards alone keeps the plain badge"),LDHudNext::ChainEndElement({FName(TEXT("card_a"))})==ELDDemoElement::None);
+    TestTrue(TEXT("The codex swatch of a reaction is its element's, of the kill live red"),LDHudNext::ChainStepInk(TEXT("reaction_fog"))==LDBroadcast::Water
+        &&LDHudNext::ChainStepInk(TEXT("kill"))==LDBroadcast::LiveRed);
+    // A4: the orb leaves the picked card's seat in its colour.
+    const FVector2D Centre(960.,540.);
+    TestTrue(TEXT("Left, middle and right seats of three"),LDHudNext::SlotFlightOrigin(Centre,0,3,300.)==FVector2D(660.,540.)
+        &&LDHudNext::SlotFlightOrigin(Centre,1,3,300.)==Centre&&LDHudNext::SlotFlightOrigin(Centre,2,3,300.)==FVector2D(1260.,540.));
+    TestTrue(TEXT("Two cards sit either side of the middle; an unknown pick leaves the middle"),LDHudNext::SlotFlightOrigin(Centre,0,2,300.)==FVector2D(810.,540.)
+        &&LDHudNext::SlotFlightOrigin(Centre,5,3,300.)==Centre);
+    TestTrue(TEXT("An element card flies in its element's colour, a plain one in gold"),LDHudNext::PickInk(ELDDemoElement::Fire,NAME_None)==LDBroadcast::Fire
+        &&LDHudNext::PickInk(ELDDemoElement::None,NAME_None)==LDBroadcast::Gold);
     return true;
 }
 #endif

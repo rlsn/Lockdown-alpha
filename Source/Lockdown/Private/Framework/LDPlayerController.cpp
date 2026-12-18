@@ -1,4 +1,6 @@
 #include "Framework/LDPlayerController.h"
+#include "UI/LDResultReport.h"
+#include "Character/LDCameraMotion.h"
 #include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Core/LDLog.h"
@@ -303,6 +305,9 @@ void ALDPlayerController::ClientDeathRecap_Implementation(const FLDDeathRecapVie
 {
     FString Error;
     if (Recap.FatalCards.Num()>LDDamageRecap::MaxFatalCards) { Error=TEXT("fatal composition above its bound"); }
+    if (Recap.Builds.Num()>LDDamageRecap::MaxBuilds
+        || Recap.Builds.ContainsByPredicate([](const FLDRecapBuild& Build) { return Build.Cards.Num()>LDDamageRecap::MaxFatalCards; }))
+    { Error=TEXT("attacker compositions above their bound"); }
     if (!Error.IsEmpty() || Recap.Match==0 || Recap.Life==0 || Recap.WindowMs<=0 || !LDDamageRecap::ValidateLines(Recap.Lines,Error)
         || !LDDamageRecap::ValidateTimeline(Recap,Error))
     {
@@ -592,6 +597,13 @@ bool ALDPlayerController::UpdateWinnerCamera(float DeltaSeconds)
     const FTransform To=ALDCharacter::DefaultArmCameraPose(Moment->WinnerAtCm+FVector(0,0,HalfHeight),LDCamera::MinArmLength);
     FTransform Pose;
     Pose.Blend(WinnerCameraFrom,To,Alpha);
+    // A2 定局: while the decisive seal slams down the camera leans in on the champion by up to 12% and settles back.
+    if (!ULDResultReport::SealOf(*Moment).IsEmpty())
+    {
+        const float SealFactor=LDCameraMotion::SealArmFactor(WinnerCameraAge,ULDResultReport::SealSeconds);
+        const FVector Focus=Moment->WinnerAtCm+FVector(0,0,HalfHeight);
+        Pose.SetLocation(Focus+(Pose.GetLocation()-Focus)*SealFactor);
+    }
     WinnerCamera->SetActorTransform(Pose);
     if (GetViewTarget()!=WinnerCamera) { SetViewTarget(WinnerCamera); }
     ShowWinnerBody(*Moment);

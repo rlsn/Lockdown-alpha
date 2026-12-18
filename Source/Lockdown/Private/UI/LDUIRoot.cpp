@@ -21,6 +21,7 @@
 #include "UI/LDHUDFx.h"
 #include "UI/LDMotion.h"
 #include "UI/LDChainCodex.h"
+#include "UI/LDHUDNext.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IPAddress.h"
 #include "Misc/App.h"
@@ -2646,6 +2647,30 @@ void ULDUIRoot::OpenCodex()
             {LDMotion::Present(Explanation,!LDMotion::IsShown(Explanation),UIRootHow(LDMotion::EFrom::Above,12.f,ESlateVisibility::HitTestInvisible,.14));});
         Open->SetContent(Line);CastChecked<UButtonSlot>(Line->Slot)->SetHorizontalAlignment(HAlign_Fill);
         Row->AddChildToVerticalBox(Open);
+        // B5: the chain as coloured steps, one swatch per step in its element's colour, a chevron between each.
+        auto* Swatches=WidgetTree->ConstructWidget<USizeBox>();
+        Swatches->SetHeightOverride(12.f*Scale);
+        TArray<FLinearColor> Inks;
+        for(const FName Step:Steps){Inks.Add(LDHudNext::ChainStepInk(Step));}
+        Swatches->SetContent(PaintLayer(WidgetTree,[Inks](const LDUIPaint::FContext& Paint)
+        {
+            const FBox2D All=BoxOf(Paint);
+            const double H=All.GetSize().Y,Gap=H*1.4,Each=FMath::Min(96.,(All.GetSize().X-Gap*double(FMath::Max(Inks.Num()-1,0)))/double(FMath::Max(Inks.Num(),1)));
+            double X=All.Min.X;
+            for(int32 Index=0;Index<Inks.Num();++Index)
+            {
+                if(Index>0)
+                {
+                    const double Mid=X-Gap*.5;
+                    Paint.Polygon(Paint.Layer+1,{FVector2D(Mid-H*.25,All.Min.Y),FVector2D(Mid+H*.3,All.Min.Y+H*.5),FVector2D(Mid-H*.25,All.Max.Y)},
+                        LDUIPaint::FFill::Solid(LDPopup::Faint));
+                }
+                LDBroadcastPaint::Block(Paint,Paint.Layer,FBox2D(FVector2D(X,All.Min.Y),FVector2D(X+Each,All.Max.Y)),Inks[Index]);
+                X+=Each+Gap;
+            }
+        }));
+        Swatches->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Row->AddChildToVerticalBox(Swatches)->SetPadding(FMargin(18,8,18,0));
         Row->AddChildToVerticalBox(Explanation)->SetPadding(FMargin(18,12,18,0));
         UWidget* Found=Tile(Row);
         if(Entry.FirstSeenUnix>SeenUnix)

@@ -4,6 +4,7 @@
 #include "Core/LDLog.h"
 #include "Combat/LDCombatMechanics.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDSkillCraft.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDTacticalRules.h"
 #include "Character/LDCharacter.h"
@@ -543,6 +544,15 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     const ALDCharacter* CasterActor=ActorOf(Body);
     // P1-C: every zone layer grows by the caster's 越杀越大 as its preview and public look show (ReleaseGeometryOf).
     const double ZoneGrowScale=ReleaseGeometryOf(Body,Terms).GrowScale;
+    // S3: a release whose skill completed a recipe lays areas every observer sees rimmed in gold.
+    bool bRecipe=false;
+    if (Source.Kind==ELDCombatSourceKind::Learned && Body.Victim.Kind==ELDVictimKind::Contender && FindOp(Values,ELDDemoEffectOp::Zone))
+    {
+        const auto* RecipeContent=Catalog();
+        const FLDCombatEntityRecord* Holder=FindRecord(Body.Victim.EntityId);
+        bRecipe=RecipeContent && Holder
+            && LDSkillCraft::SkillRecipe(Holder->Projection,Source.DefinitionId,RecipeContent->Get(),Terms.Target.Mode)!=nullptr;
+    }
     // Every ground layer is its own zone on the one centre: the delivery's own and each distinct zone card's (its radius,
     // pulses, life and payload; LDSkillCraft::AddCopy keeps them apart).
     for (const FLDDemoEffectDefinition& LayerRow : Values.Effects)
@@ -563,6 +573,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.SourceEntity=Body.Victim.EntityId;
         Zone.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
         Zone.Source=Source;
+        Zone.bRecipe=bRecipe;
         // A ground point zone sits at the requested point (its height taken from the caster's foot); a dash leaves
         // its zone at the start foot and a self cast whose hits name a self area (a crafted skill's zone) around the caster's
         // release foot. The self area is part of the test: no fixed active leaves a zone from a self area, so fixed releases

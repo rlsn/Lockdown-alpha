@@ -25,6 +25,8 @@ struct FLDDeathRecapView
     UPROPERTY() TArray<FName> FatalCards;
     // The recipe the fatal skill's cards completed (FLDCommittedDeath::FatalRecipe); none without one.
     UPROPERTY() FName FatalRecipe;
+    // B4: each contender attacker's main crafted skill of the window with its cards and recipe (FLDCommittedDeath::RecapBuilds).
+    UPROPERTY() TArray<FLDRecapBuild> Builds;
     // ST-03 timeline of the same window (LDDamageRecap::Timeline), oldest first: at most MaxHits hits and MaxControls
     // controls received. MaxHealthP2 is the dead life's max health at the fatal hit (the chart's scale).
     UPROPERTY() int64 MaxHealthP2 = 0;
@@ -164,6 +166,11 @@ namespace LDDamageRecap
     LOCKDOWN_API bool ValidateSlotDamage(const FLDSeatDamageView& Seat, FString& Error);
     // The transport bound of a recap's fatal composition (FLDDeathRecapView::FatalCards).
     inline constexpr int32 MaxFatalCards = 16;
+    // The transport bound of a recap's attacker compositions (FLDDeathRecapView::Builds), each within MaxFatalCards cards.
+    inline constexpr int32 MaxBuilds = 6;
+    // B4: the learned source each contender attacker of Lines (never Victim) dealt the most with, in the lines' attacker
+    // order, at most MaxBuilds; ties keep the earlier line.
+    LOCKDOWN_API TArray<TPair<FGuid,FLDCombatSourceRef>> MainSkills(const TArray<FLDDamageLine>& Lines, const FGuid& Victim);
     // ST-03 timeline bounds. The chart is ~440 px for 15 s (~29 px per second): 48 ticks still average ~9 px apart, and
     // one hit costs ~80 bytes, so a full timeline is ~4 KB once per death on the owner's reliable
     // channel. Hits of one attacker and source within HitMergeMs (~7 px) share one tick; past MaxHits the merge widens

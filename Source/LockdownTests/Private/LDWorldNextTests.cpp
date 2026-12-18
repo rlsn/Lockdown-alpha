@@ -24,6 +24,10 @@ bool FLDWorldNextCameraTest::RunTest(const FString&)
     TestEqual(TEXT("No push before the kill"), KillArmFactor(-1.f, .04f), 1.f);
     TestEqual(TEXT("No push after it"), KillArmFactor(KillSeconds, .04f), 1.f);
     TestTrue(TEXT("The picture is 4% larger at the peak"), FMath::IsNearlyEqual(1.f / KillArmFactor(KillSeconds * KillPeakAt, .04f), 1.04f, .001f));
+    // A2 定局: the seal's push leans 12% closer at its peak and is gone when the seal has landed.
+    TestEqual(TEXT("No seal push before the seal"), SealArmFactor(0.f, .45f), 1.f);
+    TestEqual(TEXT("No seal push once it landed"), SealArmFactor(.45f, .45f), 1.f);
+    TestTrue(TEXT("The picture is 12% larger at the seal's peak"), FMath::IsNearlyEqual(1.f / SealArmFactor(.45f * KillPeakAt, .45f), 1.f + SealShare, .001f));
     TestFalse(TEXT("A light hit does not move the camera"), IsHeavyHit(0, 999, 10000));
     TestTrue(TEXT("A tenth of the health does"), IsHeavyHit(0, 1000, 10000));
     TestTrue(TEXT("A broken shield does"), IsHeavyHit(uint8(LDObservation::ShieldBroken), 0, 10000));

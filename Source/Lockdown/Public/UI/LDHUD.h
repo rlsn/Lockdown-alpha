@@ -801,7 +801,7 @@ private:
     LDHudNext::FChainBadge ChainBadge;
     // A4: cards installed since the last sample fly from the offer into their slot (0..3 the action slots, 4 the body).
     LDHudNext::FInstallWatch InstallWatch;
-    struct FSlotFlight { int32 Slot=INDEX_NONE; FVector2D FromAbs=FVector2D::ZeroVector; double At=-1.; bool bLanded=false; };
+    struct FSlotFlight { int32 Slot=INDEX_NONE; FVector2D FromAbs=FVector2D::ZeroVector; double At=-1.; bool bLanded=false; FLinearColor Ink=FLinearColor::White; };
     TArray<FSlotFlight> SlotFlights;
     double SlotLandedAt[5]={-1.,-1.,-1.,-1.,-1.};
     UWidget* InstallSlotWidget(int32 SlotIndex) const;

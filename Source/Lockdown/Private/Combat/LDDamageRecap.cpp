@@ -299,6 +299,37 @@ void LDDamageRecap::SortTotals(TArray<FLDDamageLine>& Totals)
     { return A.DamageP2!=B.DamageP2 ? A.DamageP2>B.DamageP2 : LDDamageRecapDetail::SourceLess(A.Source,B.Source); });
 }
 
+TArray<TPair<FGuid,FLDCombatSourceRef>> LDDamageRecap::MainSkills(const TArray<FLDDamageLine>& Lines, const FGuid& Victim)
+{
+    struct FBest { FGuid Attacker; FLDCombatSourceRef Source; int64 P2 = 0; };
+    TArray<FBest> Best;
+    for (const FLDDamageLine& Line : Lines)
+    {
+        if (!Line.Contender.IsValid() || Line.Contender == Victim || Line.Source.Kind != ELDCombatSourceKind::Learned
+            || Line.Source.DefinitionId.IsNone() || Line.DamageP2 <= 0) { continue; }
+        FBest* Row = Best.FindByPredicate([&Line](const FBest& Each) { return Each.Attacker == Line.Contender; });
+        if (!Row)
+        {
+            Row = &Best.AddDefaulted_GetRef();
+            Row->Attacker = Line.Contender;
+        }
+        // The same skill over several lines (reactions it set off apart) adds up before it is compared.
+        int64 Sum = 0;
+        for (const FLDDamageLine& Other : Lines)
+        {
+            if (Other.Contender == Line.Contender && Other.Source == Line.Source && Other.DamageP2 > 0) { Sum += Other.DamageP2; }
+        }
+        if (Sum > Row->P2) { Row->P2 = Sum; Row->Source = Line.Source; }
+    }
+    TArray<TPair<FGuid,FLDCombatSourceRef>> Out;
+    for (const FBest& Row : Best)
+    {
+        if (Out.Num() >= MaxBuilds) { break; }
+        Out.Emplace(Row.Attacker, Row.Source);
+    }
+    return Out;
+}
+
 FLDSeatDamageView LDDamageRecap::SeatDamage(const FGuid& Contender, const TArray<FLDDamageLine>& SortedTotals)
 {
     FLDSeatDamageView Seat;

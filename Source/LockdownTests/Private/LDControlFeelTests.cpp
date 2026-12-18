@@ -59,6 +59,32 @@ bool FLDControlFeelHeldMoveTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelKnockbackOrderHoldTest, "Lockdown.Rules.DemoControlFeel.KnockbackOrderHold",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelBlinkPressTest, "Lockdown.Rules.DemoControlFeel.BlinkPress",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// S0 x blink_back: inside the window a cooling key recasts at once whatever its skill aims with; outside it a self skill and
+// a QuickCast aimed skill hold for the preview.
+bool FLDControlFeelBlinkPressTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOrderRules;
+    const int64 Now = 10000;
+    TestTrue(TEXT("A cooling key inside its window with no charge ready recasts"), BlinkRecastReady(Now + 3000, Now + 5000, 1, 8000, Now));
+    TestFalse(TEXT("A closed window does not"), BlinkRecastReady(Now, Now + 5000, 1, 8000, Now));
+    TestFalse(TEXT("A ready key casts anew instead"), BlinkRecastReady(Now + 3000, Now, 1, 8000, Now));
+    TestFalse(TEXT("A spare charge casts anew instead"), BlinkRecastReady(Now + 3000, Now + 1000, 2, 8000, Now));
+    TestTrue(TEXT("A ground skill under QuickCast in the window blinks, never holding a slam preview"),
+        SkillPressStep(true, false, true, false, true, true) == ESkillPress::Blink);
+    TestTrue(TEXT("An aimed skill without QuickCast in the window blinks too, never arming"),
+        SkillPressStep(true, false, true, false, false, true) == ESkillPress::Blink);
+    TestTrue(TEXT("A self skill in the window blinks"), SkillPressStep(true, true, false, false, false, true) == ESkillPress::Blink);
+    TestTrue(TEXT("Outside it a QuickCast aimed skill holds"), SkillPressStep(true, false, true, false, true, false) == ESkillPress::Hold);
+    TestTrue(TEXT("Outside it a self skill holds"), SkillPressStep(true, true, false, false, false, false) == ESkillPress::Hold);
+    TestTrue(TEXT("Without QuickCast an aimed skill arms"), SkillPressStep(true, false, true, false, false, false) == ESkillPress::Activate);
+    TestTrue(TEXT("The D still fires on its press"), SkillPressStep(true, false, true, true, true, true) == ESkillPress::Activate);
+    TestTrue(TEXT("An empty slot goes to the server as before"), SkillPressStep(false, false, false, false, true, true) == ESkillPress::Activate);
+    return true;
+}
+
 // P1-A: a spatial order a push left unplannable waits mid-air, then is tried in the first pass after the landing; an intent
 // older than the fresh window is dropped instead of executed late, even when the body lands on that same step.
 bool FLDControlFeelKnockbackOrderHoldTest::RunTest(const FString& Parameters)
