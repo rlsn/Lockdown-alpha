@@ -254,7 +254,6 @@ class Report:
         self.lines.append(text)
 
     def match(self, generation, events):
-        names = self.names
         starts = [event.when for event in events if event.tag in ("LD_MATCH_STARTING", "LD_MATCH_STARTED", "LD_SELF_MATCH")]
         start = min(starts) if starts else events[0].when
         self.out(f"## Match {generation}")

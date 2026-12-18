@@ -160,10 +160,6 @@ struct FLDHUDActionSlot
     double GapShakeAt=-1;
     // P1-B 预输入上膛: the press of this slot the server holds in its pre-input queue (a gold run turning round the face).
     LDHUD::FSlotPrime Prime;
-    // P1-B 拒收有声快闪: the two characters of the last refusal (LDHUD::RefusalFlashLabel), on a red capsule above the slot
-    // (LDHUD::FSlotFaceLayout::Refusal, outside the face) for LDHUD::RefusalFlashSeconds from RefusalFlashAt.
-    FString RefusalFlash;
-    double RefusalFlashAt=-1;
     // The slot's light (LDHUD.cpp HudPaintSlotLight): when its cooldown began (a cast), when it came back and when the
     // momentum bar last reached its cost again, in the bound skill's element ink (white without one).
     double CastAt=-1;

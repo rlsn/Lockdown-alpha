@@ -955,9 +955,7 @@ namespace LDHUD
     // half the face a side, the cost flush in the bottom-right one (wide enough for 差NN) and the centre band between the
     // badge and cost rows for the one centre item (a cooldown at SlotCooldownFontPx, a control tag and its seconds on one row
     // at SlotControlFontPx, an unopened rest). Only the centre band runs over another zone: the emblem is a picture on the
-    // face, under the cooldown mask, and the centre item stands over both. Refusal is the refusal flash's red capsule
-    // (RefusalFlashLabel),
-    // centred SlotRefusalCapsuleGap above the slot's outer edge: outside the face, over none of its zones.
+    // face, under the cooldown mask, and the centre item stands over both. The dash cancel callout sits above the face.
     struct FSlotFaceLayout
     {
         FBox2D Element=FBox2D(ForceInit);
@@ -965,13 +963,13 @@ namespace LDHUD
         FBox2D Centre=FBox2D(ForceInit);
         FBox2D Emblem=FBox2D(ForceInit);
         FBox2D Cost=FBox2D(ForceInit);
-        FBox2D Refusal=FBox2D(ForceInit);
+        FBox2D DashCancelCapsule=FBox2D(ForceInit);
     };
     inline constexpr float SlotCooldownFontPx=26.f;
     inline constexpr float SlotControlFontPx=15.f;
-    inline constexpr float SlotRefusalCapsuleW=52.f;
-    inline constexpr float SlotRefusalCapsuleH=18.f;
-    inline constexpr float SlotRefusalCapsuleGap=3.f;
+    inline constexpr float DashCancelCapsuleW=52.f;
+    inline constexpr float DashCancelCapsuleH=18.f;
+    inline constexpr float DashCancelCapsuleGap=3.f;
     LOCKDOWN_API FSlotFaceLayout SlotFaceLayout(float FaceSide,float Rule);
     // The hover description of a slot, laid out like the growth panel's popups: the name, "<kind> [<key>] · <state>", then
     // the active's card sentence with the owner's current numbers, the targeting and the cost (the dash: its reach).
@@ -2085,11 +2083,7 @@ namespace LDHUD
     // status that blocks the slot's gates (ControlMask, ELDCombatControlBlock bits; 0: cast for Q/W/E, displacement for the
     // dash) when Statuses carries one ("沉默中，无法使用").
     LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TConstArrayView<FLDCombatStatusView> Statuses={},uint8 ControlMask=0);
-    // P1-B 拒收有声快闪: the two characters flashed RefusalFlashSeconds on a red capsule above a slot whose press the server refused
-    // (冷却 / 被控 / 缺劲, and the nearest two for the other final refusals); empty when it flashes nothing (a cancel, a
-    // non-refusal, a protocol or service refusal, which the lane line explains).
-    constexpr double RefusalFlashSeconds=.6;
-    LOCKDOWN_API FString RefusalFlashLabel(ELDCombatReject Reject);
+    LOCKDOWN_API bool ShouldShakeSlotOnRefusal(ELDCombatReject Reject);
     // P1-B 预输入上膛: a slot's chambered press (the Queued receipt the server sends as it buffers it, bBuffered). Step answers
     // one receipt of the slot's entry: true when it chambers a press newly (sound it once); any later receipt of the chambered
     // request (accepted, released, finished, refused) ends it. Shown while chambered and at most PrimedSeconds old (the

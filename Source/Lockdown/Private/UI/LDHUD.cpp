@@ -405,9 +405,7 @@ void HudGlassButton(ULDCommandButton* Button,bool bSelected=false)
 // The personal lane (通知 ②): its gap over the action bar's stack, the line's wrap width and each tone's time on screen
 // with its closing fade (local real seconds).
 constexpr float HudLaneGap=10.f;
-// Beyond that gap the lane keeps clear of a slot's refusal capsule (LDHUD::FSlotFaceLayout::Refusal, standing
-// SlotRefusalCapsuleGap + SlotRefusalCapsuleH over the band), so a refusal's capsule and its lane line never overlap.
-constexpr float HudLaneRefusalRoom=LDHUD::SlotRefusalCapsuleGap+LDHUD::SlotRefusalCapsuleH+2.f-HudLaneGap;
+constexpr float HudLaneActionGap=LDHUD::DashCancelCapsuleGap+LDHUD::DashCancelCapsuleH+2.f;
 constexpr float HudLaneWrap=560.f;
 constexpr double HudNoticeFade=.4;
 double HudNoticeSeconds(uint8 Tone)
@@ -1843,16 +1841,16 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             FillLayer(Stack->AddChildToOverlay(Entry.Frame));
             Entry.Flash=WidgetTree->ConstructWidget<UBorder>();Entry.Flash->SetVisibility(ESlateVisibility::Collapsed);FillLayer(Stack->AddChildToOverlay(Entry.Flash));
             {
-                // P1-B 拒收有声快闪: its capsule paints above the slot, outside the clipped face (past the top of this layer).
-                auto* Refusal=WidgetTree->ConstructWidget<ULDPaintLayer>();Refusal->SetVisibility(ESlateVisibility::HitTestInvisible);
+                auto* Feedback=WidgetTree->ConstructWidget<ULDPaintLayer>();Feedback->SetVisibility(ESlateVisibility::HitTestInvisible);
                 const FVector2D RuleOffset(LDBroadcast::RuleWidth,LDBroadcast::RuleWidth);
-                Refusal->Painter=[this,SlotIndex=Index,Capsule=FBox2D(FaceZones.Refusal.Min+RuleOffset,FaceZones.Refusal.Max+RuleOffset)](const LDUIPaint::FContext& P)
+                Feedback->Painter=[this,SlotIndex=Index,
+                    Capsule=FBox2D(FaceZones.DashCancelCapsule.Min+RuleOffset,FaceZones.DashCancelCapsule.Max+RuleOffset)](const LDUIPaint::FContext& P)
                 {
                     if(!ActionSlots.IsValidIndex(SlotIndex)||!GetWorld()){return;}
                     PaintSlotOver(P,SlotIndex,Capsule);
                     HudPaintSlotLight(P,ActionSlots[SlotIndex],GetWorld()->GetRealTimeSeconds());
                 };
-                FillLayer(Stack->AddChildToOverlay(Refusal));
+                FillLayer(Stack->AddChildToOverlay(Feedback));
             }
             // The key band under the face.
             Entry.Key=Figure(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::Ink);Entry.Key->SetJustification(ETextJustify::Center);Entry.Key->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
@@ -1948,7 +1946,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             PersonalLaneSlot=Canvas->AddChildToCanvas(PersonalLaneBox);
             PersonalLaneSlot->SetAnchors(FAnchors(.5f,1.f));PersonalLaneSlot->SetAlignment(FVector2D(.5f,1.f));
             PersonalLaneSlot->SetAutoSize(true);PersonalLaneSlot->SetZOrder(22);
-            PersonalLaneSlot->SetPosition(FVector2D(0.f,-HudSafeBottom-HudStripH-HudLaneGap-HudLaneRefusalRoom));
+            PersonalLaneSlot->SetPosition(FVector2D(0.f,-HudSafeBottom-HudStripH-HudLaneActionGap));
         }
         {
             // The hovered slot's description (#328 §3 live skill tooltip + Alt/C expandable formula box).
@@ -3959,9 +3957,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const bool bRejected=Entry.RejectedAt>=0&&UiNow-Entry.RejectedAt<LDHUDStyle::NoticeSeconds;
         // The cooldown mask and its tenths, the ready flash and the red ring move with time.
         bReadModelLive|=bCooling||bRejected||Entry.FlashAt>=0||Entry.CancelledAt>=0;
-        // P1-B: a chambered press turns, and a refusal's two characters fade, with time alone.
-        bReadModelLive|=LDHUD::SlotPrimed(Entry.Prime,UiNow)
-            ||(Entry.RefusalFlashAt>=0.&&UiNow-Entry.RefusalFlashAt<LDHUD::RefusalFlashSeconds);
+        bReadModelLive|=LDHUD::SlotPrimed(Entry.Prime,UiNow);
         Entry.bHasSource=Index<3&&Input.bHasSource;
         const int32 LookKey=((int32(Look)*4+int32(IconKind))*2+(bHover?1:0))*2+(bRejected?1:0);
         if(Entry.AppliedLook!=LookKey)
@@ -4648,12 +4644,7 @@ void ULDHUD::ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,
     const FString Reason=LDHUD::CombatReceiptSlotNotice(Receipt,Statuses,Action.ControlMask);
     if(Reason.IsEmpty()){return;}
     Action.RejectedAt=Now;
-    // P1-B 拒收有声快闪: two characters over the slot's top for LDHUD::RefusalFlashSeconds (the thud sounds from ObserveAudio).
-    Action.RefusalFlash=LDHUD::RefusalFlashLabel(Receipt.Reject);
-    Action.RefusalFlashAt=Action.RefusalFlash.IsEmpty()?-1.:Now;
-    // P3-A: a refused press shakes its slot for SlotRefusalShakeSeconds (with its red ring and thud, no words); a short one
-    // meanwhile flashes the missing momentum in its cost corner (LDHUD::SlotFace); the slot never shows a gap otherwise.
-    if(!Action.RefusalFlash.IsEmpty()){Action.ShakeAt=Now;Action.ShakeSeconds=LDHUD::SlotRefusalShakeSeconds;}
+    if(LDHUD::ShouldShakeSlotOnRefusal(Receipt.Reject)){Action.ShakeAt=Now;Action.ShakeSeconds=LDHUD::SlotRefusalShakeSeconds;}
     if(Receipt.Reject==ELDCombatReject::MomentumShort){Action.GapShakeAt=Now;}
     PushNotice(Reason,ENoticeTone::Reject,Key);
 }
@@ -4767,7 +4758,7 @@ void ULDHUD::PresentPersonalLane(double UiNow,bool bShown)
     if(PersonalLaneSlot&&BandStackBox)
     {
         const float StackH=float(BandStackBox->GetDesiredSize().Y);
-        float Lift=HudSafeBottom+(StackH>1.f?StackH:HudStripH)+HudLaneGap+HudLaneRefusalRoom;
+        float Lift=HudSafeBottom+(StackH>1.f?StackH:HudStripH)+HudLaneActionGap;
         if(bLane&&ExplainBox.bIsValid)
         {
             const FVector2D Screen=GetCachedGeometry().GetLocalSize();

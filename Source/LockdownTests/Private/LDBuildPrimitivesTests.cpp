@@ -301,7 +301,6 @@ struct FLDBuildPrimitivesAccess
     static TArray<FLDCombatReactionFact>& Reactions(ALDCombatDirector& Driver) { return Driver.ReactionFacts; }
     static bool RunAutoRecasts(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.RunAutoRecasts(NowMs, Error); }
     static auto& AutoRecasts(ALDCombatDirector& Driver) { return Driver.AutoRecasts; }
-    static void SeedCritRandom(ALDCombatDirector& Driver, int32 Seed) { Driver.CritRandom.Initialize(Seed); }
     static bool AdvanceElements(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceElements(NowMs, Error); }
     static bool GrantShield(ALDCombatDirector& Driver, FLDBodyCombatState& Body, int64 AmountP2, int64 NowMs, FString& Error)
     { return Driver.GrantShieldTo(Body, AmountP2, 3000, FGuid::NewGuid(), Body.Victim.EntityId, NowMs, Error); }
@@ -449,10 +448,6 @@ struct FLDBuildPrimitivesAccess
     static bool AdvanceSkillContent(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceSkillContent(NowMs, Error); }
     static bool AdvanceProjectiles(ALDCombatDirector& Driver, FString& Error) { return Driver.AdvanceProjectiles(Error); }
     static TArray<FLDCombatProjectile>& Projectiles(ALDCombatDirector& Driver) { return Driver.Projectiles; }
-    // C13: the cut ResolveDashContacts applies at a hosted dash's contact (and OnNativeDirectHit at a host hit).
-    static bool HasteOther(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Host, const FGuid& EffectId,
-        int64 NowMs, FString& Error)
-    { return Driver.HasteOtherActives(Body, Host, EffectId, NowMs, nullptr, Error); }
     static bool ReleaseAbility(ALDCombatDirector& Driver, ALDCharacter& Actor, FLDBodyCombatState& Body,
         const FLDCombatAction& Action, ELDCombatReject& Reject, FString& Error)
     { return Driver.ReleaseAbility(Actor, Body, Action, Reject, Error); }

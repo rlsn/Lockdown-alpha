@@ -121,7 +121,7 @@
 - **结算金章**（`LDResultAwards`）：数字滚完后，伤害最高、最能扛、击杀最多、助攻最多依次盖在名次表对应数字旁；取表中已有的列，两人并列都盖，三人以上并列或全为 0 不盖。
 - **通知三层**（App Spec §7）：①屏幕中央是 `ULDHUD::PaintMoments`：阶段标题卡、本人 K.O.（`PendingKillSeats` 排队，标题卡打断的 K.O. 之后重播）与胜者时刻，同时只出一个。
   ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、背包、加点与面板的回执和拒绝原因，升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
-  本人当前局、当前生命的技能拒绝由 `CombatReceiptSlotNotice` 解释，按实际绑定在个人通道显示。快施未选中目标走本地提示；主动取消不显示。保留槽位闪红、槽顶两字快闪（P1-B）及 `FLDAudioCueTracker::ObserveCombatRefusal` 的闷阻音限频（120 ms）；新连锁只静默记进本机连锁图鉴；
+  本人当前局、当前生命的技能拒绝由 `CombatReceiptSlotNotice` 解释，按实际绑定在个人通道显示。快施未选中目标走本地提示；主动取消不显示。槽位亮红圈，玩法类拒绝还会抖动；`FLDAudioCueTracker::ObserveCombatRefusal` 的闷阻音限频 120 ms。新连锁只静默记进本机连锁图鉴；
   最多四行，新行在最下，满了按 `LDHUD::LaneEvictIndex` 让位（保留级：普通与牌行 0、得到 1、里程碑 2、拒绝 3、首局引导 4；最低一级最旧的先走，最低一级高于新行时新行不出），同一行重复计数（×N）并挪到最新一行；构筑页四处 `Notify` 经 `PushBuildNotice`，「没有提交」行（`LDHUD::NoticeIsRefusal`）按拒绝色调、停留 4 秒；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
   ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDFieldRewardEvent::InFeed`：外卖、老板、挂牌、喷漆小旗、擂台）不再进②；本人的那一行等本人回执到了再补上实际属性点。
   公开争夺事件（F1 双旗开喷、F2 铁笼擂台开打、冷区肥柜刷新、F3 急件黑箱出现、空投外卖落地、画饼老板出场、新热搜、中野 / 大野挂牌）的行带 `FEventLine::bPublicEvent`、事件种类、短标题与公开地点（`EventSites`），不按 Tab 也留在事件流里（`LDHUD::ShowsInLiveFeed`）。
@@ -292,7 +292,7 @@
     离圈边不足 `HudRimWarnCm` 35 cm 时线变琥珀，面向本人的 60° 圈边弧段高频琥珀脉动；仍扛着却踏出圈的那一帧连线崩断（两截各自缩回并淡出 0.35 s，`FRimTetherWatch`），
     交章完成、掉章或阵亡不崩断。声音见[音频与手感](AUDIO_AND_FEEL.md)。
   - 操作条技能格（P1-B，画在冷却遮罩层上，不改操作条版式）：按键进了服务器预输入队列时边框呼吸金光、两段金色光带绕边旋转（`LDHUD::FSlotPrime`，
-    收到同一请求的后续回执或 `PrimedSeconds` 后收起）；服务端拒收时格子抖动 `LDHUD::SlotRefusalShakeSeconds` 并亮红圈，不写字（取消、空槽与协议类拒绝不抖；`LDHUD::RefusalFlashLabel` 只用来判断要不要抖），闷阻音见[音频与手感](AUDIO_AND_FEEL.md)。
+    收到同一请求的后续回执或 `PrimedSeconds` 后收起）；服务端拒收时槽内不写原因，亮红圈，`LDHUD::ShouldShakeSlotOnRefusal` 判定的玩法类拒绝抖动 `LDHUD::SlotRefusalShakeSeconds`（取消、空槽与协议类拒绝不抖），闷阻音见[音频与手感](AUDIO_AND_FEEL.md)。
   - 战斗中（5 秒内有过战斗事件）个人通道只放拒绝、里程碑、按键反馈与卡牌触发，得到类和首局提示等脱战后合成一行；事件流里自己的名字写橙色。
   - 普攻射程圈平时不画，有营地怪或选手进入射程 1.2 倍以内时淡入，攻击移动待命时照常。小地图 280 px，自己白圈加大箭头，对手是带描边的席位色圆点。
     按住 `V`（可改键）在屏幕中央放大（`ULDBigMap`），显示地名和争夺点倒计时；看得见的敌人离开视野后在最后位置留下席位色残影，3 秒淡出，看着倒下的不留（`LDSightMemory`，只用本机见过的位置）。

@@ -2257,8 +2257,9 @@ LDHUD::FSlotFaceLayout LDHUD::SlotFaceLayout(float FaceSide,float Rule)
     Layout.Cost=FBox2D(FVector2D(Side-SlotCostW,Side-SlotCostH),FVector2D(Side,Side));
     Layout.Centre=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx+SlotBadgePx+SlotZoneGap),
         FVector2D(Side-SlotInsetPx,FMath::Min(Side-SlotInsetPx-SlotBadgePx,Side-SlotCostH)-SlotZoneGap));
-    const double Above=double(Rule)+SlotRefusalCapsuleGap;
-    Layout.Refusal=FBox2D(FVector2D(Side*.5-SlotRefusalCapsuleW*.5,-Above-SlotRefusalCapsuleH),FVector2D(Side*.5+SlotRefusalCapsuleW*.5,-Above));
+    const double Above=double(Rule)+DashCancelCapsuleGap;
+    Layout.DashCancelCapsule=FBox2D(FVector2D(Side*.5-DashCancelCapsuleW*.5,-Above-DashCancelCapsuleH),
+        FVector2D(Side*.5+DashCancelCapsuleW*.5,-Above));
     return Layout;
 }
 
@@ -8201,28 +8202,26 @@ FString LDHUD::CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TCo
     }
     return CombatRejectText(Receipt.Reject);
 }
-FString LDHUD::RefusalFlashLabel(ELDCombatReject Reject)
+bool LDHUD::ShouldShakeSlotOnRefusal(ELDCombatReject Reject)
 {
     switch(Reject)
     {
-    case ELDCombatReject::Cooldown: return TEXT("冷却");
-    case ELDCombatReject::ControlBlocked: return TEXT("被控");
-    case ELDCombatReject::MomentumShort: return TEXT("缺劲");
-    case ELDCombatReject::HealthShort: return TEXT("缺血");
+    case ELDCombatReject::Cooldown:
+    case ELDCombatReject::ControlBlocked:
+    case ELDCombatReject::MomentumShort:
+    case ELDCombatReject::HealthShort:
     case ELDCombatReject::Busy:
-    case ELDCombatReject::PreInputExpired: return TEXT("忙碌");
-    case ELDCombatReject::OutOfRange: return TEXT("太远");
-    case ELDCombatReject::Blocked: return TEXT("受阻");
-    case ELDCombatReject::InvalidDirection: return TEXT("方向");
+    case ELDCombatReject::PreInputExpired:
+    case ELDCombatReject::OutOfRange:
+    case ELDCombatReject::Blocked:
+    case ELDCombatReject::InvalidDirection:
     case ELDCombatReject::TargetUnavailable:
-    case ELDCombatReject::TargetUnlockable: return TEXT("无靶");
+    case ELDCombatReject::TargetUnlockable:
     case ELDCombatReject::LockMissOutOfRange:
     case ELDCombatReject::LockMissBlocked:
-    case ELDCombatReject::LockMissBroken: return TEXT("打空");
-    case ELDCombatReject::SourceUnavailable:
-    case ELDCombatReject::StaleSource: return FString();
-    case ELDCombatReject::Dead: return TEXT("阵亡");
-    default: return FString();
+    case ELDCombatReject::LockMissBroken:
+    case ELDCombatReject::Dead: return true;
+    default: return false;
     }
 }
 bool LDHUD::StepSlotPrime(FSlotPrime& Prime,const FLDCombatActionReceipt& Receipt,double Now)

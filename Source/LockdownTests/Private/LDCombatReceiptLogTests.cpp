@@ -162,27 +162,24 @@ bool FLDCombatRefusalFeedbackTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatPrimeAndRefusalFlashTest,"Lockdown.Rules.CombatPrimeAndRefusalFlash",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDCombatPrimeAndRefusalFlashTest::RunTest(const FString& Parameters)
 {
-    // P1-B 拒收有声快闪: a refusal flashes two characters over its slot top for RefusalFlashSeconds; the three named reasons read
-    // 冷却 / 被控 / 缺劲, and a cancel flashes nothing.
     auto* HUD=NewObject<ULDHUD>();
     HUD->ActionSlots.SetNum(4);
     HUD->bLaneInCombat=true;
     HUD->ShowSkillRefusal(BurstReceipt(51,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),0,TEXT("Q"),{},30.);
-    TestTrue(TEXT("A cooldown refusal flashes 冷却 on its slot from the refusal on"),
-        HUD->ActionSlots[0].RefusalFlash==TEXT("冷却")&&HUD->ActionSlots[0].RefusalFlashAt==30.);
+    TestTrue(TEXT("A cooldown refusal starts the red ring and shake on its slot"),
+        HUD->ActionSlots[0].RejectedAt==30.&&HUD->ActionSlots[0].ShakeAt==30.
+        &&FMath::IsNearlyEqual(HUD->ActionSlots[0].ShakeSeconds,LDHUD::SlotRefusalShakeSeconds));
     HUD->ShowSkillRefusal(BurstReceipt(52,ELDCombatEntry::W,ELDCombatPhase::Rejected,ELDCombatReject::Cancelled),1,TEXT("W"),{},31.);
-    TestTrue(TEXT("A cancel flashes nothing"),HUD->ActionSlots[1].RefusalFlash.IsEmpty()&&HUD->ActionSlots[1].RefusalFlashAt<0.);
-    TestTrue(TEXT("Control and momentum refusals read 被控 and 缺劲"),
-        LDHUD::RefusalFlashLabel(ELDCombatReject::ControlBlocked)==TEXT("被控")&&LDHUD::RefusalFlashLabel(ELDCombatReject::MomentumShort)==TEXT("缺劲"));
-    bool bTwo=true;
-    for(const ELDCombatReject Reject:{ELDCombatReject::HealthShort,ELDCombatReject::Busy,ELDCombatReject::OutOfRange,ELDCombatReject::Blocked,
-        ELDCombatReject::TargetUnavailable,ELDCombatReject::LockMissOutOfRange,ELDCombatReject::Dead})
-    {bTwo&=LDHUD::RefusalFlashLabel(Reject).Len()==2;}
-    TestTrue(TEXT("Every other final refusal a slot can meet flashes two characters"),bTwo);
-    TestTrue(TEXT("A protocol refusal flashes nothing (its lane line explains it)"),
-        LDHUD::RefusalFlashLabel(ELDCombatReject::StaleRequest).IsEmpty()&&LDHUD::RefusalFlashLabel(ELDCombatReject::None).IsEmpty());
-    TestTrue(TEXT("An empty slot's refusal flashes no word (the slot already looks empty)"),
-        LDHUD::RefusalFlashLabel(ELDCombatReject::SourceUnavailable).IsEmpty()&&LDHUD::RefusalFlashLabel(ELDCombatReject::StaleSource).IsEmpty());
+    TestTrue(TEXT("A cancel starts neither the red ring nor the shake"),HUD->ActionSlots[1].RejectedAt<0.&&HUD->ActionSlots[1].ShakeAt<0.);
+    for(const ELDCombatReject Reject:{ELDCombatReject::ControlBlocked,ELDCombatReject::MomentumShort,ELDCombatReject::HealthShort,
+        ELDCombatReject::Busy,ELDCombatReject::PreInputExpired,ELDCombatReject::OutOfRange,ELDCombatReject::Blocked,
+        ELDCombatReject::InvalidDirection,ELDCombatReject::TargetUnavailable,ELDCombatReject::TargetUnlockable,
+        ELDCombatReject::LockMissOutOfRange,ELDCombatReject::LockMissBlocked,ELDCombatReject::LockMissBroken,ELDCombatReject::Dead})
+    {TestTrue(FString::Printf(TEXT("Gameplay refusal %d shakes the slot"),int32(Reject)),LDHUD::ShouldShakeSlotOnRefusal(Reject));}
+    TestFalse(TEXT("Protocol refusals do not shake the slot"),
+        LDHUD::ShouldShakeSlotOnRefusal(ELDCombatReject::StaleRequest)||LDHUD::ShouldShakeSlotOnRefusal(ELDCombatReject::None));
+    TestFalse(TEXT("An unavailable or stale source does not shake the slot"),
+        LDHUD::ShouldShakeSlotOnRefusal(ELDCombatReject::SourceUnavailable)||LDHUD::ShouldShakeSlotOnRefusal(ELDCombatReject::StaleSource));
     // The muffled thud repeats at most every 120 ms (user-approved P1-B), so a deliberate re-press is heard.
     FLDAudioCueTracker Tracker;
     TArray<ELDAudioCue> Out;
