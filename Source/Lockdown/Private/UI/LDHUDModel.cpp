@@ -4349,6 +4349,13 @@ int64 LDHUD::RecipeSavedMomentumP2(const FLDDemoContentDefinitions& Content,cons
         ||!LDSkillCraft::Castable(Delivery.Values,Definitions,Content.Parameters.Momentum.MaxP2,PaidP2,ShareBp,nullptr,Waived)){return 0;}
     return FMath::Max<int64>(0,FullP2-PaidP2);
 }
+const FLDDemoRecipeDefinition* LDHUD::SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
+{
+    const FLDDemoAbilityDefinition* Crafted=DefinitionId.IsNone()?nullptr:CraftedAbility(Content,DefinitionId);
+    if(!Crafted||!Progression){return nullptr;}
+    const TArray<FName> Cards=InstalledBuildCards(*Progression,DefinitionId,Content);
+    return Cards.IsEmpty()?nullptr:LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards,InstalledBuildElements(*Progression,DefinitionId,Content));
+}
 LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
 {
     FComposedIcon Out;
@@ -4357,12 +4364,8 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,DefinitionId);
     if(!Crafted||!Progression){return Out;}
     const TArray<FName> Cards=InstalledBuildCards(*Progression,DefinitionId,Content);
-    if(!Cards.IsEmpty())
-    {
-        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards,
-            InstalledBuildElements(*Progression,DefinitionId,Content)))
-        {Out.BaseIconId=ContentIconId(Content,Recipe->Id);Out.bRecipe=true;}
-    }
+    if(const FLDDemoRecipeDefinition* Recipe=SlotRecipe(Content,Progression,DefinitionId))
+    {Out.BaseIconId=ContentIconId(Content,Recipe->Id);Out.bRecipe=true;}
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(Content,Card));}
     if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions))

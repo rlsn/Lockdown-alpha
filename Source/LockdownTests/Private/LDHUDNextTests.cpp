@@ -8,6 +8,7 @@
 #include "UI/LDFxPaint.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDNext.h"
+#include "UI/LDResultReport.h"
 #include "UI/LDTerms.h"
 #include "Vision/LDViewTypes.h"
 #include "World/LDFieldPacing.h"
@@ -253,6 +254,45 @@ bool FLDHUDNextPerfectDodgeTest::RunTest(const FString& Parameters)
     FPerfectDodgeWatch Outside;
     Outside.Tell(Key,10.,false,9.9);Outside.Dash(9.9);
     TestFalse(TEXT("A dash from outside the shape is no dodge"),Outside.Settle(10.));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextShowcaseTest,"Lockdown.Rules.HUDNext.Showcase",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextShowcaseTest::RunTest(const FString& Parameters)
+{
+    // S3: each recipe debuts once a match; a new match shows it anew.
+    LDHudNext::FRecipeDebuts Debuts;
+    TestTrue(TEXT("A recipe's first blow debuts it"),Debuts.Take(1,TEXT("recipe_ice"),TEXT("碎冰重击"),10.)&&Debuts.Name==TEXT("碎冰重击")&&Debuts.At==10.);
+    TestFalse(TEXT("The same recipe never debuts twice a match"),Debuts.Take(1,TEXT("recipe_ice"),TEXT("碎冰重击"),12.));
+    TestEqual(TEXT("and keeps its first plate"),Debuts.At,10.);
+    TestTrue(TEXT("Another recipe debuts on its own"),Debuts.Take(1,TEXT("recipe_fire"),TEXT("火"),13.));
+    TestFalse(TEXT("No recipe, no debut"),Debuts.Take(1,FString(),TEXT("x"),14.));
+    TestTrue(TEXT("A new match debuts it anew"),Debuts.Take(2,TEXT("recipe_ice"),TEXT("碎冰重击"),20.));
+
+    // S4: the chain badge from the fourth step, rising in pitch.
+    LDHudNext::FChainBadge Badge;
+    TestFalse(TEXT("Three steps show no badge"),Badge.Observe(LDHudNext::ChainBadgeMinSteps-1,true,1.));
+    TestTrue(TEXT("Four steps show it"),Badge.Observe(4,false,2.)&&Badge.Steps==4&&!Badge.bRecord&&Badge.At==2.);
+    TestTrue(TEXT("A longer record run stamps it"),Badge.Observe(7,true,3.)&&Badge.Steps==7&&Badge.bRecord);
+    TestTrue(TEXT("Each step sounds higher"),LDHudNext::ChainPitch(7)>LDHudNext::ChainPitch(4)&&LDHudNext::ChainPitch(14)>LDHudNext::ChainPitch(7));
+    TestTrue(TEXT("at most an octave up"),LDHudNext::ChainPitch(200)<=2.f+KINDA_SMALL_NUMBER);
+
+    // A1: the last second of an own delivery read ticks four rising beats.
+    TestEqual(TEXT("More than a second left: no beat"),LDHudNext::DeliverUrgeBeat(.5f,3000),-1);
+    TestEqual(TEXT("The last second starts at beat 0"),LDHudNext::DeliverUrgeBeat(1.f-900.f/3000.f,3000),0);
+    TestEqual(TEXT("and ends at beat 3"),LDHudNext::DeliverUrgeBeat(1.f-100.f/3000.f,3000),3);
+    TestEqual(TEXT("A finished read has no beat"),LDHudNext::DeliverUrgeBeat(1.f,3000),-1);
+    TestTrue(TEXT("Each beat is higher"),LDHudNext::DeliverUrgePitch(3)>LDHudNext::DeliverUrgePitch(0));
+
+    // A2: the seal before the winner banner.
+    FLDResultView Result;
+    const FGuid Champ(0xA2,0,0,1);
+    Result.Rows.AddDefaulted_GetRef().ContenderId=Champ;
+    TestTrue(TEXT("No champion, no seal"),ULDResultReport::SealOf(Result).IsEmpty());
+    Result.Winner=Champ;
+    Result.Decider=ELDResultDecider::Delivery;
+    TestEqual(TEXT("A deciding delivery seals 绝杀交章"),ULDResultReport::SealOf(Result),FString(LDTerms::SealDelivery));
+    Result.Decider=ELDResultDecider::Score;
+    TestEqual(TEXT("A timeout crown seals 终局落定"),ULDResultReport::SealOf(Result),FString(LDTerms::SealTimeout));
     return true;
 }
 #endif

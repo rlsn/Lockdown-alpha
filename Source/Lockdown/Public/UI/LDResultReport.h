@@ -67,6 +67,10 @@ public:
     // The banner's lines for a result (tests read them): the title, the champion's name (empty without one) and the reason:
     // the winning delivery's number (交了第N枚徽章), or the timeout criterion that decided (score, earlier score, sprays).
     static void MomentLines(const FLDResultView& Result,FString& OutTitle,FString& OutName,FString& OutReason);
+    // A2: the seal slammed down for SealSeconds before the winner banner: a delivery that decided it 「绝杀交章 · 定局！」,
+    // any other crowned end 「终局落定！」, none without a champion.
+    static FString SealOf(const FLDResultView& Result);
+    static constexpr float SealSeconds=.45f;
     // The page header's verdict before the gold 淫人王 (bCrowned) for a result and its champion's name.
     static FString VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned);
     // The design-space table rows the comparison picks from (probes press them through the real hit test).
@@ -181,7 +185,7 @@ private:
     // The frozen result the page was built from (the winner moment reads it).
     FLDResultView ShownView;
     float MomentAge=-1.f;
-    FString MomentTitle,MomentName,MomentReason;
+    FString MomentTitle,MomentName,MomentReason,MomentSeal;
     int32 WinnerSeat=INDEX_NONE;
     TArray<FString> StatNames;
     // The points that open milestone tiers 1-3.

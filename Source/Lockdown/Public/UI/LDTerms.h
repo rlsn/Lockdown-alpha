@@ -468,6 +468,12 @@ inline constexpr TCHAR SpawnSealed[]=TEXT("有章逼近 · 已封");
 // Over the D slot as the dash cancels the own windup.
 inline constexpr TCHAR DashCancelled[]=TEXT("取消");
 inline constexpr TCHAR PerfectDodge[]=TEXT("极限闪避！");
+// S4: an own chain of reactions at least four steps long, and the stamp when it sets a new longest in the codex.
+inline constexpr TCHAR ChainBadge[]=TEXT("连反应");
+inline constexpr TCHAR ChainNewRecord[]=TEXT("★ 新收录");
+// A2: the seal struck before the result opens: a deciding delivery, and a final decided when its time ran out.
+inline constexpr TCHAR SealDelivery[]=TEXT("绝杀交章 · 定局！");
+inline constexpr TCHAR SealTimeout[]=TEXT("终局落定！");
 // What a final-field kill pays, under the K.O. (the figures come from the content), and the delivery's jump it gives.
 inline constexpr TCHAR KillPayHeal[]=TEXT("回血");
 inline constexpr TCHAR KillPayPoints[]=TEXT("属性点");

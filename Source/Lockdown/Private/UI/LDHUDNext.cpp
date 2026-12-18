@@ -8,6 +8,8 @@
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Components/Border.h"
+#include "Components/SizeBox.h"
+#include "Slate/WidgetTransform.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentDefinitions.h"
@@ -516,6 +518,104 @@ void LDHudNext::PaintPerfectDodge(const LDUIPaint::FContext& P,int32 Layer,FVect
     LDFx::Sheen(Shown,Layer+3,Plate,Age,LDInk::QuickWit.CopyWithNewOpacity(.6f));
 }
 
+namespace
+{
+// A 12 degree lean about Pivot: the imported CJK faces ignore a font's skew, so the drawing itself is sheared.
+FGeometry NextLeaned(const FGeometry& Geometry,FVector2D Pivot)
+{
+    const FVector2f Size(Geometry.GetLocalSize());
+    const FVector2f At(float(Pivot.X)/FMath::Max(1.f,Size.X),float(Pivot.Y)/FMath::Max(1.f,Size.Y));
+    return Geometry.MakeChild(Size,FSlateLayoutTransform(),
+        FWidgetTransform(FVector2D::ZeroVector,FVector2D(1.,1.),FVector2D(-12.,0.),0.f).ToSlateRenderTransform(),At);
+}
+}
+
+bool LDHudNext::FRecipeDebuts::Take(uint32 Match,const FString& RecipeId,const FString& InName,double Now)
+{
+    if(Match!=SeenMatch){SeenMatch=Match;Seen.Reset();}
+    if(RecipeId.IsEmpty()||Seen.Contains(RecipeId)){return false;}
+    Seen.Add(RecipeId);
+    Name=InName.IsEmpty()?RecipeId:InName;
+    At=Now;
+    return true;
+}
+void LDHudNext::PaintRecipeDebut(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,const FString& Name,double Age,float TextScale)
+{
+    if(Age<0.||Age>=RecipeDebutSeconds||Name.IsEmpty()){return;}
+    // It slides in from the left over the first fifth, holds, and fades over the last fifth.
+    const float In=LDTween::Progress(Age,RecipeDebutSeconds*.2,LDTween::ECurve::EaseOut);
+    const float Gone=float(FMath::Clamp((Age-RecipeDebutSeconds*.8)/(RecipeDebutSeconds*.2),0.,1.));
+    const FSlateFontInfo Font=LDBroadcastPaint::LabelFont(19.f,true,TextScale);
+    const FString Words=FString(TEXT("★ "))+Name;
+    const FVector2D Size=LDBroadcastPaint::Measure(Words,Font);
+    const FVector2D At=Above+FVector2D(-Size.X*.5-40.*(1.-In),-36.);
+    const LDUIPaint::FContext Leaned(P.Elements,P.Layer,NextLeaned(P.Geometry,At+Size*.5),P.Opacity*FMath::Clamp(In,0.f,1.f)*(1.f-Gone));
+    const FBox2D Plate(At-FVector2D(12.,4.),At+Size+FVector2D(12.,4.));
+    LDBroadcastPaint::FillSlab(Leaned,Layer,Plate,LDBroadcast::Ink.CopyWithNewOpacity(.88f));
+    LDBroadcastPaint::Frame(Leaned,Layer+1,Plate,LDBroadcast::Gold,2.f);
+    LDBroadcastPaint::Text(Leaned,Layer+2,Words,Font,At,LDBroadcast::Gold,FVector2D::ZeroVector);
+    LDFx::Sheen(Leaned,Layer+3,Plate,Age-.08,LDBroadcast::Gold.CopyWithNewOpacity(.7f),.4);
+}
+
+bool LDHudNext::FChainBadge::Observe(int32 InSteps,bool bInRecord,double Now)
+{
+    if(InSteps<ChainBadgeMinSteps){return false;}
+    Steps=InSteps;
+    bRecord=bInRecord;
+    At=Now;
+    return true;
+}
+int32 LDHudNext::DeliverUrgeBeat(float Progress,int64 DeliverMs)
+{
+    if(DeliverMs<=0||Progress<0.f||Progress>=1.f){return -1;}
+    const double LeftMs=double(1.f-Progress)*double(DeliverMs);
+    if(LeftMs>1000.){return -1;}
+    return FMath::Clamp(int32((1000.-LeftMs)/250.),0,3);
+}
+float LDHudNext::DeliverUrgePitch(int32 Beat)
+{
+    return FMath::Pow(2.f,1.5f*float(FMath::Clamp(Beat,0,3))/12.f);
+}
+float LDHudNext::ChainPitch(int32 Steps)
+{
+    return float(FMath::Pow(2.,double(FMath::Clamp(Steps-ChainBadgeMinSteps,0,12))/12.));
+}
+void LDHudNext::PaintChainBadge(const LDUIPaint::FContext& P,int32 Layer,FVector2D Anchor,const FChainBadge& Badge,double Now,float TextScale)
+{
+    const double Age=Now-Badge.At;
+    if(Badge.At<0.||Age<0.||Age>=ChainBadgeSeconds||Badge.Steps<ChainBadgeMinSteps){return;}
+    // Pop(1.28): it lands large and settles; it fades over its last third.
+    const float Pop=1.f+.28f*float(FMath::Clamp(1.-Age/.22,0.,1.));
+    const float Gone=float(FMath::Clamp((Age-ChainBadgeSeconds*.67)/(ChainBadgeSeconds*.33),0.,1.));
+    const FSlateFontInfo Figure=LDBroadcastPaint::LabelFont(24.f*Pop,true,TextScale);
+    const FSlateFontInfo Word=LDBroadcastPaint::LabelFont(14.f*Pop,true,TextScale);
+    const FString Steps=FString::FromInt(Badge.Steps);
+    const FVector2D FigureSize=LDBroadcastPaint::Measure(Steps,Figure);
+    const FVector2D WordSize=LDBroadcastPaint::Measure(LDTerms::ChainBadge,Word);
+    const FVector2D Size(FigureSize.X+6.+WordSize.X,FMath::Max(FigureSize.Y,WordSize.Y));
+    // Its bottom-left stands on Anchor (the action bar's top right).
+    const FVector2D At=Anchor+FVector2D(8.,-Size.Y-10.);
+    const LDUIPaint::FContext Leaned(P.Elements,P.Layer,NextLeaned(P.Geometry,At+Size*.5),P.Opacity*(1.f-Gone));
+    const FBox2D Plate(At-FVector2D(10.,4.),At+Size+FVector2D(12.,4.));
+    LDBroadcastPaint::FillSlab(Leaned,Layer,Plate,LDBroadcast::Ink.CopyWithNewOpacity(.86f));
+    LDBroadcastPaint::Rule(Leaned,Layer+1,FVector2D(Plate.Min.X+4.,Plate.Max.Y),FVector2D(Plate.Max.X,Plate.Max.Y),LDInk::QuickWit,2.f);
+    LDBroadcastPaint::Text(Leaned,Layer+2,Steps,Figure,FVector2D(At.X,At.Y+Size.Y*.5),LDInk::QuickWit,FVector2D(0.,.5));
+    LDBroadcastPaint::Text(Leaned,Layer+2,LDTerms::ChainBadge,Word,FVector2D(At.X+FigureSize.X+6.,At.Y+Size.Y*.5),FLinearColor::White,FVector2D(0.,.5));
+    LDFx::Burst(Leaned,Layer+3,Plate,LDInk::QuickWit,Age,1.3f,.3);
+    if(Badge.bRecord)
+    {
+        const FSlateFontInfo Stamp=LDBroadcastPaint::LabelFont(13.f,true,TextScale);
+        const FVector2D StampSize=LDBroadcastPaint::Measure(LDTerms::ChainNewRecord,Stamp);
+        const FVector2D StampAt(Plate.Max.X+8.,Plate.Min.Y-StampSize.Y*.35);
+        const float Land=LDTween::Progress(Age-.12,.16,LDTween::ECurve::Back);
+        const LDUIPaint::FContext Stamped=Leaned.WithOpacity(FMath::Clamp(Land,0.f,1.f));
+        const FBox2D StampBox(StampAt-FVector2D(6.,3.),StampAt+StampSize+FVector2D(6.,3.));
+        LDBroadcastPaint::FillSlab(Stamped,Layer+4,StampBox,LDBroadcast::Gold);
+        LDBroadcastPaint::Text(Stamped,Layer+5,LDTerms::ChainNewRecord,Stamp,StampAt,LDBroadcast::Ink,FVector2D::ZeroVector);
+        LDFx::Burst(Stamped,Layer+6,StampBox,LDBroadcast::Gold,Age-.12,1.5f,.36);
+    }
+}
+
 // ---- ULDHUD: what feeds and paints the above ----
 namespace
 {
@@ -573,6 +673,7 @@ void ULDHUD::ObserveNext(ALDPlayerController& PC)
         {
             HitmarkAt=Now;
             HitmarkFlags=Cues.LastDealtFlags;
+            ObserveRecipeDebut(PC,Cues.bReleasedBasic?NAME_None:Cues.CastDefinitionId,Now);
         }
         int64 DashReadyAtMs=0,DashCooldownMs=0,BlinkUntilMs=0;
         int32 DashCharges=0;
@@ -600,6 +701,16 @@ void ULDHUD::ObserveNext(ALDPlayerController& PC)
             LDWidgets::PlayCue(this,ELDAudioCue::LowHealthHeart);
         }
     }
+}
+
+void ULDHUD::ObserveRecipeDebut(const ALDPlayerController& PC,FName DefinitionId,double Now)
+{
+    if(DefinitionId.IsNone()){return;}
+    const FLDDemoContentDefinitions* Content=DisplayDefinitions();
+    const FLDDemoRecipeDefinition* Recipe=LDHUD::SlotRecipe(Content,PC.ReadOwnProgression(),DefinitionId);
+    if(!Recipe||!RecipeDebut.Take(PC.OwnerState.Match,Recipe->Id,LDHUD::ContentName(Content,Recipe->Id),Now)){return;}
+    UE_LOG(LogLDUI,Log,TEXT("LD_RECIPE_DEBUT recipe=%s skill=%s"),*Recipe->Id,*DefinitionId.ToString());
+    LDWidgets::PlayCue(this,ELDAudioCue::UIRecipe);
 }
 
 void ULDHUD::ObservePerfectDodge(const ALDPlayerController& PC,double Now)
@@ -908,6 +1019,29 @@ void ULDHUD::PaintNext(const LDUIPaint::FContext& P,const FVector2D& Size,double
             {
                 LDHudNext::PaintPerfectDodge(P,P.Layer+13,Screen*(Size/FVector2D(ViewW,ViewH)),Now-PerfectDodge.At,TextScale);
             }
+        }
+    }
+    if(!bWorkshop&&PC&&RecipeDebut.At>=0.&&Now-RecipeDebut.At<LDHudNext::RecipeDebutSeconds)
+    {
+        if(const APawn* Body=PC->GetPawn())
+        {
+            int32 ViewW=0,ViewH=0;
+            PC->GetViewportSize(ViewW,ViewH);
+            FVector2D Screen;
+            if(ViewW>0&&ViewH>0&&FLDWorldProjector(PC).Project(Body->GetActorLocation()+FVector(0.,0.,150.),Screen))
+            {
+                LDHudNext::PaintRecipeDebut(P,P.Layer+13,Screen*(Size/FVector2D(ViewW,ViewH)),RecipeDebut.Name,Now-RecipeDebut.At,TextScale);
+            }
+        }
+    }
+    if(!bWorkshop&&ChainBadge.At>=0.&&Now-ChainBadge.At<LDHudNext::ChainBadgeSeconds&&!ActionSlots.IsEmpty()&&ActionSlots.Last().Box)
+    {
+        const UWidget* Last=ActionSlots.Last().Box;
+        if(Last->IsVisible())
+        {
+            const FGeometry& Geometry=Last->GetCachedGeometry();
+            const FVector2D TopRight=P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize().X,0.)));
+            LDHudNext::PaintChainBadge(P,P.Layer+12,TopRight,ChainBadge,Now,TextScale);
         }
     }
 }

@@ -11,6 +11,7 @@
 #include "UI/LDBuildRingPaint.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDFxPaint.h"
+#include "UI/LDTerms.h"
 #include "UI/LDTween.h"
 #include "UI/LDUIBackgrounds.h"
 #include "UI/LDUIIcons.h"
@@ -63,6 +64,12 @@ void ULDResultReport::MomentLines(const FLDResultView& Result,FString& OutTitle,
     case ELDResultDecider::Sprays: OutReason=FString::Printf(TEXT("时间到 · 交章打平 · 喷满最多（%u 次）"),Champion->CompletedSprays);break;
     default: OutReason=Result.Reason==ELDMatchEndReason::ScoreTimeout?FString(TEXT("时间到，按终局排名获胜")):FString(TEXT("本局未记录决胜过程"));break;
     }
+}
+
+FString ULDResultReport::SealOf(const FLDResultView& Result)
+{
+    if(!RowOf(Result,Result.Winner)){return FString();}
+    return Result.Decider==ELDResultDecider::Delivery?FString(LDTerms::SealDelivery):FString(LDTerms::SealTimeout);
 }
 
 FString ULDResultReport::VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned)
@@ -292,7 +299,7 @@ void ULDResultReport::SetMoment(float Age)
 {
     const bool bWas=MomentAge>=0.f;
     MomentAge=Age;
-    if(Age>=0.f){MomentLines(ShownView,MomentTitle,MomentName,MomentReason);}
+    if(Age>=0.f){MomentLines(ShownView,MomentTitle,MomentName,MomentReason);MomentSeal=SealOf(ShownView);}
     if(bWas||Age>=0.f){Invalidate(EInvalidateWidgetReason::Paint);}
 }
 
@@ -638,13 +645,34 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     // ---- the winner moment: only its banner over the world, before the page ---------------------------------------------
     if(MomentAge>=0.f)
     {
+        // A2 定局封条: for SealSeconds the corners darken and a gold slab with the verdict slams down askew; the banner follows.
+        if(!MomentSeal.IsEmpty()&&MomentAge<SealSeconds)
+        {
+            const float Slam=LDTween::Progress(MomentAge,.18,LDTween::ECurve::EaseOut);
+            LDFx::Vignette(P,Layer+1,Size,LDBroadcast::Ink.CopyWithNewOpacity(.55f*FMath::Clamp(MomentAge/.12f,0.f,1.f)));
+            const FVector2D Heart=At(DesignW*.5f,DesignH*.46f);
+            const FGeometry SealGeometry=Geometry.MakeChild(FVector2f(Size),FSlateLayoutTransform(),
+                FWidgetTransform(FVector2D::ZeroVector,FVector2D(FMath::Lerp(1.6f,1.f,Slam),FMath::Lerp(1.6f,1.f,Slam)),FVector2D(-12.f,0.f),
+                    FMath::Lerp(-9.f,-4.f,Slam)).ToSlateRenderTransform(),
+                FVector2f(float(Heart.X/FMath::Max(1.,Size.X)),float(Heart.Y/FMath::Max(1.,Size.Y))));
+            const LDUIPaint::FContext SealPen(Elements,Layer,SealGeometry,Alpha*FMath::Clamp(MomentAge/.06f,0.f,1.f));
+            const FSlateFontInfo SealFont=Label(96.f);
+            const float WordsW=float(LDBroadcastPaint::Measure(MomentSeal,SealFont).X)/FMath::Max(S,.01f);
+            const FBox2D Slab=Box(DesignW*.5f-WordsW*.5f-80.f,DesignH*.46f-82.f,DesignW*.5f+WordsW*.5f+80.f,DesignH*.46f+82.f);
+            LDBroadcastPaint::FillSlab(SealPen,Layer+3,Slab,LDBroadcast::Gold);
+            LDBroadcastPaint::Frame(SealPen,Layer+4,Slab,LDBroadcast::Ink,4.f*S);
+            LDBroadcastPaint::Text(SealPen,Layer+5,MomentSeal,SealFont,Slab.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
+            LDFx::Burst(P,Layer+6,Slab,LDBroadcast::Gold,MomentAge-.12,1.4f,.3,4.f*S);
+            return Layer+7;
+        }
+        const float BannerAge=MomentAge-(MomentSeal.IsEmpty()?0.f:SealSeconds);
         // The band comes in over 0.3 s; the champion's plate and name land on it a beat later in one blow, and once they
         // stand a band of gold crosses them.
-        const float In=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp(MomentAge/.3f,0.f,1.f),2.f);
+        const float In=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp(BannerAge/.3f,0.f,1.f),2.f);
         constexpr float LandAt=.15f,LandSeconds=.18f;
-        const float Landed=LDTween::Progress(MomentAge-LandAt,LandSeconds,LDTween::ECurve::EaseOut);
-        const float NameIn=FMath::Clamp((MomentAge-LandAt)/.08f,0.f,1.f);
-        const float ReasonIn=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp((MomentAge-LandAt-LandSeconds)/.2f,0.f,1.f),2.f);
+        const float Landed=LDTween::Progress(BannerAge-LandAt,LandSeconds,LDTween::ECurve::EaseOut);
+        const float NameIn=FMath::Clamp((BannerAge-LandAt)/.08f,0.f,1.f);
+        const float ReasonIn=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp((BannerAge-LandAt-LandSeconds)/.2f,0.f,1.f),2.f);
         const LDUIPaint::FContext Band=P.WithOpacity(In);
         // Everyone but the champion, in the order they finished.
         TArray<int32> Rest;
@@ -689,7 +717,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const float Left=DesignW*.5f-Cell*Rest.Num()*.5f,Mid=Y0+274.f;
             for(int32 Index=0;Index<Rest.Num();++Index)
             {
-                const double Age=double(MomentAge)-(LandAt+LandSeconds+.12)-.08*Index;
+                const double Age=double(BannerAge)-(LandAt+LandSeconds+.12)-.08*Index;
                 const float Came=LDTween::Progress(Age,.2,LDTween::ECurve::EaseOut);
                 if(Came<=0.f){continue;}
                 const FSeat& Seat=Seats[Order[Rest[Index]]];
@@ -709,7 +737,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             Pen=&P;
         }
         // Over the plate's own layers.
-        LDFx::Sheen(P,Layer+7,Box(0.f,Y0,DesignW,Y1),MomentAge-LandAt-LandSeconds,LDBroadcast::Gold.CopyWithNewOpacity(.6f),.6,true);
+        LDFx::Sheen(P,Layer+7,Box(0.f,Y0,DesignW,Y1),BannerAge-LandAt-LandSeconds,LDBroadcast::Gold.CopyWithNewOpacity(.6f),.6,true);
         return Layer+7;
     }
 

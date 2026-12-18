@@ -794,6 +794,13 @@ private:
     LDHudNext::FPerfectDodgeWatch PerfectDodge;
     double PerfectDodgeLaunchSeen=-1.;
     void ObservePerfectDodge(const class ALDPlayerController& PC,double Now);
+    // S3: each recipe's first landed blow this match names it over the head once.
+    LDHudNext::FRecipeDebuts RecipeDebut;
+    void ObserveRecipeDebut(const class ALDPlayerController& PC,FName DefinitionId,double Now);
+    // S4: the newest own chain end of four steps or more, by the action bar.
+    LDHudNext::FChainBadge ChainBadge;
+    // A1: the own delivery's last second ticks rising; the last quarter-second beat ticked.
+    int32 DeliverUrgeBeat=-1;
     int64 HeartBeatSeen=-1;
     bool bHeartBeats=false;
     // The return countdown's whole span as first seen, its seconds last beaten, and the votes' places with when each landed.

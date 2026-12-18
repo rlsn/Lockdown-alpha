@@ -2822,6 +2822,17 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(DeliveryJump.Observe(TurfBarView.Goal==LDHUD::ETurfGoal::Deliver&&TurfBarView.bOwnChannel&&bClock?TurfBarView.OwnProgress:-1.f,
             Public.Showdown.DeliverMs,Content?Content->Parameters.TurfDeliverKillAdvanceMs:0,NowMs,FPlatformTime::Seconds()))
         {DeliveryJumpText=LDTerms::DeliveryAdvance(Content->Parameters.TurfDeliverKillAdvanceMs);}
+        // A1: the own delivery's last second ticks every quarter, each a step higher.
+        {
+            const bool bOwnDeliver=TurfBarView.Goal==LDHUD::ETurfGoal::Deliver&&TurfBarView.bOwnChannel&&TurfBarView.bDelivering&&bClock&&TurfBarView.OwnProgress>=0.f;
+            const int32 Beat=bOwnDeliver?LDHudNext::DeliverUrgeBeat(TurfBarView.OwnProgress,Public.Showdown.DeliverMs):-1;
+            if(Beat>=0&&Beat!=DeliverUrgeBeat)
+            {
+                UGameInstance* Instance=GetGameInstance();
+                if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(ELDAudioCue::CountdownTick,.8f,LDHudNext::DeliverUrgePitch(Beat));}
+            }
+            DeliverUrgeBeat=Beat;
+        }
         ChannelClock.Reset();
         const bool bCarrying=TurfBarView.bCarrying&&Public.Emblems.Num()==1&&Public.Emblems[0].Carrier==O.ContenderId;
         if(bCarrying&&ReadingEmblem!=0&&ReadingEmblem==Public.Emblems[0].Serial&&!TurfBarView.bDelivering
@@ -3588,7 +3599,16 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             ChainSerial=End.Serial;
             if(!bLoaded){Codex=LDChainCodex::Load();bLoaded=true;}
             bChanged=true;
-            LDChainCodex::Record(Codex,LDChain::Text(End.Key,TEXT(">")),End.Steps,FDateTime::UtcNow().ToUnixTimestamp());
+            const FString Key=LDChain::Text(End.Key,TEXT(">"));
+            const FLDChainCodexEntry* Known=Codex.FindByPredicate([&Key](const FLDChainCodexEntry& Entry){return Entry.Key==Key;});
+            const int32 Longest=Known?Known->LongestSteps:0;
+            const bool bNew=LDChainCodex::Record(Codex,Key,End.Steps,FDateTime::UtcNow().ToUnixTimestamp());
+            // S4: a chain of four steps or more shows its badge, rising a semitone a step; a new key or a longer run stamps it.
+            if(ChainBadge.Observe(End.Steps,bNew||End.Steps>Longest,FPlatformTime::Seconds()))
+            {
+                UGameInstance* Instance=GetGameInstance();
+                if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(ELDAudioCue::UIRecipe,.7f,LDHudNext::ChainPitch(End.Steps));}
+            }
         }
         if(bChanged&&!LDChainCodex::Save(Codex)){UE_LOG(LogLDUI,Warning,TEXT("LD_UI_CHAIN_CODEX_SAVE_FAILED entries=%d"),Codex.Num());}
     }
@@ -6280,6 +6300,16 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             TArray<FVector2D> Rim=LDBroadcastPaint::Slab(Spine);
             if(!Rim.IsEmpty()){const FVector2D First=Rim[0];Rim.Add(First);}
             P.Stroke(P.Layer+7,Rim,LDHUDStyle::TopSpineRule,1.f);
+            // A1 赛点章: while a contender one delivery from the win carries the emblem, gold and live red flow round the rim.
+            if(!V.MatchPointSeats.IsEmpty()&&Rim.Num()>=2)
+            {
+                const double Flow=FPlatformTime::Seconds()*1.6;
+                for(int32 Side=0;Side+1<Rim.Num();++Side)
+                {
+                    const float Mix=.5f+.5f*float(FMath::Sin(Flow*UE_DOUBLE_PI*2.+double(Side)*1.4));
+                    P.Stroke(P.Layer+7,{Rim[Side],Rim[Side+1]},FMath::Lerp(LDBroadcast::Gold,LDBroadcast::LiveRed,Mix),2.5f);
+                }
+            }
         }
         TurfBarAbsolute=FBox2D(P.Geometry.LocalToAbsolute(FVector2D(X0,Y0)),P.Geometry.LocalToAbsolute(FVector2D(X0+W,Y0+SpineH)));
         const float Pulse=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
@@ -7014,6 +7044,12 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             }
         }
         if(RangeCm>0){RangeRing(Feet,RangeCm,Preview.CopyWithNewOpacity(.55f),1.5f);}
+        // S3: an armed skill whose own cards complete a named recipe rims its reach with a thin pulsing gold edge.
+        if(bArmedEntry&&Source&&RangeCm>0&&LDHUD::SlotRecipe(DisplayContent?&DisplayContent->Get():nullptr,PC->ReadOwnProgression(),Source->DefinitionId))
+        {
+            const float Breath=.5f+.3f*FMath::Sin(float(FPlatformTime::Seconds())*2.f*PI*1.2f);
+            RangeRing(Feet,RangeCm+6.f,LDBroadcast::Gold.CopyWithNewOpacity(Breath),2.f);
+        }
         // S0 长按显圈: a self skill held on its key shows the area it hits round the feet (the authority's AreaRadiusCm, its
         // zone when wider), 手感火热's sweet ticks on it, and a dash it carries as an arrow to where it ends toward the pointer.
         if(bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::Self)

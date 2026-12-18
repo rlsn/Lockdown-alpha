@@ -112,6 +112,10 @@ private:
     FVector PropToward = FVector::ZeroVector;
     FLinearColor PropGlow = FLinearColor(-1.f, -1.f, -1.f, -1.f);
     FLinearColor PropTint = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+    // A1: the gate's last seen read (emblem serial, due time) and when a kill last pushed it on (world seconds; <0 none).
+    uint32 SeenDueSerial = 0;
+    int64 SeenDueAtMs = 0;
+    double GateBurstAt = -1.;
     FVector Centre = FVector::ZeroVector;
     FLinearColor SafeTint = FLinearColor::Transparent;
     // The tint Build painted the circle in: its glow's colour (ShowSafeTint repaints only the line).

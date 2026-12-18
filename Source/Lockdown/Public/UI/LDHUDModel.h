@@ -1653,6 +1653,8 @@ namespace LDHUD
         bool bRecipe=false;
     };
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
+    // The named recipe the own cards on a Q/W/E skill complete (the one ComposedIcon pictures); null when none or unknown.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery
     // (a landing, a flight, a targeted strike, a self cast). Empty for any other mode.
     LOCKDOWN_API FString DeliveryPlaceholderIcon(ELDDemoTargetMode Mode);

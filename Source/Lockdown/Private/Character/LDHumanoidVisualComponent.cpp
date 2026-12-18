@@ -367,11 +367,12 @@ void ULDHumanoidVisualComponent::HideCarried()
     if (IsValid(CarriedProp)) { CarriedProp->SetHiddenInGame(true); }
 }
 
-void ULDHumanoidVisualComponent::UpdateCarried()
+void ULDHumanoidVisualComponent::UpdateCarried(float Speed, float EffectScale)
 {
     using LDObjectiveProps::ECarried;
     ECarried Item = ECarried::None;
-    bool bOwn = false, bPresented = false;
+    bool bOwn = false, bPresented = false, bOverheated = false;
+    FGuid Contender;
     const UWorld* World = GetWorld();
     const ALDPlayerController* PC = World && Art && !bCampBody ? Cast<ALDPlayerController>(World->GetFirstPlayerController()) : nullptr;
     const ALDGameState* State = PC ? World->GetGameState<ALDGameState>() : nullptr;
@@ -382,7 +383,6 @@ void ULDHumanoidVisualComponent::UpdateCarried()
     if (bAnyCarried)
     {
         const FLDOwnerState& Own = PC->OwnerState;
-        FGuid Contender;
         if (PC->GetPawn() && PC->GetPawn() == GetOwner())
         {
             bOwn = Own.Match != 0 && Own.Match == Public->Generation;
@@ -405,7 +405,11 @@ void ULDHumanoidVisualComponent::UpdateCarried()
                 break;
             }
         }
-        if (bOwn || bPresented) { Item = LDObjectiveProps::CarriedBy(*Public, Contender); }
+        if (bOwn || bPresented)
+        {
+            Item = LDObjectiveProps::CarriedBy(*Public, Contender);
+            for (const FLDEmblemView& Emblem : Public->Emblems) { bOverheated |= Emblem.Carrier == Contender && Emblem.Ping.bOverheated; }
+        }
     }
     const AActor* Owner = GetOwner();
     const bool bShown = FallAt < 0 && Owner && !Owner->IsHidden() && IsVisible() && !bHiddenInGame && Mesh && Mesh->IsVisible() && !Mesh->bHiddenInGame;
@@ -444,12 +448,29 @@ void ULDHumanoidVisualComponent::UpdateCarried()
         // Mounted for the base body in the pivot space and carried by the body mesh, so it follows the shown facing, lean and
         // growth (SetGrowPct scales the mesh about the feet).
         const FTransform Mount = LDObjectiveProps::BackMount(Item, CarriedMesh->GetBoundingBox(), HalfHeight, Art->HeightCm);
-        CarriedProp->SetRelativeTransform(Mount.GetRelativeTransform(Art->MeshTransform));
+        CarriedBase = Mount.GetRelativeTransform(Art->MeshTransform);
+        CarriedProp->SetRelativeTransform(CarriedBase);
         LDObjectiveProps::SetGlow(*CarriedProp, FLinearColor::Black);
     }
     if (!IsValid(CarriedProp) || !CarriedProp->GetStaticMesh()) { return; }
-    // The carried emblem keeps a softer breath of its gold; the box shows its own paint.
-    if (Item == ECarried::Emblem) { LDObjectiveProps::SetGlow(*CarriedProp, LDObjectiveProps::EmblemGlow(Clock) * .45f); }
+    // A3: a pickpocket stack the local owner lands on this carrier tilts the back item once and spits gold paint.
+    const int32 Stacks = PC && PC->CombatView.PickpocketTarget == Contender && Contender.IsValid() ? PC->CombatView.PickpocketStacks : 0;
+    if (Stacks > CarriedPickStacks)
+    {
+        CarriedJoltAt = Clock;
+        ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
+        const LDHitVfx::FBurst Sparks = LDHitVfx::ImmuneSparksOf(EffectScale);
+        if (Impacts && !Sparks.IsEmpty() && CanShowImpact()) { Impacts->Kit(CarriedProp->GetComponentLocation(), Sparks, this); }
+    }
+    CarriedPickStacks = Stacks;
+    // A3: the stride bounce, the overheat shiver and the jolt ride on the mounted transform (presentation only).
+    const LDObjectiveProps::FCarryJostle Jostle = LDObjectiveProps::CarryJostle(Clock, Speed, bOverheated, CarriedJoltAt >= 0. ? Clock - CarriedJoltAt : -1.);
+    FTransform Jostled = CarriedBase;
+    Jostled.AddToTranslation(FVector(0., 0., Jostle.ZCm));
+    Jostled.SetRotation(FQuat(FRotator(Jostle.PitchDeg, 0., Jostle.RollDeg)) * CarriedBase.GetRotation());
+    CarriedProp->SetRelativeTransform(Jostled);
+    // The carried emblem keeps a softer breath of its gold, red hot while it overheats; the box shows its own paint.
+    if (Item == ECarried::Emblem) { LDObjectiveProps::SetGlow(*CarriedProp, LDObjectiveProps::CarriedGlow(Clock, bOverheated)); }
     CarriedProp->SetHiddenInGame(false);
 }
 
@@ -1845,7 +1866,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     UpdateRelease(EffectScale);
     UpdateDash(Velocity, bFalling, EffectScale);
     UpdateSound();
-    UpdateCarried();
+    UpdateCarried(float(Velocity.Size2D()), EffectScale);
 
     // The release spark follows the casting hand.
     const FTransform& Space = Pivot->GetComponentTransform();

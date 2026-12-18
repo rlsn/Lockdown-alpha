@@ -228,7 +228,11 @@ private:
     uint8 CarriedShown = 0;
     const FLDArtCharacter* CarriedMountedFor = nullptr;
     float CarriedMountedHeight = 0.f;
-    void UpdateCarried();
+    // A3: Speed is the body's ground speed for the stride bounce.
+    void UpdateCarried(float Speed, float EffectScale);
+    FTransform CarriedBase = FTransform::Identity;
+    double CarriedJoltAt = -1;
+    int32 CarriedPickStacks = 0;
     void HideCarried();
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;

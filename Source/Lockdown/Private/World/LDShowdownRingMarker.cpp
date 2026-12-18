@@ -11,6 +11,7 @@
 #include "NiagaraComponent.h"
 #include "Region/LDMapRegistry.h"
 #include "UI/LDBroadcastStyle.h"
+#include "UI/LDHUDModel.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -227,7 +228,23 @@ void ALDShowdownRingMarker::ShowFixture(double RadiusCm)
     }
     const double Seconds = World->GetTimeSeconds();
     FLinearColor Glow = FLinearColor::Black;
-    if (Want == EFixture::Gate) { Glow = LDObjectiveProps::ReadGlow(LDObjectiveProps::GateRead(Public), Seconds, LDBroadcast::Gold); }
+    if (Want == EFixture::Gate)
+    {
+        // A1: a kill pushing the read on bursts the gate gold once (with gold sparks); a match-point carry quickens its breath.
+        const FLDEmblemView* Read = Public.Emblems.IsEmpty() ? nullptr : &Public.Emblems[0];
+        const int64 DueAtMs = Read && Read->Carrier.IsValid() ? Read->DeliverDueAtMs : 0;
+        const uint32 Serial = Read ? Read->Serial : 0;
+        if (Serial == SeenDueSerial && LDObjectiveProps::IsReadPushed(SeenDueAtMs, DueAtMs))
+        {
+            GateBurstAt = Seconds;
+            if (ULDImpactFxSubsystem* Impacts = World->GetSubsystem<ULDImpactFxSubsystem>())
+            { Impacts->Kit(Prop->GetComponentLocation() + FVector(0., 0., 60.), LDHitVfx::ImmuneSparksOf(1.f), *this); }
+        }
+        SeenDueSerial = Serial;
+        SeenDueAtMs = DueAtMs;
+        Glow = LDObjectiveProps::GateGlow(LDObjectiveProps::GateRead(Public), Seconds, !LDHUD::MatchPointCarriers(Public).IsEmpty(),
+            GateBurstAt >= 0. ? Seconds - GateBurstAt : -1.);
+    }
     else if (Want == EFixture::Dock)
     {
         // The open dock keeps a faint green light; a running read swells it.
@@ -332,8 +349,12 @@ bool ALDShowdownRingMarker::ShowPlate(double RadiusCm, bool bRelay, float Effect
         Plate->SetWorldLocationAndRotation(GetActorLocation() + Up * LDGroundRing::RunwayPlateLiftCm, LDGroundRing::RunwayPlateRotation(ShownAlong));
         Plate->SetWorldScale3D(LDGroundRing::RunwayPlateScale(RadiusCm));
     }
-    // The breathing light: the chevrons' teal and the fins' gold swell together (HDR, the slice material is unlit).
-    const float Breath = LDGroundRing::RunwayBreath(World ? World->GetTimeSeconds() : 0., EffectScale);
+    // The breathing light: the chevrons' teal and the fins' gold swell together (HDR, the slice material is unlit); A1: faster
+    // while a match-point contender carries the emblem.
+    const ALDGameState* State = World ? World->GetGameState<ALDGameState>() : nullptr;
+    const bool bMatchPoint = State && State->PublicMatch.Generation == Generation && !LDHUD::MatchPointCarriers(State->PublicMatch).IsEmpty();
+    const double BreathClock = (World ? World->GetTimeSeconds() : 0.) * (bMatchPoint ? LDObjectiveProps::MatchPointBreathScale : 1.);
+    const float Breath = LDGroundRing::RunwayBreath(BreathClock, EffectScale);
     const FLinearColor Teal = LDGroundRing::RunwayTeal() * (2.4f * Breath), Gold = LDGroundRing::RunwayGold() * (1.5f * Breath);
     PlateTrim->SetVectorParameterValue(LDSliceVfx::CoreParameter, FLinearColor(Teal.R, Teal.G, Teal.B, 1.f));
     PlateTrim->SetVectorParameterValue(LDSliceVfx::GlowParameter, FLinearColor(Teal.R, Teal.G, Teal.B, 1.f));

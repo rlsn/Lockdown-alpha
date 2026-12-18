@@ -224,4 +224,39 @@ namespace LDHudNext
     };
     inline constexpr double PerfectDodgeSeconds=.9;
     LOCKDOWN_API void PaintPerfectDodge(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,double Age,float TextScale);
+
+    // ---- S3: a recipe's debut ----
+    // The first own skill blow of a slot whose cards complete a recipe shows the recipe's name over the head once a match:
+    // Take is true only for a recipe not yet shown in Match (a new match shows each anew), and starts its plate at Now.
+    struct LOCKDOWN_API FRecipeDebuts
+    {
+        double At=-1.;
+        FString Name;
+        bool Take(uint32 Match,const FString& RecipeId,const FString& InName,double Now);
+    private:
+        uint32 SeenMatch=0;
+        TSet<FString> Seen;
+    };
+    inline constexpr double RecipeDebutSeconds=.7;
+    LOCKDOWN_API void PaintRecipeDebut(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,const FString& Name,double Age,float TextScale);
+
+    // ---- S4: the chain badge ----
+    // An own chain end of at least ChainBadgeMinSteps shows a slanted badge by the action bar ("N 连反应"); each shows anew
+    // with a pop, bRecord stamps it when it set the codex's longest (a new key or a longer run of a known one).
+    inline constexpr int32 ChainBadgeMinSteps=4;
+    inline constexpr double ChainBadgeSeconds=2.2;
+    struct LOCKDOWN_API FChainBadge
+    {
+        int32 Steps=0;
+        double At=-1.;
+        bool bRecord=false;
+        bool Observe(int32 InSteps,bool bInRecord,double Now);
+    };
+    // A semitone up per step past the fourth (capped at an octave): the badge's rising overtone.
+    LOCKDOWN_API float ChainPitch(int32 Steps);
+    LOCKDOWN_API void PaintChainBadge(const LDUIPaint::FContext& P,int32 Layer,FVector2D Anchor,const FChainBadge& Badge,double Now,float TextScale);
+    // A1: the quarter-second beat (0..3) of an own delivery read's last second (Progress of DeliverMs), -1 before it or when done.
+    LOCKDOWN_API int32 DeliverUrgeBeat(float Progress,int64 DeliverMs);
+    // Each beat a semitone and a half higher than the one before.
+    LOCKDOWN_API float DeliverUrgePitch(int32 Beat);
 }
