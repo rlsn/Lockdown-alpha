@@ -974,7 +974,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const auto Column=[&](float X,const FSeat* Seat,bool bSelfColumn)
         {
             constexpr float W=250.f,TextX=66.f,Pitch=48.f,RowsTop=724.f;
-            if(!Seat){Text(Layer+2,TEXT("点上面任一行对比"),Label(18.f,false),At(X,708.f),LDBroadcast::Mute);return;}
+            if(!Seat){return;}
             const FSkillDamage& Skills=Seat->Skills;
             const float Counted=bSelfColumn?SkillRollIn(Reveal):FacingBars;
             const auto Rolled=[Counted](int64 Value){return Counted>=1.f?Value:FMath::FloorToInt64(double(Value)*double(Counted));};
@@ -1004,7 +1004,8 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
                         Tile(Layer+2,Face,X+30.f,Y+6.f,30.f);
                         if(Brushes.FindRef(Seat->SlotEmblem[Key]).IsValid()){Picture(Layer+5,Seat->SlotEmblem[Key],Box(X+30.f,Y+22.f,X+44.f,Y+36.f));}
                     }
-                    SkillName=!Seat->SlotName[Key].IsEmpty()?Seat->SlotName[Key]:Skills.P2[Key]>0?LDHUD::SlotTitle(Key):FString(TEXT("没装"));
+                    // Without a name the keycap beside it already says which slot.
+                    SkillName=Seat->SlotName[Key];
                 }
                 // The name takes what the figure leaves; the room is the settled figure's, so counting never re-cuts it.
                 const FSlateFontInfo NameFont=Label(16.f,false),ValueFont=Figure(18.f);
@@ -1038,7 +1039,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const float ColA=668.f,ColB=1100.f;
         const auto Head=[&](float X,const FSeat* Seat,bool bSelfColumn)
         {
-            if(!Seat){Text(Layer+2,TEXT("没有可对比的席位"),Label(20.f,false),At(X,680.f),LDBroadcast::Mute);return;}
+            if(!Seat){return;}
             const FBox2D Named=Text(Layer+2,bSelfColumn?FString(TEXT("你")):Seat->Name,Label(22.f),At(X,680.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
             if(bSelfColumn){return;}
             const float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
@@ -1052,9 +1053,8 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             if(!Seat){return;}
             if(!Seat->bBuild){if(Host==0){Text(Layer+2,TEXT("构筑不可用"),Label(18.f,false),At(X+40.f,Y+20.f),LDBroadcast::Mute);}return;}
             float TX=X+40.f;
-            // A slot with nothing on it says so instead of standing blank beside its key.
-            if((Host>=3||Seat->HostActive[Host].IconId.IsEmpty())&&Seat->HostCards[Host].IsEmpty())
-            {Text(Layer+2,TEXT("没装"),Label(18.f,false),At(TX,Y+20.f),LDBroadcast::Mute);return;}
+            // A slot with nothing on it stays blank beside its key.
+            if((Host>=3||Seat->HostActive[Host].IconId.IsEmpty())&&Seat->HostCards[Host].IsEmpty()){return;}
             if(Host<3&&!Seat->HostActive[Host].IconId.IsEmpty()){Tile(Layer+2,Seat->HostActive[Host],TX,Y,40.f);TX+=50.f;}
             for(int32 Card=0;Card<Seat->HostCards[Host].Num()&&TX+40.f<=X+410.f;++Card){Tile(Layer+2,Seat->HostCards[Host][Card],TX,Y,40.f);TX+=46.f;}
         };

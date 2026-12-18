@@ -519,7 +519,6 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Caption->RemoveFromParent();
         auto* Card=WidgetTree->ConstructWidget<UVerticalBox>();
         Card->AddChildToVerticalBox(Caption);
-        Card->AddChildToVerticalBox(DesignText(TEXT("你的身体还在场上"),22.f,LDBroadcast::Grey,LDUIFonts::ERole::Body))->SetPadding(FMargin(0,6,0,0));
         TWeakObjectPtr<ULDCommandButton> Weak(Reconnect);
         auto* Face=RootPainted(WidgetTree,Card,FMargin(36,22,28,22),[Weak](const LDUIPaint::FContext& Paint)
         {
@@ -707,7 +706,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         }
         Start->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0,24,0,0));
         Start->AddChildToVerticalBox(DesignText(TEXT("昵称"),20.f,LDAstra::Muted,LDUIFonts::ERole::Body))->SetPadding(FMargin(0,26,0,0));
-        NameField=UIRootLayered(WidgetTree,MakeTextBox(FString::Printf(TEXT("最多 %d 个字"),ULDControlSettings::MaxPlayerNameChars),TEXT("PlayerName"),NameBox),true,
+        NameField=UIRootLayered(WidgetTree,MakeTextBox(FString(),TEXT("PlayerName"),NameBox),true,
             [this](const LDUIPaint::FContext& Paint,const UWidget*){if(bStartFaultName){PaintStartFault(Paint);}});
         Start->AddChildToVerticalBox(NameField)->SetPadding(FMargin(0,8,0,0));
         if(PC.Controls){NameBox->SetText(FText::FromString(PC.Controls->PlayerName));}
@@ -1266,8 +1265,6 @@ void ULDUIRoot::BuildConfirm(UCanvasPanel& Canvas,bool bFrontend)
     {
         LDPopup::FFrameArgs Args;Args.Title=TEXT("退出游戏？");Args.Surface=LDPopup::FFrameArgs::ESurface::Paper;
         const LDPopup::FFrame Dialog=LDPopup::Frame(WidgetTree,Args,Scale);
-        Dialog.Body->AddChildToVerticalBox(DesignText(TEXT("退出后会回到桌面。"),23,LDAstra::Ink,LDUIFonts::ERole::Body));
-        Dialog.Root->SetMinDesiredHeight(300.f);
         ULDCommandButton* Cancel=MakeButton(TEXT("取消"),TEXT("CancelExit"),[this](){CloseConfirm();});
         FrontAction(Cancel,false,DesignPx(22),FMargin(24,14));
         Dialog.FootLeft->AddChildToHorizontalBox(Cancel)->SetVerticalAlignment(VAlign_Center);
@@ -2034,8 +2031,7 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
     else if(Phase==ELDMatchPhase::Faulted)
     {
         bWant=true;bProblem=true;
-        const FString Back=PC.Controls?PC.Controls->Label(TEXT("Back")):FString(TEXT("Esc"));
-        Status=FString::Printf(TEXT("房间出错停了 · 按 %s 打开菜单离开"),*Back);
+        Status=TEXT("房间出错停了");
     }
     else if(bPlaying&&!bOwnLoaded&&(bStarted||BumperShownAt>=0.)){bWant=true;}
     if(bWant||bStarted)
@@ -2711,12 +2707,8 @@ void ULDUIRoot::OpenCodex()
         {Paint.DashedEdge(Paint.Layer,LDUIPaint::EShape::Rounded,BoxOf(Paint),0.f,LDPopup::GhostEdge,1.5f,4.f,3.f);}));
         UnknownSlot->SetVerticalAlignment(VAlign_Center);UnknownSlot->SetPadding(FMargin(18,0,0,0));
         Example->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        UHorizontalBoxSlot* RuleSlot=Example->AddChildToHorizontalBox(LDPopup::Line(WidgetTree,TEXT("一次攻击接连触发两种以上反应"),18.f,LDPopup::Sub,Scale));
-        RuleSlot->SetVerticalAlignment(VAlign_Center);RuleSlot->SetPadding(FMargin(18,0,0,0));
         CodexRows->AddChildToVerticalBox(Tile(Example));
     }
-    CodexRows->AddChildToVerticalBox(LDPopup::Line(WidgetTree,TEXT("在同一次攻击里接出新反应，图鉴会在本机记下这条连锁。"),
-        22.f,LDAstra::Muted,Scale,LDUIFonts::ERole::Body,true))->SetPadding(FMargin(0,20));
     bCodexOpen=true;
     PresentFrontend();
     LDMotion::Present(CodexPage,true,UIRootHow(LDMotion::EFrom::Nowhere,0.f,ESlateVisibility::Visible,.12));
@@ -3543,7 +3535,6 @@ void ULDUIRoot::OpenConfirm(ELDRootConfirm Kind)
     const bool bHost=(PC&&PC->OwnerState.bLobbyHost)||GetWorld()->GetNetMode()==NM_ListenServer;
     const FLDPublicMatchView* Match=CurrentMatch(GetWorld()->GetGameState<ALDGameState>());
     const bool bLobbyPhase=Match&&Match->Phase==ELDMatchPhase::Lobby;
-    const bool bResultsPhase=Match&&Match->Phase==ELDMatchPhase::Results;
     switch(Kind)
     {
     case ELDRootConfirm::Exit: break;
@@ -3564,7 +3555,6 @@ void ULDUIRoot::OpenConfirm(ELDRootConfirm Kind)
         SetLine(LeaveTitle,bHost?TEXT("关闭房间？"):TEXT("离开房间？"));
         SetLine(ConfirmLeaveBody,bHost?TEXT("你是房主，离开会结束整个房间，所有玩家返回主菜单。")
             :bLobbyPhase?TEXT("离开后将返回主菜单；房间继续运行，其他成员仍留在房间里。")
-            :bResultsPhase?TEXT("离开后返回主菜单")
             :TEXT("离开后不能重新加入本局"));
         if(UTextBlock* Cap=LDPopup::CaptionOf(ConfirmLeaveSlab))
         {

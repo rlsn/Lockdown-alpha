@@ -210,12 +210,9 @@ inline constexpr TCHAR ColumnBody[]=TEXT("本体");
 inline constexpr TCHAR ColumnEmptySlot[]=TEXT("空技能槽");
 inline FString CopiesBadge(int32 Copies){return FString::Printf(TEXT("×%d"),Copies);}
 inline FString CannotGoThere(const FString& Name,const FString& Where){return FString::Printf(TEXT("%s不能装在%s"),*Name,*Where);}
-// 牌的悬停弹层：库里的牌现在能装到哪些列，没有就直说。
-inline FString CanGoOn(const FString& Columns){return FString::Printf(TEXT("可装：%s"),*Columns);}
-inline constexpr TCHAR NoPlaceNow[]=TEXT("没地方装");
 // 每张装上的牌占一格容量；等级决定格数。
 inline constexpr TCHAR WorkshopFullReason[]=TEXT("构筑满了");
-inline FString WorkshopFullHint(int32 Capacity){return FString::Printf(TEXT("构筑满了 %d/%d · 可替换已装的牌"),Capacity,Capacity);}
+inline FString WorkshopFullHint(int32 Capacity){return FString::Printf(TEXT("构筑满了 %d/%d"),Capacity,Capacity);}
 inline FString WorkshopFullNoPlace(int32 Capacity){return FString::Printf(TEXT("构筑满了 %d/%d · 没有可替换的位置"),Capacity,Capacity);}
 inline constexpr TCHAR Close[]=TEXT("关闭");
 // 十种元素反应（APP_SPEC §4.4），按 ELDCombatReaction 编号（6、9、12 已退役，留空）。
@@ -540,7 +537,6 @@ inline constexpr TCHAR ResultAssists[]=TEXT("助攻");
 
 // 构筑蓝图（#198 §10）：局末本人只读记录，只保存配方，不授予能力；与学习用的“图纸”不是一回事。
 inline constexpr TCHAR BuildBlueprint[]=TEXT("构筑蓝图");
-inline constexpr TCHAR BlueprintReadOnly[]=TEXT("只读记录 · 只保存配方，不授予能力，也不会恢复遗忘的技能");
 inline constexpr TCHAR BlueprintExport[]=TEXT("导出文件");
 inline constexpr TCHAR BlueprintOpenFolder[]=TEXT("打开所在文件夹");
 inline constexpr TCHAR BlueprintImport[]=TEXT("导入查看");
@@ -568,7 +564,7 @@ inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,cons
 {return bPageOpen?FString::Printf(TEXT("挑个复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
 inline FString GuideFinalDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3/4/5"))
 {return bPageOpen?FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
-inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了 · 放到一张已装的牌上替换它");
+inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了");
 inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {
     static constexpr const TCHAR* Names[5][3]={

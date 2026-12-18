@@ -74,7 +74,8 @@ LDWorkshop::FColumnHead LDWorkshop::ColumnHead(LDHUD::EStorageColumn Column,FNam
         }
         return Head;
     }
-    if(Active.IsNone()){Head.bEmpty=true;Head.Name=LDTerms::ColumnEmptySlot;return Head;}
+    // An empty slot shows as empty: no name.
+    if(Active.IsNone()){Head.bEmpty=true;return Head;}
     Head.Name=LDHUD::ContentName(Content,Active.ToString());
     Head.IconId=LDHUD::ContentIconId(Content,Active.ToString());
     Head.Glyph=LDHUD::IconGlyph(Head.Name);

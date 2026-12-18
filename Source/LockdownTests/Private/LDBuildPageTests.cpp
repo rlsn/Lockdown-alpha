@@ -196,9 +196,6 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     FLDProgressionView View=PageFixtureView(Content);
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
     Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;Input.Snapshot=Catalog.Get();
-    ULDControlSettings* Bindings=NewObject<ULDControlSettings>();
-    Bindings->ResetBindings();
-    Input.SetPickHints(*Bindings);
     const FLDAttributeProjectionResult Projected=LDAttributeProjection::Project(FLDAttributeBuildValues(8,{}),*Catalog);
     if(!TestTrue(TEXT("The level-8 build projects"),Projected.IsSuccess())){return false;}
     for(const FLDAttributeContributions& Contribution:Projected.Value->Contributions)
@@ -328,10 +325,10 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
                 if(bRefused){TestTrue(CardAt+TEXT(": a refusal says why: ")+FootShown,Offered->Radar.Kind==ERadar::Refused&&FootShown.StartsWith(TEXT("× ")));}
                 else
                 {
-                    // Whole, in one of its wordings; a build card always says where it goes, and the card's own foot leads unless a
-                    // recipe has more to say.
+                    // Whole, in one of its wordings; a card that only fits says nothing beyond its own foot (the lit slots show where).
                     TestTrue(CardAt+TEXT(": the foot line is whole: ")+FootShown,FootShown.IsEmpty()?Offered->Radar.Lines.IsEmpty():Offered->Radar.Lines.Contains(FootShown));
-                    TestTrue(CardAt+TEXT(": a build card that fits says how"),Offered->Form!=ELDCardForm::Build||!FootShown.IsEmpty());
+                    TestTrue(CardAt+TEXT(": a card that only fits shows just its own foot: ")+FootShown,
+                        Offered->Radar.Kind!=ERadar::Fits||Offered->Radar.Lines==(ShortFace.Foot.IsEmpty()?TArray<FString>():TArray<FString>{ShortFace.Foot}));
                     if(Offered->Radar.Kind==ERadar::Fits&&!ShortFace.Foot.IsEmpty())
                     {TestTrue(CardAt+TEXT(": the foot line carries the card's own foot: ")+FootShown,FootShown.EndsWith(ShortFace.Foot));}
                 }
@@ -619,14 +616,11 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     FString KeyError;
     if(!TestTrue(TEXT("The two actions rebind independently"),Controls->Rebind(TEXT("Pick1"),EKeys::Z,KeyError)
         &&Controls->Rebind(TEXT("QuickPick1"),EKeys::X,KeyError))){return false;}
-    Input.SetPickHints(*Controls);
     Page->Present(Input);
     Page->ComputeLayout(FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform()));
     const int32 Batch=Page->KeyBatch();
     if(!TestTrue(TEXT("The offer page has a keyboard batch"),Batch!=INDEX_NONE)){return false;}
-    const FString Hint=Page->PickHint({EHit::Option,Batch,0});
-    TestTrue(TEXT("The actionable card names both rebound actions"),Hint.Contains(TEXT("Z 拿牌"))&&Hint.Contains(TEXT("Alt+X 仅入包"))
-        &&Page->PickHint({EHit::Option,Batch+1,0}).IsEmpty());
+    TestTrue(TEXT("The actionable card's hover teaches no keys"),Page->InfoOf(ULDWorkshop::FHit{EHit::Option,Batch,0}).Hint.IsEmpty());
     TestTrue(TEXT("The shown Alt chord collects without installing"),Page->HandleKey(Controls->SlotOf(LDControlActions::QuickPicks(),EKeys::X),true)
         &&Sent.Num()==Before+3&&!Sent.Last().bInstallIfPossible);
     Answer();
@@ -1031,7 +1025,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         {
             const LDBuildRing::FOption& Each=Model.Batches[0].Options[Option];
             TestTrue(TEXT("On a full build a body option goes to the bag"),Each.bToBag&&!Each.bFits&&!Each.Miss.IsEmpty());
-            TestTrue(TEXT("Its hover says the click puts it in the bag"),Page->InfoOf(ULDWorkshop::FHit{EHit::Option,0,Option}).Hint.Contains(TEXT("构筑满了")));
+            TestTrue(TEXT("Its hover carries no click tutorial"),Page->InfoOf(ULDWorkshop::FHit{EHit::Option,0,Option}).Hint.IsEmpty());
             Lines.Reset();
             Page->Click(ULDWorkshop::FHit{EHit::Option,0,Option},false);
             if(TestTrue(TEXT("The click picks it"),!Sent.IsEmpty()&&Sent.Last().Kind==ELDBuildCommandKind::PickCard))

@@ -617,7 +617,7 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     FLDDamageSummaryView None = Summary;
     None.Lines.Reset();
     View = LDHUD::DamageSummary(None, Result, nullptr);
-    TestTrue(TEXT("A delivered empty summary says no damage was dealt"), View.bAvailable && View.Rows.IsEmpty() && View.Heading == TEXT("你本局没有造成伤害"));
+    TestTrue(TEXT("A delivered empty summary shows an empty list with no heading"), View.bAvailable && View.Rows.IsEmpty() && View.Heading.IsEmpty());
     FLDDamageSummaryView Many = Summary;
     Many.Lines.Reset();
     for (int32 Index = 0; Index < LDHUD::DamageSummarySourcesMax + 2; ++Index)
@@ -688,7 +688,7 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
         Silent.bAvailable = true;
         Shared.Seats = {Silent};
         View = LDHUD::SeatDamageSummary(Shared, Result, Rival, nullptr);
-        TestTrue(TEXT("A seat without damage says so"), View.bAvailable && View.Rows.IsEmpty() && View.Heading == TEXT("本局没有造成伤害"));
+        TestTrue(TEXT("A seat without damage shows an empty list with no heading"), View.bAvailable && View.Rows.IsEmpty() && View.Heading.IsEmpty());
     }
     return true;
 }

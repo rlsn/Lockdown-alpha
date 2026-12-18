@@ -69,8 +69,6 @@ public:
         FString StatKey;
         // The build page's key (B): the closed chip names it where the build can change.
         FString BuildKey;
-        TArray<FString> PickHints;
-        LOCKDOWN_API void SetPickHints(const ULDControlSettings& Controls);
         TArray<FLDCombatAttributeRowView> Attributes;
         // The rest's index (R0..R3) in a rest, else INDEX_NONE.
         int32 RestIndex=INDEX_NONE;
@@ -282,7 +280,6 @@ private:
     FGuid OpenedOffer;
     bool bFollowOpened=false;
     int32 KeyBatch() const;
-    FString PickHint(const FHit& Hit) const;
     // Motion: when the page closed (it slides out), the last time an animation started (the HUD keeps presenting until then).
     double ClosedAt=-1.;
     double AnimUntil=-1.;

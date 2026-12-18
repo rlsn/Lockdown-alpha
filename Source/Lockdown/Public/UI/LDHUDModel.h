@@ -21,7 +21,6 @@ struct FCollisionShape;
 struct FLDAttributeProjection;
 struct FLDProjectedAttributes;
 struct FLDDemoContentDefinitions;
-struct FLDBuildPin;
 struct FLDDeathRecapView;
 struct FLDTimelineView;
 struct FLDDamageSummaryView;
@@ -1407,15 +1406,13 @@ namespace LDHUD
     // The drop of Drops a pointer over Column (and over the installed Host there, or None) selects: the host's own drop when
     // it takes one, else the column's own; null when neither does.
     LOCKDOWN_API const FCardDrop* FindDrop(const TArray<FCardDrop>& Drops,EStorageColumn Column,FName Host);
-    // The hover line of a stored card: the columns its Drops reach ("可装：普攻、Q"), or that it has no place now.
-    LOCKDOWN_API FString DropColumnsText(const TArray<FCardDrop>& Drops);
     // Whether every capacity slot holds an installed card.
     LOCKDOWN_API bool WorkshopFull(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
     // Why the card Key cannot go on the learned skill shown in Column (InstallFitReason); empty when it can, or when Column
     // holds no learned skill.
     LOCKDOWN_API FString InstallRefusal(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,
         const FLDDemoContentDefinitions* Content);
-    // The where line of a stored card's popup: the columns it reaches, or that the workshop is full.
+    // The full-build line of a stored card that has no place now (with or without a card to replace); empty otherwise.
     LOCKDOWN_API FString StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
 
     // Crafted skills (白板技能合成, docs/systems/COMBAT_AND_GROWTH.md): a crafted Q/W/E skill is its delivery blank
@@ -1597,9 +1594,6 @@ namespace LDHUD
     // What a card goes with, at the foot of its hover: at most two recipes it belongs to, the nearest first ("配方：地雷 +
     // 引力（已有）=【陷坑】（限投掷）"), then one line of partners ("需要前置：重击 / 钩索 / 引力（提供位移）").
     LOCKDOWN_API TArray<FString> CardSynergyLines(const FLDDemoContentDefinitions& Content,FName CardId,const FLDProgressionView& Progression);
-    // P4-C Build Pin C1: the hover line of a card the local pin names while a plain pick of it goes to the pinned slot
-    // (bPinnedPick: LDBuildRing::FOption/FCard::bPinned); empty otherwise. Local text only; nothing is sent.
-    LOCKDOWN_API FString PinHoverLine(const FLDBuildPin* Pin,FName Card,bool bPinnedPick);
     // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows. Release: as in
     // CraftTerms (the numbers then are a release's now).
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
@@ -1658,9 +1652,6 @@ namespace LDHUD
     // waiver less with it, at the 非攻击 share when bNonAttack. The number the hover's "成方免代价：省 X 劲" states.
     LOCKDOWN_API int64 RecipeSavedMomentumP2(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={},bool bNonAttack=false);
-    // Phase 2A: a Q/W/E slot's skeleton prefix (快手·Q, 战术·W, 王牌·E; slot 0..2, empty otherwise). The skill hover's delivery
-    // line (FCraftDescription::Delivery) leads with it.
-    LOCKDOWN_API FString SlotTitle(int32 Slot);
     // The own cast's public look (LDCastLook::Compose) from the own build, as Combat publishes it to observers; empty for a
     // skill that is no crafted skill or whose terms do not compose.
     // A Q/W/E skill's icon composed from existing icons: the base (a named recipe's, else the delivery's or a fixed skill's

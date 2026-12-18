@@ -208,12 +208,9 @@ void LDRecapChain::PaintControlSources(const LDUIPaint::FContext& P,TConstArrayV
     const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(RecapNamePx,true,Scale);
     const FSlateFontInfo SecondsFont=LDBroadcastPaint::FigureFont(RecapNamePx,Scale);
     const FSlateFontInfo TagFont=LDBroadcastPaint::LabelFont(RecapTagPx,false,Scale);
+    // No control in the window: the block is hidden (ULDHUD), so nothing paints.
+    if(Sources.IsEmpty()){return;}
     LDBroadcastPaint::Text(P,Layer,TEXT("控制来源"),TitleFont,FVector2D(0.,RecapTitleH*S*.5),LDBroadcast::Grey,FVector2D(0.,.5));
-    if(Sources.IsEmpty())
-    {
-        LDBroadcastPaint::Text(P,Layer,TEXT("这段时间没有被控制"),TagFont,FVector2D(16.*S,(RecapTitleH+RecapSourceH*.5)*S),LDHUDStyle::TextSecondary,FVector2D(0.,.5));
-        return;
-    }
     // Columns: the dot, the name, its control kinds, then the bar of its seconds against the longest and X.X秒 at the right.
     const double NameX=16.*S,NameW=FMath::Min(130.*S,W*.24),KindsX=NameX+NameW+8.*S,KindsW=W*.24;
     const double SecondsW=64.*S,BarX=KindsX+KindsW+8.*S,BarW=FMath::Max(W-BarX-SecondsW-8.*S,20.);

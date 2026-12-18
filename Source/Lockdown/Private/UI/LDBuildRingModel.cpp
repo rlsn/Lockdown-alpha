@@ -329,7 +329,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         }
     }
     // How an offered build card meets the skills it could join (its own preview of each).
-    const auto BuildRadar=[](const FLDDemoCardDefinition* Card,const LDHUD::FCraftPreview& Preview,const FString& Needs,const FString& Foot)
+    const auto BuildRadar=[](const LDHUD::FCraftPreview& Preview,const FString& Foot)
     {
         FRadar Out;
         const LDHUD::FCraftSlotPreview* Away=nullptr;
@@ -359,12 +359,9 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             return Out;
         }
         if(Places.IsEmpty()){return Out;}
+        // That it fits shows on the board (the lit slots); only the card's own foot is worth words.
         Out.Kind=ERadar::Fits;
-        // Every skill deals damage: meeting that need is no news.
-        const bool bNeeds=!Needs.IsEmpty()&&Card&&Card->RequiresMask!=uint16(1u<<uint8(ELDSkillClause::Damage));
-        if(!Foot.IsEmpty()){Out.Lines={TEXT("✓ 可装")+Places+TEXT(" · ")+Foot,Foot};}
-        else if(bNeeds){Out.Lines={TEXT("✓ ")+Places+TEXT("已有")+Needs,TEXT("✓ 可装")+Places};}
-        else{Out.Lines={TEXT("✓ 可装")+Places};}
+        if(!Foot.IsEmpty()){Out.Lines={Foot};}
         return Out;
     };
     // The same for a body card: the body recipe it completes or leaves a card short of, else its own foot.
@@ -442,7 +439,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             if(Preview.Slots.ContainsByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;}))
             {
                 Option.bFits=true;
-                Option.Radar=BuildRadar(LDHUD::CardDefinitionOf(Content,Id),Preview,Option.Needs,Face.Foot);
+                Option.Radar=BuildRadar(Preview,Face.Foot);
                 continue;
             }
             const LDHUD::FCraftSlotPreview* Refused=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});
@@ -475,8 +472,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             // The shelf shows only on the open page; a sold or full place has nothing to advise.
             if(In.bSkipBatchPreview||Item.bSold||View.Installed>=View.Capacity){continue;}
             if(Face.Form!=ELDCardForm::Build){Item.Radar=BodyRadar(Row.DefinitionId,Face.Foot);continue;}
-            Item.Radar=BuildRadar(LDHUD::CardDefinitionOf(Content,Row.DefinitionId),
-                LDHUD::CraftPreview(Row.DefinitionId,*Progression,Content,Lasting,In.Keys),LDHUD::CardNeeds(Content,Row.DefinitionId),Face.Foot);
+            Item.Radar=BuildRadar(LDHUD::CraftPreview(Row.DefinitionId,*Progression,Content,Lasting,In.Keys),Face.Foot);
         }
         FShopItem& Point=View.Shop.AddDefaulted_GetRef();
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;

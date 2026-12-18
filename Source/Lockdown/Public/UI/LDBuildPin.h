@@ -6,8 +6,8 @@ struct FLDDemoContentDefinitions;
 
 // Phase 4 P4-C Build Pin C1 (构筑路标): a purely local note of which slot each core card of a chosen build goes to. It is
 // stored in the local settings only (ULDControlSettings, schema 31); the server never learns it and no draw weight reads it.
-// In a match it only adds the hover line PinHoverLine names and turns a plain pick of a pinned card to its slot when that slot
-// takes the card (LDBuildRing::Build); the six frozen pages keep every box and button.
+// In a match it only turns a plain pick of a pinned card to its slot when that slot takes the card (LDBuildRing::Build); the
+// six frozen pages keep every box and button.
 struct LOCKDOWN_API FLDBuildPinCard
 {
     FName CardId;

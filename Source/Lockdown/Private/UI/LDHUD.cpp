@@ -1561,10 +1561,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ScorePanel=WidgetTree->ConstructWidget<UBorder>();ScorePanel->SetBrush(FSlateNoResource());ScorePanel->SetPadding(FMargin(0));
             ScorePanel->SetContent(ScoreSpot);ScorePanel->SetVisibility(ESlateVisibility::Collapsed);
             Place(ScorePanel,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
-            // Tab while the stat ring is open: the board waits for the ring to close (its draft is neither dropped nor sent).
-            ScoreWaitHint=Panel(OneLine(TEXT("松开加点环后查看排行榜"),LDHUDStyle::TypeBody,0.f),false);
-            ScoreWaitHint->SetVisibility(ESlateVisibility::Collapsed);
-            Place(ScoreWaitHint,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
         }
 
         // Bottom-left corner: the minimap right on the screen corner, no frame; over it the open personal commission's strip
@@ -2171,7 +2167,6 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(PersonalLaneBox);
     // The centre and corner blocks that came later: the scoreboard, an explanation, the vote, the diagnostics and the TurfBar.
     Add(ScorePanel);
-    Add(ScoreWaitHint);
     Add(ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr);
     Add(DailyVoteStage);
     Add(DailyResultStrip);
@@ -2535,7 +2530,7 @@ void ULDHUD::ApplyMenuCover(const ALDPlayerController& PC)
     bMenuCardCover=Cover.bPlayHud&&!Cover.bCentreLayers&&Band&&Band->IsVisible();
     if(!bMenuCardCover){return;}
     for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),
-        static_cast<UWidget*>(UndoPanel.Get()),static_cast<UWidget*>(ScorePanel.Get()),ScoreWaitHint.Get(),DailyVoteStage.Get(),DailyResultStrip.Get(),
+        static_cast<UWidget*>(UndoPanel.Get()),static_cast<UWidget*>(ScorePanel.Get()),DailyVoteStage.Get(),DailyResultStrip.Get(),
         static_cast<UWidget*>(ArenaLinePanel.Get()),static_cast<UWidget*>(DeathBanner.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
     ExplainBox=FBox2D(ForceInit);ScoreHold=LDHUD::EScoreboardHold::None;
     bDailyVoteKeys=bDeathViewShown=false;
@@ -2716,7 +2711,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(PersonalLaneBox.Get()),
             static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(UndoPanel.Get()),
-            static_cast<UWidget*>(ScorePanel.Get()),ScoreWaitHint.Get(),DailyVoteStage.Get(),DailyResultStrip.Get(),static_cast<UWidget*>(ArenaLinePanel.Get()),
+            static_cast<UWidget*>(ScorePanel.Get()),DailyVoteStage.Get(),DailyResultStrip.Get(),static_cast<UWidget*>(ArenaLinePanel.Get()),
             static_cast<UWidget*>(DeathBanner.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
         ExplainBox=FBox2D(ForceInit);ScoreHold=LDHUD::EScoreboardHold::None;
         bDailyVoteKeys=bDeathViewShown=false;
@@ -3390,7 +3385,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const float Scale=AppliedScale>0?AppliedScale:1.f;
         DeathAttackersShown=bRecapShown?Recap.Attackers:TArray<LDHUD::FDeathAttackerRow>();
         HudSetShown(DeathRecapContainer,bRecapShown&&!DeathAttackersShown.IsEmpty(),ESlateVisibility::HitTestInvisible);
-        HudSetShown(DeathControlBox,bRecapShown,ESlateVisibility::HitTestInvisible);
+        HudSetShown(DeathControlBox,bRecapShown&&!DeathTimelineShown.Sources.IsEmpty(),ESlateVisibility::HitTestInvisible);
         const float AttackersH=LDRecapChain::AttackersHeight(DeathAttackersShown.Num(),Scale);
         if(DeathAttackersBox&&DeathAttackersH!=AttackersH){DeathAttackersH=AttackersH;DeathAttackersBox->SetHeightOverride(AttackersH);}
         const float ControlH=LDRecapChain::ControlSourcesHeight(DeathTimelineShown.Sources.Num(),Scale);
@@ -3715,7 +3710,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
         In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;
         In.bReadOnly=BuildStage==LDProgression::EMatchStage::Closed;
-        if(bWorkshopOpen&&!In.bReadOnly&&PC->Controls){In.SetPickHints(*PC->Controls);}
         // Holding the ring key shows the stat ring; arriving points fly from the own character.
         In.bStatRing=bDetailsHeld;
         if(const APawn* Own=PC->GetPawn())
@@ -3727,7 +3721,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // The ring opens clear of the HUD's standing blocks (VISION_AND_UI.md 界面分区与共存).
         for(const UWidget* Other:{static_cast<const UWidget*>(BandStackBox.Get()),static_cast<const UWidget*>(TargetCard.Get()),
             static_cast<const UWidget*>(MapColumn.Get()),static_cast<const UWidget*>(EventFeedPanel.Get()),static_cast<const UWidget*>(PromptFrame.Get()),
-            static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(ScoreWaitHint.Get()),
+            static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(DeathBanner.Get()),
             static_cast<const UWidget*>(DiagnosticsPanel.Get()),static_cast<const UWidget*>(NetSpikePanel.Get()),static_cast<const UWidget*>(ArtPerformancePanel.Get())})
         {if(Other&&Other->IsVisible()){In.Avoid.Add(Other->GetCachedGeometry().GetLayoutBoundingRect());}}
         if(SpineView().bShown&&TurfBarAbsolute.bIsValid)
@@ -3971,7 +3965,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(bNoTarget)
             {
                 Entry.ShakeAt=UiNow;Entry.ShakeSeconds=.35;
-                PushNotice(TEXT("没有目标：把鼠标移到目标身上，或先右键攻击它"),ENoticeTone::Reject,Context.KeyLabel);
+                PushNotice(TEXT("没有目标"),ENoticeTone::Reject,Context.KeyLabel);
             }
         }
         const FHudLookStyle Style=HudLookStyle(Look);
@@ -4214,7 +4208,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         ||(PC->BuildBlueprints&&PC->BuildBlueprints->IsViewerOpen())||ScoreHold==LDHUD::EScoreboardHold::Board){DetailOver=nullptr;DetailMark.Reset();}
     if(UWidget* Popup=ActionDetailSlot?ActionDetailSlot->Content:nullptr)
     {
-        const bool bDetail=DetailOver!=nullptr||DetailMark.IsSet();
+        // An empty slot (no name, nothing to say) shows no popup at all.
+        const bool bDetail=(DetailOver!=nullptr||DetailMark.IsSet())&&!(DetailView.Name.IsEmpty()&&DetailView.Body.IsEmpty());
         HudSetShown(Popup,bDetail,ESlateVisibility::HitTestInvisible);
         // A mark's popup follows the own body, which moves every frame.
         bReadModelLive|=DetailMark.IsSet();
@@ -4548,7 +4543,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(int32 Index=0;Card.bActives&&Index<TargetActiveTiles.Num();++Index)
         {
             const LDHUD::FObservedCard::FActiveChip& Chip=Card.Actives[Index];
-            const FString Tip=Chip.Key+TEXT(" · ")+Chip.Name+(Chip.Elements.IsEmpty()?FString():TEXT(" · ")+Chip.Elements);
+            const FString Tip=Chip.bEmpty?FString():Chip.Key+TEXT(" · ")+Chip.Name+(Chip.Elements.IsEmpty()?FString():TEXT(" · ")+Chip.Elements);
             UWidget* Tile=TargetActiveTiles[Index]->GetParent()?TargetActiveTiles[Index]->GetParent()->GetParent():nullptr;
             if(Tile&&!Tile->GetToolTipText().ToString().Equals(Tip,ESearchCase::CaseSensitive)){LDWidgets::SetTip(Tile,Tip);}
             const bool bPicture=LDUIIcons::Apply(TargetActiveIcons[Index],Chip.IconId,0.f);
@@ -4676,14 +4671,6 @@ void ULDHUD::ShowSkillRefusal(const FLDCombatActionReceipt& Receipt,int32 Index,
     // its cost corner (LDHUD::SlotFace); the slot never shows a gap otherwise.
     if(Receipt.Reject==ELDCombatReject::MomentumShort)
     {Action.ShakeAt=Now;Action.ShakeSeconds=LDHUD::SlotRefusalShakeSeconds;Action.GapShakeAt=Now;}
-    // The same words beside the pointer, where the aim is, with the seconds a cooldown has left.
-    if(!Action.RefusalFlash.IsEmpty())
-    {
-        CursorRefusal=Action.RefusalFlash;
-        CursorRefusalFigure=Receipt.Reject==ELDCombatReject::Cooldown&&Action.CooldownLeftMs>0
-            ?FString::Printf(TEXT("%.1f"),double(Action.CooldownLeftMs)/1000.):FString();
-        CursorRefusalAt=FPlatformTime::Seconds();
-    }
     PushNotice(Reason,ENoticeTone::Reject,Key);
 }
 
@@ -5249,23 +5236,6 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     // The board replaces the build page while held; over an open stat ring it waits for the ring to close.
     ScoreHold=LDHUD::ScoreboardHold(bBoardPinned||(Key.IsValid()&&PC->IsInputKeyDown(Key)),PC->IsWorldInputCaptured(),Workshop&&Workshop->IsRingActive());
     const bool bHeld=ScoreHold==LDHUD::EScoreboardHold::Board;
-    HudSetShown(ScoreWaitHint,ScoreHold==LDHUD::EScoreboardHold::ReleaseRing,ESlateVisibility::HitTestInvisible);
-    if(UCanvasPanelSlot* HintSlot=ScoreHold==LDHUD::EScoreboardHold::ReleaseRing&&ScoreWaitHint?Cast<UCanvasPanelSlot>(ScoreWaitHint->Slot):nullptr)
-    {
-        // Under the latched ring (over it when there is no room below), never on it.
-        FVector2D Offset(0.,-40.);
-        if(const FBox2D Ring=Workshop->RingAbsoluteBounds();Ring.bIsValid)
-        {
-            const FGeometry& Geometry=GetCachedGeometry();
-            const FVector2D Size=Geometry.GetLocalSize();
-            const FVector2D A=Geometry.AbsoluteToLocal(Ring.Min),B=Geometry.AbsoluteToLocal(Ring.Max);
-            const float Half=float(ScoreWaitHint->GetDesiredSize().Y)*.5f,Gap=12.f;
-            const float Below=float(FMath::Max(A.Y,B.Y))+Gap+Half,Above=float(FMath::Min(A.Y,B.Y))-Gap-Half;
-            const float Y=Below+Half<=float(Size.Y)||Above-Half<0.f?Below:Above;
-            Offset=FVector2D((A.X+B.X)*.5-Size.X*.5,Y-Size.Y*.5);
-        }
-        HintSlot->SetPosition(Offset);
-    }
     if(WorkshopGround){HudSetShown(WorkshopGround,!bHeld,ESlateVisibility::HitTestInvisible);}
     HudPresent(ScorePanel,bHeld,ESlateVisibility::HitTestInvisible,LDMotion::EFrom::Above,20.f,.14);
     HudPresent(ScoreShade,bHeld,ESlateVisibility::HitTestInvisible,LDMotion::EFrom::Nowhere,0.f,.15);
@@ -5306,7 +5276,6 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& Board) const
     LDAstra::GlassPanel(Board,Board.Layer,{{0,0},{Width,HeadH-HudScoreGap}},0.f,1.18f);
     const float HeadMid=(HeadH-HudScoreGap)*.5f;
     LDBroadcastPaint::Text(Board,Board.Layer+2,bScoreFinal?TEXT("终局比分"):TEXT("野外战况"),LDBroadcastPaint::LabelFont(29.f,true,Scale),{22,HeadMid},LDAstra::Linen,{0,.5});
-    LDBroadcastPaint::Text(Board,Board.Layer+2,TEXT("视野外保留上次记录"),LDBroadcastPaint::LabelFont(15.f,false,Scale),{At(XLevel)-46,HeadMid},HudGlassMist,{1,.5});
     const TCHAR* Labels[]={TEXT("等级"),TEXT("喷漆"),TEXT("击杀"),TEXT("阵亡"),TEXT("助攻"),TEXT("已见技能"),TEXT("交章")};
     const float LabelX[]={XLevel,XSpray,XKills,XDeaths,XAssists,XActives,XFinal};
     for(int32 Index=0;Index<7;++Index)

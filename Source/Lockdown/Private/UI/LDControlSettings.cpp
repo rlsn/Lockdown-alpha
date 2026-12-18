@@ -234,7 +234,7 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
     static const TArray<FLDControlBinding> Values={
         {TEXT("Select"),TEXT("选择 / 确认目标"),EKeys::LeftMouseButton},
         {TEXT("Navigate"),TEXT("移动 / 攻击"),EKeys::RightMouseButton},
-        {TEXT("AttackMove"),TEXT("攻击移动（再左键确认地面）"),EKeys::A},
+        {TEXT("AttackMove"),TEXT("攻击移动"),EKeys::A},
         {TEXT("Skill1"),TEXT("角色主动 Q"),EKeys::Q},{TEXT("Skill2"),TEXT("角色主动 W"),EKeys::W},
         {TEXT("SkillE"),TEXT("角色主动 E"),EKeys::E},
         {TEXT("Dash"),FString(LDTerms::Dash),EKeys::D},

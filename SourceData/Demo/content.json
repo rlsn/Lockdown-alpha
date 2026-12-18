@@ -8834,7 +8834,6 @@
       "name_text": "浑身带刺",
       "description_key": "card_live_wire.description",
       "description_text": "近身打你的敌人，反挂上你的元素。",
-      "foot_text": "装上时选元素",
       "icon_id": "icon_card_live_wire"
     },
     {
@@ -9321,7 +9320,6 @@
       "name_text": "留痕",
       "description_key": "build_ice.description",
       "description_text": "一放就留元素地面，不用打中。",
-      "foot_text": "装上时选元素",
       "detail_text": "每个技能只留最新的那一块",
       "icon_id": "icon_build_ice"
     },

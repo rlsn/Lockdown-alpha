@@ -152,12 +152,6 @@ namespace LDHudNext
     // A head cast bar broken in two: its halves redden, fall apart and turn as they fade.
     LOCKDOWN_API void PaintCastSnap(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,double Age);
 
-    // ---- Words that stand for a moment ----
-    // A capsule that pops in, holds and lifts away, its top-left at At: the refusal beside the pointer. Nothing after Seconds.
-    inline constexpr double CursorRefusalSeconds=.9;
-    LOCKDOWN_API void PaintCursorRefusal(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FString& Words,const FString& Figure,
-        double Age,float TextScale);
-
     // ---- The heart ----
     // Which beat of LDFx::Heartbeat runs at Now: a new number is the moment the double thump sounds.
     LOCKDOWN_API int64 HeartBeat(double Now,double Period=1.15);

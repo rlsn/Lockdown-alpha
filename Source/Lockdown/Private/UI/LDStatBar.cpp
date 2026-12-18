@@ -77,8 +77,8 @@ TSharedRef<SWidget> ULDStatBar::RebuildWidget()
         auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);WidgetTree->RootWidget=Root;
         Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         Root->AddChildToVerticalBox(Row);
-        // Until the catalog and the own view arrive the block says so instead of showing empty stats.
-        Syncing=LDWidgets::Text(WidgetTree,TEXT("属性同步中"),LDHUDStyle::TypeSmall);Syncing->SetAutoWrapText(false);Syncing->SetColorAndOpacity(LDHUDStyle::TextSecondary);
+        // Until the catalog and the own view arrive the block stays blank instead of showing empty stats.
+        Syncing=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeSmall);Syncing->SetAutoWrapText(false);Syncing->SetColorAndOpacity(LDHUDStyle::TextSecondary);
         Syncing->SetVisibility(ESlateVisibility::Collapsed);
         Root->AddChildToVerticalBox(Syncing)->SetPadding(FMargin(0,StatPlusHeight,0,0));
     }
@@ -279,7 +279,6 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     if(!Preview.MilestoneProgress.IsEmpty()){Lines.Add(Preview.MilestoneProgress);}
     if(!Preview.MilestoneRule.IsEmpty()){Lines.Add(Preview.MilestoneRule);}
     if(!Preview.UnlockNotice.IsEmpty()&&Available()>0){Lines.Add(Preview.UnlockNotice);}
-    Lines.Add(TEXT("Shift+点击：±5 属性点 · Ctrl+点击：补到下一档"));
     if(Preview.bMilestoneLossWarning&&!Preview.RefundWarning.IsEmpty()){Lines.Add(Preview.RefundWarning);}
     Out.Body=FString::Join(Lines,TEXT("\n"));
     if(Available()>0&&!Gate.bCanAllocate){Out.Body+=TEXT("\n\n现在不能加点：")+Gate.AllocateBlocked;}

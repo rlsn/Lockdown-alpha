@@ -1,6 +1,7 @@
 #include "UI/LDBlueprintPanel.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDBroadcastPaint.h"
+#include "UI/LDBroadcastStyle.h"
 #include "UI/LDMotion.h"
 #include "UI/LDPopup.h"
 #include "UI/LDHUDStyle.h"
@@ -207,7 +208,7 @@ TSharedRef<SWidget> ULDBlueprintPanel::RebuildWidget()
         // right, the file actions in the foot. Built at text scale 1; NativeTick rescales it to the player's text size.
         UWidgetTree* Tree=WidgetTree;
         LDPopup::FFrameArgs Args;
-        Args.Title=LDTerms::BuildBlueprint;Args.Sub=TEXT("本机记录 · 只读");Args.Width=LDPopup::PageWidth;Args.Height=BlueprintPageHeight;Args.BodyPad=FMargin(0);
+        Args.Title=LDTerms::BuildBlueprint;Args.Width=LDPopup::PageWidth;Args.Height=BlueprintPageHeight;Args.BodyPad=FMargin(0);
         Args.Surface=LDPopup::FFrameArgs::ESurface::Guide;
         Args.OnClose=[this](){ClosePanel();};Args.CloseName=TEXT("BlueprintClose");
         const LDPopup::FFrame Dialog=LDPopup::Frame(Tree,Args,1.f);
@@ -255,11 +256,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         Edge->SetContent(EdgeLayer);
         Columns->AddChildToHorizontalBox(Edge);
 
-        // Right: the chosen match's build (today's display), or the prompt to choose one.
+        // Right: the chosen match's build (today's display); blank until one is chosen.
         auto* Right=Tree->ConstructWidget<UOverlay>();
         Columns->AddChildToHorizontalBox(Right)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        UTextBlock* Prompt=LDPopup::Line(Tree,TEXT("选一局查看它的构筑"),22.f,LDPopup::Faint,1.f);Placeholder=Prompt;
-        UOverlaySlot* PromptSlot=Right->AddChildToOverlay(Prompt);PromptSlot->SetHorizontalAlignment(HAlign_Center);PromptSlot->SetVerticalAlignment(VAlign_Center);
         auto* Root=Tree->ConstructWidget<UVerticalBox>();DetailColumn=Root;
         UOverlaySlot* DetailSlot=Right->AddChildToOverlay(Root);DetailSlot->SetHorizontalAlignment(HAlign_Fill);DetailSlot->SetVerticalAlignment(VAlign_Fill);
         DetailSlot->SetPadding(FMargin(32,6,32,0));
@@ -388,7 +387,7 @@ void ULDBlueprintPanel::SetAction(const FString& Text)
 }
 void ULDBlueprintPanel::ShowDetail(bool bShown)
 {
-    BlueprintShow(DetailColumn,bShown);BlueprintShow(Placeholder,!bShown,ESlateVisibility::HitTestInvisible);
+    BlueprintShow(DetailColumn,bShown);
     if(!bShown){TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();BlueprintText(BodyText,FString());ShownPin.Reset();RefreshPin();}
 }
 void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDemoContentDefinitions* Local)
@@ -453,7 +452,7 @@ void ULDBlueprintPanel::ShowVersion(int32 Index,const FLDDemoContentDefinitions*
         const FString KeyName=LDHUD::SlotKey(Key);
         const FLDBlueprintActive* Active=Build.Actives.FindByPredicate([&KeyName](const FLDBlueprintActive& Row){return Row.Slot==KeyName;});
         const FString Id=Active?Active->Ability:FString();
-        const FString Name=Active?BlueprintName(Local,Id):FString(TEXT("空槽"));
+        const FString Name=Active?BlueprintName(Local,Id):FString();
         const bool bHeld=Own&&(LDHUD::ActiveInSlot(*Own,Key)==FName(*Id)
             ||Own->Actives.ContainsByPredicate([&Id](const FLDActiveSlotView& Row){return Row.DefinitionId==FName(*Id);}));
         FString Description;
@@ -463,7 +462,7 @@ void ULDBlueprintPanel::ShowVersion(int32 Index,const FLDDemoContentDefinitions*
             Description=Card.SentencePlain;
             if(Card.bKnown){Description+=TEXT("\n")+Card.Target+TEXT("\n")+Card.Cost;}
         }
-        Slots->AddChildToHorizontalBox(Tile(Id,KeyName+TEXT(" · ")+Name,!Active?TEXT("未配置"):!Own?(bListOnly?TEXT(""):TEXT("本局持有状态不可用")):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
+        Slots->AddChildToHorizontalBox(Tile(Id,Name.IsEmpty()?KeyName:KeyName+TEXT(" · ")+Name,!Active?TEXT(""):!Own?(bListOnly?TEXT(""):TEXT("本局持有状态不可用")):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
             Name+TEXT("\n")+Description,200))->SetPadding(FMargin(0,0,8,0));
     }
     TArray<FString> Stats;
@@ -548,7 +547,6 @@ void ULDBlueprintPanel::ShowList()
     // The saved files (Saved/Blueprints), newest listing as the store gives it; dashed holes while there are none.
     const FString Directory=LDBuildBlueprintStore::UserDirectory();
     TArray<FString> Files;LDBuildBlueprintStore::ListViewable(Directory,Files);
-    BlueprintText(CastChecked<UTextBlock>(Placeholder),Files.IsEmpty()?TEXT("还没有历史蓝图。完成对局后可在这里回看构筑。"):TEXT("选一局查看它的构筑"));
     FileList->ClearChildren();
     for(int32 Index=0;Index<Files.Num()&&Index<BlueprintListLimit;++Index)
     {
@@ -639,7 +637,6 @@ void ULDBlueprintPanel::ShowTemplate(int32 Index)
         if(!Names.IsEmpty()){Lines.Add(FString::Printf(TEXT("%s：%s"),Places[Place],*FString::Join(Names,TEXT(" · "))));}
     }
     Lines.Add(FString());
-    Lines.Add(TEXT("钉为下局路标后：下局悬停这些牌会多一行「路标核心 · 左键直装推荐槽」，左键或数字键拿牌时直接装到推荐槽（那个槽装不下时照常装到默认位置）。"));
     Lines.Add(TEXT("路标只存在本机设置里：服务器不知道，发牌概率不变。"));
     BlueprintText(BodyText,FString::Join(Lines,TEXT("\n")));BlueprintShow(BodyText,true,ESlateVisibility::HitTestInvisible);
     BlueprintText(NoticeText,FString());BlueprintShow(NoticeText,false);
@@ -653,7 +650,8 @@ void ULDBlueprintPanel::RefreshPin()
     const ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const ULDControlSettings* Settings=PC?PC->Controls.Get():nullptr;
     const FLDBuildPin* Current=Settings&&Settings->GetBuildPin().IsSet()?&Settings->GetBuildPin():nullptr;
-    BlueprintText(PinText,Current?FString(TEXT("当前路标：")+Current->Name):FString(TEXT("还没有下局路标")));
+    BlueprintText(PinText,Current?FString(TEXT("当前路标：")+Current->Name):FString());
+    BlueprintShow(PinText,Current!=nullptr,ESlateVisibility::HitTestInvisible);
     BlueprintShow(PinButton,ShownPin.IsSet());
     BlueprintShow(PinStrip,ShownPin.IsSet(),ESlateVisibility::HitTestInvisible);
     if(PinButton){BlueprintText(LDPopup::CaptionOf(PinButton),Current&&*Current==ShownPin?TEXT("取消下局路标"):TEXT("钉为下局路标"));}

@@ -670,7 +670,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
             AddRow(Tree,Content,TEXT("镜头距离"),FString::Printf(TEXT("推荐 %.1f 米"),LDCamera::DefaultArmLength/100.f),Distance);
             AddRow(Tree,Content,TEXT("边缘平移"),TEXT(""),
                 MakeSwitch(TEXT("ToggleEdgePan"),[this](){ChangePreference([](auto& S){S.bEdgePan=!S.bEdgePan;});}));
-            FollowNote=AddRow(Tree,Content,TEXT("开局镜头跟随"),TEXT(""),
+            AddRow(Tree,Content,TEXT("开局镜头跟随"),TEXT(""),
                 MakeSwitch(TEXT("ToggleStartFollow"),[this](){ChangePreference([](auto& S){S.bStartFollowing=!S.bStartFollowing;});}));
             AddRow(Tree,Content,TEXT("镜头平移速度"),TEXT(""),Stepper(Tree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),
                 [this](){ChangePreference([](auto& S){S.CameraPanCmPerSec=FMath::Max(S.CameraPanCmPerSec-PanStepCmPerSec,ULDControlSettings::MinCameraPanCmPerSec);});},
@@ -894,7 +894,6 @@ void ULDControlsPanel::PopulatePreferences()
     {BusValues[Bus]->SetText(FText::FromString(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100*Applied.BusVolume(ELDAudioBus(Bus))))));}
     ZoomValue->SetText(FText::FromString(FString::Printf(TEXT("%.1f 米"),Applied.Zoom/100.f)));
     Find(WidgetTree,TEXT("UseRecommendedCameraZoom"))->SetIsEnabled(Applied.Zoom!=LDCamera::DefaultArmLength);
-    SetNote(FollowNote,FString::Printf(TEXT("对局中按 %s 切换"),*Applied.Label(TEXT("Follow"))),NoteInk);
     const float Pan=Applied.GetCameraPanCmPerSec();
     SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f 米/秒"),Pan/100.f),
         Pan>ULDControlSettings::MinCameraPanCmPerSec,Pan<ULDControlSettings::MaxCameraPanCmPerSec);

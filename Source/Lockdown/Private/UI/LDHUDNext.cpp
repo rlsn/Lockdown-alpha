@@ -327,30 +327,6 @@ void LDHudNext::PaintCastSnap(const LDUIPaint::FContext& P,int32 Layer,const FBo
         P.Polygon(Layer+1,Piece(0.),LDUIPaint::FFill::Solid(LDBroadcast::LiveRed.CopyWithNewOpacity(Fade)));
     }
 }
-void LDHudNext::PaintCursorRefusal(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FString& Words,const FString& Figure,
-    double Age,float TextScale)
-{
-    if(Words.IsEmpty()||Age<0.||Age>=CursorRefusalSeconds){return;}
-    const float In=LDTween::Progress(Age,.13,LDTween::ECurve::EaseOut);
-    const float Grow=Age<.13?FMath::Lerp(.6f,1.12f,In):FMath::Lerp(1.12f,1.f,LDTween::Progress(Age-.13,.09,LDTween::ECurve::EaseOut));
-    const double Hold=CursorRefusalSeconds*.82;
-    const float Gone=float(FMath::Clamp((Age-Hold)/(CursorRefusalSeconds-Hold),0.,1.));
-    const LDUIPaint::FContext Shown=P.WithOpacity(In*(1.f-Gone));
-    const FSlateFontInfo WordFont=LDBroadcastPaint::LabelFont(19.f*Grow,true,TextScale),FigureFont=LDBroadcastPaint::FigureFont(22.f*Grow,TextScale);
-    const double WordW=LDBroadcastPaint::Measure(Words,WordFont).X,FigureW=Figure.IsEmpty()?0.:LDBroadcastPaint::Measure(Figure,FigureFont).X+6.;
-    const double W=WordW+FigureW+22.*Grow,H=30.*double(TextScale)*Grow;
-    // The pointer's lower right; at the screen's right or bottom edge it keeps inside.
-    const FVector2D Size(P.Geometry.GetLocalSize());
-    FVector2D At=Pointer+FVector2D(30.,26.-6.*double(Gone));
-    At.X=FMath::Clamp(At.X,4.,FMath::Max(4.,Size.X-W-4.));
-    At.Y=FMath::Clamp(At.Y,4.,FMath::Max(4.,Size.Y-H-4.));
-    const FBox2D Capsule(At,At+FVector2D(W,H));
-    Shown.Fill(Layer,LDUIPaint::Grow(Capsule,1.5f),LDBroadcast::Ink.CopyWithNewOpacity(.75f),float(H*.5+1.5));
-    Shown.Fill(Layer+1,Capsule,LDBroadcast::LiveRed,float(H*.5));
-    const double Mid=At.Y+H*.5,Left=At.X+11.*Grow;
-    LDBroadcastPaint::Text(Shown,Layer+2,Words,WordFont,FVector2D(Left,Mid),LDBroadcast::White,FVector2D(0.,.5));
-    if(!Figure.IsEmpty()){LDBroadcastPaint::Text(Shown,Layer+2,Figure,FigureFont,FVector2D(Left+WordW+6.,Mid),LDBroadcast::White,FVector2D(0.,.5));}
-}
 int64 LDHudNext::HeartBeat(double Now,double Period)
 {
     return Period>0.?FMath::FloorToInt64(FMath::Max(0.,Now)/Period):0;
@@ -1228,11 +1204,6 @@ void ULDHUD::PaintNext(const LDUIPaint::FContext& P,const FVector2D& Size,double
         }
         else if(ControlWatch.EndedAt>=0.&&Now-ControlWatch.EndedAt<LDHudNext::ControlShatterSeconds)
         {LDHudNext::PaintControlShatter(P,P.Layer+4,Centre,PictureOf(ControlWatch.EndedId),Now-ControlWatch.EndedAt);}
-    }
-    if(CursorRefusalAt>=0.&&Now-CursorRefusalAt<LDHudNext::CursorRefusalSeconds&&FSlateApplication::IsInitialized())
-    {
-        const FVector2D Pointer(P.Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
-        LDHudNext::PaintCursorRefusal(P,P.Layer+14,Pointer,CursorRefusal,CursorRefusalFigure,Now-CursorRefusalAt,TextScale);
     }
     const bool bWorkshop=Workshop&&Workshop->IsOpen();
     if(!bWorkshop&&FSlateApplication::IsInitialized())

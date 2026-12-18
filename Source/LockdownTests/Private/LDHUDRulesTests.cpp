@@ -151,7 +151,7 @@ bool FLDHUDMaskTest::RunTest(const FString& Parameters)
     const FString Shown=LDHUD::ObservedUnit(Rival,TEXT("玩家甲"),&Content,10.);
     auto Has=[](const FString& Text,const TCHAR* Label){return Text.Contains(Label,ESearchCase::CaseSensitive);};
     TestEqualSensitive(TEXT("Observed card renders exactly the SC-07 whitelist with Q/W/E and approved display names"),Shown,
-        FString::Printf(TEXT("玩家甲 · 等级 3\n%s 451/600 · %s 60%%\n状态：%s 2.5 秒 · %s 1.5 秒\n技能：Q 空槽 · W 空槽 · E 空槽"),LDTerms::Health,LDTerms::Momentum,
+        FString::Printf(TEXT("玩家甲 · 等级 3\n%s 451/600 · %s 60%%\n状态：%s 2.5 秒 · %s 1.5 秒\n技能：Q · W · E"),LDTerms::Health,LDTerms::Momentum,
             *HudName(TEXT("root")),*HudName(TEXT("respawn_protection"))));
     for(const TCHAR* Private:{LDTerms::Experience,TEXT("冷却"),TEXT("被动"),LDTerms::AttackDamage,LDTerms::Resist,TEXT("属性"),TEXT("98765")})
     {TestFalse(FString::Printf(TEXT("Observed card has no private category: %s"),Private),Has(Shown,Private));}
@@ -317,11 +317,11 @@ bool FLDHUDActionViewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Short momentum greys and explains without blocking the intent"),View.State==LDTerms::MomentumShort()&&View.bCanSubmitIntent);
     Context.MomentumP2=10000;
     LDHUD::FActionInput Empty;Empty.Slot=LDHUD::EActionSlot::W;Empty.bProjected=true;View=LDHUD::Action(Empty,Context);
-    TestTrue(TEXT("An empty learned slot is an explicit EmptySource attempt, still sent"),View.Name==TEXT("空槽")&&(View.ExecutionBlocks&LDHUD::ActionEmpty)&&View.bCanSubmitIntent);
+    TestTrue(TEXT("An empty learned slot is an explicit EmptySource attempt, still sent, and unnamed"),View.Name.IsEmpty()&&(View.ExecutionBlocks&LDHUD::ActionEmpty)&&View.bCanSubmitIntent);
     {
-        // UI-11: the empty slot's popup says how it gets a skill: the build key's delivery choice, or the rest that opens it.
+        // UI-11: an open empty slot's popup teaches no key; a locked one names the rest that opens it.
         LDHUD::FActionContext SlotContext=Context;SlotContext.BuildKey=TEXT("B");
-        TestEqualSensitive(TEXT("An open empty slot points at the build key"),LDHUD::ActionDetail(View,Empty,SlotContext,nullptr).Body,FString(TEXT("按 [B] 给这个槽选投送")));
+        TestTrue(TEXT("An open empty slot's popup has no body"),LDHUD::ActionDetail(View,Empty,SlotContext,nullptr).Body.IsEmpty());
         SlotContext.UnlockRest=1;
         TestEqualSensitive(TEXT("A locked empty slot names the rest that opens it"),LDHUD::ActionDetail(View,Empty,SlotContext,nullptr).Body,FString(TEXT("R1 休息时解锁这个技能槽")));
     }
@@ -1365,7 +1365,7 @@ bool FLDHUDCardClarityTest::RunTest(const FString& Parameters)
         Slot.Changes={TEXT("陷阱 0 秒 → 8 秒")};Slot.RecipeName.Reset();
         TestEqual(TEXT("Something the skill did not have shows its whole figure"),Slot.Line(),FString(TEXT("[Q 地雷] 陷阱 8 秒")));
         Slot.Changes.Reset();
-        TestEqual(TEXT("A slot with no number to show only fits"),Slot.Line(),FString(TEXT("[Q 地雷] ✓ 可装")));
+        TestEqual(TEXT("A slot with no number to show is the slot alone"),Slot.Line(),FString(TEXT("[Q 地雷]")));
         Slot.Fit=LDHUD::ECraftFit::Terms;Slot.Reason=TEXT("缺少位移");
         TestEqual(TEXT("A refusing slot says why"),Slot.Line(),FString(TEXT("[Q 地雷] × 缺少位移")));
     }
@@ -2256,7 +2256,7 @@ bool FLDHUDActionStatesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The armed entry outranks its remaining limits"),Shown==LDHUD::EActionLook::Armed);
     Bolt.bControlled=false;Bolt.ReadyAtMs=0;Context.MomentumP2=10000;
     LDHUD::FActionInput Empty;Empty.Slot=LDHUD::EActionSlot::W;Empty.bProjected=true;View=LDHUD::Action(Empty,Context);Shown=LDHUD::ActionLook(View,true);
-    TestTrue(TEXT("An empty slot looks empty even when armed and has no cost or icon glyph"),Shown==LDHUD::EActionLook::Empty&&View.Cost.IsEmpty()&&View.Glyph.IsEmpty()&&View.Name==TEXT("空槽"));
+    TestTrue(TEXT("An empty slot looks empty even when armed and has no cost or icon glyph"),Shown==LDHUD::EActionLook::Empty&&View.Cost.IsEmpty()&&View.Glyph.IsEmpty()&&View.Name.IsEmpty());
     Context.bAlive=false;View=LDHUD::Action(Bolt,Context);Shown=LDHUD::ActionLook(View,true);
     TestTrue(TEXT("A dead owner's slot is blocked, never armed"),Shown==LDHUD::EActionLook::Blocked&&View.State==LDTerms::Dead);
     Context.bAlive=true;Bolt.ServerBlock=TEXT("目标不可用");View=LDHUD::Action(Bolt,Context);Shown=LDHUD::ActionLook(View,false);
@@ -3781,7 +3781,7 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     // An op without a craft number keeps its generic effect line.
     const FString GenericLine=LDHUD::EffectLine(Blank.Values.Effects[2]);
     TestTrue(TEXT("An unknown op degrades to its generic line"),Bare.Numbers.Other.Contains(GenericLine)&&Bare.Body().Contains(GenericLine));
-    TestTrue(TEXT("No card installed is said"),Bare.Body().Contains(TEXT("未装牌")));
+    TestTrue(TEXT("No card installed adds no build line"),!Bare.Body().Contains(TEXT("构筑：")));
     TestTrue(TEXT("The cost line ends the lines"),!Bare.Lines.IsEmpty()&&Bare.Lines.Last().Contains(TEXT("冷却 6 秒"))&&Bare.Lines.Last().Contains(TEXT("前摇 0.3 秒")));
     const FName Fire(TEXT("test_build_fire"));
     const LDHUD::FCraftDescription Two=LDHUD::CraftDescription(Content,Blank,Stats,{Fire,Fire});
@@ -3870,14 +3870,6 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
         TestTrue(TEXT("A card outside the body recipe says nothing"),LDHUD::BodyRecipeLine(WithBody,Stranger,{Wire,Spiky}).IsEmpty());
         TestTrue(TEXT("Two copies short says nothing"),LDHUD::BodyRecipeLine(WithBody,Wire,{}).IsEmpty());
         TestFalse(TEXT("A skill row never hints a body recipe"),LDHUD::RecipeOneAway(WithBody,Blank.Target.Mode,{Wire}).IsValid());
-    }
-    // P4-C Build Pin C1: the pin's hover line shows only for a pinned card whose plain pick goes to the pinned slot.
-    {
-        FLDBuildPin Pin;Pin.Name=TEXT("体格 · 封街夜市");Pin.Source=TEXT("template:stat_physique");Pin.Cards.Add({Fire,1});
-        TestEqual(TEXT("A pinned pick carries the pin line"),LDHUD::PinHoverLine(&Pin,Fire,true),FString(TEXT("路标核心 · 左键直装推荐槽")));
-        TestTrue(TEXT("A pinned card whose slot cannot take it now says nothing"),LDHUD::PinHoverLine(&Pin,Fire,false).IsEmpty());
-        TestTrue(TEXT("An unpinned card or no pin says nothing"),LDHUD::PinHoverLine(&Pin,TEXT("test_card_stranger"),true).IsEmpty()
-            &&LDHUD::PinHoverLine(nullptr,Fire,true).IsEmpty());
     }
     // 配方 1C: every recipe a skill completes acts, so a later row of the same size that the one missing copy completes beside an
     // earlier completed row is hinted; the hint only names a row the matcher would complete (MatchRecipes).
@@ -4603,8 +4595,8 @@ bool FLDHUDBarStatusRowTest::RunTest(const FString&)
         &&Passives[0].Stacks==4&&Passives[0].ExpiresAtMs==0&&Passives[0].bPositive);
     TestTrue(TEXT("Its line carries the numbers"),Passives[0].Line==TEXT("本局命中选手 4 次 · 伤害 +20%"));
     const LDHUD::FActionDetailView Popup=LDHUD::SelfIconDetail(Passives[0],&Content);
-    TestTrue(TEXT("The popup leads with the numbers and names the card and that it never runs out"),Popup.Body.StartsWith(Passives[0].Line)
-        &&Popup.Body.Contains(TEXT("来自 构筑卡"))&&Popup.Body.Contains(TEXT("不限时")));
+    TestTrue(TEXT("The popup leads with the numbers and names the card (no timer words: the icon has no ring)"),Popup.Body.StartsWith(Passives[0].Line)
+        &&Popup.Body.Contains(TEXT("来自 构筑卡"))&&!Popup.Body.Contains(TEXT("不限时")));
     // 越杀越大: the kill growth over the per-kill share.
     Content.Parameters.Daily.GrowPerKillBp=1000;Content.Parameters.Daily.GrowMaxStacks=5;Combat.GrowPct=20;
     const TArray<LDHUD::FSelfIconView> Grown=LDHUD::PassiveStackIcons(&Combat,&Content);
@@ -4662,7 +4654,7 @@ bool FLDHUDTriggerFeedbackTest::RunTest(const FString&)
     Pacing.bArenaInside=true;
     TestEqual(TEXT("Alone inside nothing scores"),LDHUD::ArenaLine(ArenaPublic,Pacing),FString(TEXT("擂台：圈内无对手，不计分")));
     Pacing.bArenaRival=true;
-    TestEqual(TEXT("With a rival and no damage yet"),LDHUD::ArenaLine(ArenaPublic,Pacing),FString(TEXT("擂台：你 0 伤害 · 打圈内对手才计分")));
+    TestEqual(TEXT("With a rival and no damage yet"),LDHUD::ArenaLine(ArenaPublic,Pacing),FString(TEXT("擂台：你 0 伤害")));
     Pacing.ArenaDamageP2=12000;Pacing.ArenaRank=2;
     TestEqual(TEXT("The own damage and place"),LDHUD::ArenaLine(ArenaPublic,Pacing),FString(TEXT("擂台：你 120 伤害 · 第 2 名")));
     {
@@ -5382,7 +5374,7 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The blank's five-stat share is its own line"),Has(TEXT("五维共鸣"),LDHUD::EFormulaKind::Plain));
     TestTrue(TEXT("The installed card follows under its name"),Has(TEXT("「"),LDHUD::EFormulaKind::Head));
     const LDHUD::FLiveSkillTooltip Folded=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,false);
-    TestTrue(TEXT("Folded, the panel is empty and the footer offers it"),Folded.FormulaLines.IsEmpty()&&!Folded.FooterHint.IsEmpty()
+    TestTrue(TEXT("Folded, the panel is empty and carries no key footer"),Folded.FormulaLines.IsEmpty()&&Folded.FooterHint.IsEmpty()
         &&Folded.FinalPrimaryDamageP2==Tip.FinalPrimaryDamageP2);
     // P1-E: a second copy of one card folds by CARDS.DuplicateCopyShare: the popup's corner chip says so (folded formulas too)
     // and the card's head line wears the amber badge with the copies' total; one copy wears neither.

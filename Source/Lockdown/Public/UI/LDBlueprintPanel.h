@@ -79,7 +79,6 @@ private:
     UPROPERTY() TObjectPtr<UVerticalBox> MatchTile;
     UPROPERTY() TObjectPtr<UWidget> PastSection;
     UPROPERTY() TObjectPtr<UScrollBox> FileScroll;
-    UPROPERTY() TObjectPtr<UWidget> Placeholder;
     UPROPERTY() TObjectPtr<UWidget> DetailColumn;
     // The saved file shown on the right (Imported).
     FString SelectedPath;

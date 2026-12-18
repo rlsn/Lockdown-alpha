@@ -112,7 +112,6 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> BusValues[int32(ELDAudioBus::Count)];
     ELDAudioBus PreviewBus=ELDAudioBus::Master;
     UPROPERTY() TObjectPtr<UTextBlock> ZoomValue;
-    UPROPERTY() TObjectPtr<UTextBlock> FollowNote;
     // Built once in ULDControlSettings::Definitions() order, so a rebind keeps focus and every name stays stable.
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> BindingKeys;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> BindingNotes;

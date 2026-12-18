@@ -779,9 +779,6 @@ private:
     LDHudNext::FControlWatch ControlWatch;
     FString ControlName;
     LDHudNext::FDashCancelWatch DashCancel;
-    // The refusal beside the pointer: the slot's own two characters and, on cooldown, the seconds left.
-    FString CursorRefusal,CursorRefusalFigure;
-    double CursorRefusalAt=-1.;
     // When each off-screen caster's wedge came in.
     mutable TMap<FGuid,double> IncomingSince;
     // S5: the newest own hit receipt's mark round the pointer, and the span each blink window was first seen with.
@@ -964,8 +961,6 @@ private:
     // fades over RangeRingFade from when that last changed (local real time).
     mutable bool bRangeRingNear=false;
     mutable double RangeRingChangedAt=-1.;
-    // The hold-Tab board waiting for the C ring's release (LDHUD::EScoreboardHold::ReleaseRing): its one-line hint.
-    UPROPERTY() TObjectPtr<UWidget> ScoreWaitHint;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
     // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;

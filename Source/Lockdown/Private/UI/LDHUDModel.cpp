@@ -1,5 +1,4 @@
 #include "UI/LDHUDModel.h"
-#include "UI/LDBuildPin.h"
 #include "UI/LDHUDStyle.h"
 #include "Core/LDLog.h"
 #include "UI/LDTerms.h"
@@ -955,7 +954,7 @@ FString LDHUD::CalloutText(const FEventLine& Line,const FVector* OwnFeet)
     for(const FVector& Site:Line.EventSites)
     {if(!Nearest||FVector::DistSquared2D(*OwnFeet,Site)<FVector::DistSquared2D(*OwnFeet,*Nearest)){Nearest=&Site;}}
     const FString Word=CompassWord(*OwnFeet,*Nearest);
-    if(Word.IsEmpty()){return Title+TEXT(" · 就在脚下");}
+    if(Word.IsEmpty()){return Title;}
     return FString::Printf(TEXT("%s · %s %s"),*Title,*Word,*CompactMetres(FVector::Dist2D(*OwnFeet,*Nearest)));
 }
 void LDHUD::FEventCallouts::Observe(TConstArrayView<FEventLine> Lines,uint32 Match,double Now)
@@ -1988,7 +1987,7 @@ LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 
     using namespace LDHUD;
     FDamageListView View;
     View.bAvailable=true;
-    if(Lines.IsEmpty()&&ExtraRestP2<=0){View.Heading=bOwn?TEXT("你本局没有造成伤害"):TEXT("本局没有造成伤害");return View;}
+    if(Lines.IsEmpty()&&ExtraRestP2<=0){return View;}
     int64 AllP2=FMath::Max<int64>(0,ExtraRestP2),RestP2=AllP2;
     for(const FLDDamageLine& Line:Lines){AllP2+=Line.DamageP2;}
     const int32 Cells=Lines.Num()+(RestP2>0?1:0);
@@ -2108,7 +2107,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     FActionView View;
     View.Slot=Input.Slot;View.Key=Context.KeyLabel;
     const bool bLearned=Input.Slot==EActionSlot::Q||Input.Slot==EActionSlot::W||Input.Slot==EActionSlot::E;
-    View.Name=!Input.bHasSource?(bLearned?FString(TEXT("空槽")):FString(LDTerms::Dash)+TEXT("不可用")):Input.Name;
+    View.Name=!Input.bHasSource?(bLearned?FString():FString(LDTerms::Dash)+TEXT("不可用")):Input.Name;
     // Only a current own context may send; a predicted execution failure never suppresses the intent itself.
     View.bCanSubmitIntent=Context.bOwnContext&&Input.bProjected&&Context.bPlaying&&Context.bAlive&&!Context.bInputCaptured;
     FString State;
@@ -2116,7 +2115,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     if(!Context.bOwnContext||!Input.bProjected){Block(ActionUnsynced,TEXT("未同步"));}
     if(!Context.bPlaying){Block(ActionNotPlaying,TEXT("对局未进行"));}
     else if(!Context.bAlive){Block(ActionDead,LDTerms::Dead);}
-    if(Input.bProjected&&!Input.bHasSource){Block(ActionEmpty,bLearned?TEXT("空槽"):FString(LDTerms::Dash)+TEXT("不可用"));}
+    if(Input.bProjected&&!Input.bHasSource){Block(ActionEmpty,bLearned?FString():FString(LDTerms::Dash)+TEXT("不可用"));}
     const bool bActive=Input.bProjected&&Input.bHasSource;
     // A charged skill shows its ready charges on the face and cools only while none is ready, toward the next one.
     const int32 Charges=FMath::Max(Input.Charges,1);
@@ -2208,9 +2207,8 @@ LDHUD::FActionDetailView LDHUD::ActionDetail(const FActionView& View,const FActi
     }
     else if(bLearned&&Input.bProjected)
     {
-        // UI-11: an empty slot says how it gets a skill: a delivery chosen on the build page, once its rest has opened it.
+        // UI-11: a locked slot names the rest that opens it.
         if(Context.UnlockRest>0){Lines.Add(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Context.UnlockRest));}
-        else if(!Context.BuildKey.IsEmpty()){Lines.Add(FString::Printf(TEXT("按 [%s] 给这个槽选投送"),*Context.BuildKey));}
     }
     Detail.Body=FString::Join(Lines,TEXT("\n"));
     return Detail;
@@ -2311,7 +2309,7 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
         Chip.StatusId=Status.StatusId;
         if(Status.ExpiresAtServerMs>0){Chip.RemainingMs=FMath::Max<int64>(0,int64(FMath::RoundToDouble(double(Status.ExpiresAtServerMs)-SampledAtServerSec*1000.)));}
     }
-    Card.Statuses=TEXT("状态：")+(Statuses.IsEmpty()?FString(TEXT("无公开状态")):Statuses);
+    Card.Statuses=Statuses.IsEmpty()?FString():TEXT("状态：")+Statuses;
     Card.bActives=bContender&&(Unit.AuthorizedFieldMask&LDObservation::Actives)!=0;
     for(int32 Index=0;Card.bActives&&Index<3;++Index)
     {
@@ -2319,7 +2317,7 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
         Chip.Key=SlotKey(uint8(Index));
         const uint8 Id=Unit.Actives.Abilities[Index];
         Chip.bEmpty=Id==0;
-        Chip.Name=Chip.bEmpty?FString(TEXT("空槽")):AbilityName(Content,Id);
+        Chip.Name=Chip.bEmpty?FString():AbilityName(Content,Id);
         if(!Chip.bEmpty&&Content)
         {
             if(const auto* Ability=Content->Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& A){return A.NativeId==Id;}))
@@ -2340,14 +2338,14 @@ FString LDHUD::ObservedUnit(const FLDObservedUnitView& Unit,const FString& Conte
     const FObservedCard Card=ObservedCard(Unit,ContenderName,Content,SampledAtServerSec);
     FString Text=Card.Title+TEXT("\n")+Card.Health.Text;
     if(Card.bMomentum){Text+=TEXT(" · ")+Card.Momentum.Text;}
-    Text+=TEXT("\n")+Card.Statuses;
+    if(!Card.Statuses.IsEmpty()){Text+=TEXT("\n")+Card.Statuses;}
     if(Card.bActives)
     {
         Text+=TEXT("\n技能：");
         for(int32 Index=0;Index<3;++Index)
         {
             const FObservedCard::FActiveChip& Chip=Card.Actives[Index];
-            Text+=(Index?TEXT(" · "):TEXT(""))+Chip.Key+TEXT(" ")+Chip.Name;
+            Text+=(Index?TEXT(" · "):TEXT(""))+Chip.Key+(Chip.Name.IsEmpty()?FString():TEXT(" ")+Chip.Name);
         }
     }
     return Text;
@@ -3904,16 +3902,6 @@ LDHUD::FCardConnections LDHUD::CardConnections(FName Key,const FLDProgressionVie
     }
     return Out;
 }
-FString LDHUD::DropColumnsText(const TArray<FCardDrop>& Drops)
-{
-    TArray<FString> Columns;
-    for(int32 Position=0;Position<StorageColumnCount;++Position)
-    {
-        const EStorageColumn Column=BoardColumn(Position);
-        if(Drops.ContainsByPredicate([Column](const FCardDrop& D){return D.Column==Column;})){Columns.Add(ColumnLabel(Column));}
-    }
-    return Columns.IsEmpty()?FString(LDTerms::NoPlaceNow):LDTerms::CanGoOn(FString::Join(Columns,TEXT("、")));
-}
 bool LDHUD::WorkshopFull(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
 {
     if(!Content||!Progression.bValid){return false;}
@@ -3939,13 +3927,10 @@ FString LDHUD::InstallRefusal(FName Key,EStorageColumn Column,const FLDProgressi
 }
 FString LDHUD::StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
 {
-    const TArray<FCardDrop> Drops=CardDrops(Key,Progression,Content);
-    if(Drops.IsEmpty()&&WorkshopFull(Progression,Content))
-    {
-        return ReplaceDrops(Key,Progression,Content).IsEmpty()?LDTerms::WorkshopFullNoPlace(Progression.CardCapacity)
-            :LDTerms::WorkshopFullHint(Progression.CardCapacity);
-    }
-    return DropColumnsText(Drops);
+    // Where it fits shows on the board; only a full build is worth a line.
+    if(!WorkshopFull(Progression,Content)||!CardDrops(Key,Progression,Content).IsEmpty()){return FString();}
+    return ReplaceDrops(Key,Progression,Content).IsEmpty()?LDTerms::WorkshopFullNoPlace(Progression.CardCapacity)
+        :LDTerms::WorkshopFullHint(Progression.CardCapacity);
 }
 namespace
 {
@@ -4246,18 +4231,8 @@ namespace
 FString LDHUD::FCraftDescription::Body() const
 {
     TArray<FString> All=Lines;
-    if(bKnown){All.Add(Cards.IsEmpty()?FString(TEXT("构筑：未装牌")):FString(TEXT("构筑："))+FString::Join(Cards,TEXT(" · ")));}
+    if(bKnown&&!Cards.IsEmpty()){All.Add(FString(TEXT("构筑："))+FString::Join(Cards,TEXT(" · ")));}
     return FString::Join(All,TEXT("\n"));
-}
-FString LDHUD::SlotTitle(int32 Slot)
-{
-    switch(Slot)
-    {
-    case 0: return TEXT("快手·Q");
-    case 1: return TEXT("战术·W");
-    case 2: return TEXT("王牌·E");
-    default: return FString();
-    }
 }
 FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards,
     TConstArrayView<ELDDemoElement> Elements)
@@ -4505,10 +4480,6 @@ FString LDHUD::BodyRecipeLine(const FLDDemoContentDefinitions& Content,FName Car
     }
     return FString();
 }
-FString LDHUD::PinHoverLine(const FLDBuildPin* Pin,FName Card,bool bPinnedPick)
-{
-    return Pin&&bPinnedPick&&Pin->Find(Card)?FString(TEXT("路标核心 · 左键直装推荐槽")):FString();
-}
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements,
     const LDCombatSourceRules::FLDReleaseGrowthInput* Release)
@@ -4527,8 +4498,6 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     }
     const FCraftNumbers& N=Out.Numbers=HudCraftNumbers(Terms,Stats);
     Out.Delivery=TargetLine(Terms.Target,N.RangeCm);
-    // Phase 2A: the slot's skeleton names it (快手·Q, 战术·W, 王牌·E).
-    if(const FString Title=SlotTitle(LDProgression::CraftedSlot(Delivery));!Title.IsEmpty()){Out.Delivery=Title+TEXT(" · ")+Out.Delivery;}
     if(bNonAttack){Out.Delivery+=TEXT(" · ")+FString(LDTerms::NonAttack);}
     // Three short lines at most: the hit and its area, what rides on it, the cost.
     TArray<FString> Hit;
@@ -6774,7 +6743,9 @@ FString LDHUD::FCraftSlotPreview::Line() const
         ++Shown;
         Gains.Add(HudCraftDelta(Change));
     }
-    FString Out=Head+(bChooseElement?Impact:Gains.IsEmpty()?FString(TEXT("✓ 可装")):FString::Join(Gains,TEXT(" · ")));
+    // That it fits says nothing new: with no change to show, the line is the slot alone.
+    FString Out=Head+(bChooseElement?Impact:FString::Join(Gains,TEXT(" · ")));
+    Out.TrimEndInline();
     if(!Costs.IsEmpty()){Out+=TEXT("（")+FString::Join(Costs,TEXT(" · "))+TEXT("）");}
     if(!RecipeName.IsEmpty())
     {
@@ -6856,7 +6827,6 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         Row.bChooseElement=Element==ELDDemoElement::None&&Definition->ChooseElements.Num()>1;
         if(Row.bChooseElement)
         {
-            Row.Impact=TEXT("装牌时选择元素");
             // The first of its elements that completes a recipe here.
             TArray<const FLDDemoRecipeDefinition*> Was;
             LDSkillCraft::MatchRecipes(Content->Recipes,Host->Target.Mode,Held,HeldElements,Was);
@@ -7300,7 +7270,6 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
     case ERulesTab::Build:
         Lines={TEXT("每个 Q/W/E 技能都要选一种投送方式（投掷 / 方向 / 锁定 / 自身）；构筑牌装进技能槽，被动牌装在本体上。"),
             TEXT("所有已装的牌共用总容量，人物每升 1 级容量 +1；每装一张牌，还会给它所属那一维 +1 属性点。"),
-            TEXT("右键点击已装的牌会卸回背包，不会直接卖掉。"),
             TEXT("背包里的闲置牌可以卖成属性点，也能 3 张合成一包新构筑牌；商店买牌和卖牌，在做出下一步操作前都可撤回。")};
         break;
     case ERulesTab::Elements:
@@ -8054,7 +8023,6 @@ LDHUD::FActionDetailView LDHUD::SelfIconDetail(const FSelfIconView& Icon,const F
     case ESelfIconSource::Passive:
         // A permanent stack: its live numbers first, then the card's text and source above; it has no time limit.
         if(!Icon.Line.IsEmpty()){Lines.Insert(Icon.Line,0);}
-        Lines.Add(TEXT("常驻 · 不限时"));
         break;
     case ESelfIconSource::OutOfCombatRegen:
     case ESelfIconSource::DormRegen:
@@ -8252,7 +8220,7 @@ FString LDHUD::RefusalFlashLabel(ELDCombatReject Reject)
     case ELDCombatReject::LockMissBlocked:
     case ELDCombatReject::LockMissBroken: return TEXT("打空");
     case ELDCombatReject::SourceUnavailable:
-    case ELDCombatReject::StaleSource: return TEXT("空槽");
+    case ELDCombatReject::StaleSource: return FString();
     case ELDCombatReject::Dead: return TEXT("阵亡");
     default: return FString();
     }
@@ -8409,7 +8377,7 @@ FString LDHUD::ArenaLine(const FLDPublicMatchView& Public,const FLDOwnerPacingVi
     if(!bField||bFinal||!LDFieldPacing::FindArena(Public.Objectives,true)||!Pacing.bArenaInside){return FString();}
     if(!Pacing.bArenaRival){return TEXT("擂台：圈内无对手，不计分");}
     const FString Damage=FString::Printf(TEXT("擂台：你 %lld 伤害"),HudWholePoints(Pacing.ArenaDamageP2,false));
-    return Pacing.ArenaRank>0?Damage+FString::Printf(TEXT(" · 第 %d 名"),int32(Pacing.ArenaRank)):Damage+TEXT(" · 打圈内对手才计分");
+    return Pacing.ArenaRank>0?Damage+FString::Printf(TEXT(" · 第 %d 名"),int32(Pacing.ArenaRank)):Damage;
 }
 FString LDHUD::CardTriggerLine(const FLDDemoContentDefinitions* Content,FName Key,FString& OutGlyph)
 {
@@ -8620,7 +8588,6 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         if(Ability->Target.Mode==ELDDemoTargetMode::DirectionProjectile && Input.RangeCm>0)
         {
             FString Delivery=TargetLine(Ability->Target,Input.RangeCm);
-            if(const FString Title=SlotTitle(LDProgression::CraftedSlot(*Ability));!Title.IsEmpty()){Delivery=Title+TEXT(" · ")+Delivery;}
             if(bCraftQuiet){Delivery+=TEXT(" · ")+FString(LDTerms::NonAttack);}
             Lines.Add(MoveTemp(Delivery));
         }
@@ -8710,7 +8677,6 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         {Add(FString::Printf(TEXT("%s：%s"),*TemporaryEnds,*DamageText(Result.PermanentPrimaryDamageP2)),EFormulaKind::Temporary);}
     }
     // Then each installed card's numbers (CardFormula) under its name, its costs marked as costs.
-    if(!Result.FormulaLines.IsEmpty()||!HeldCards.IsEmpty()){Result.FooterHint=TEXT("按住 Alt：算式");}
     // P1-E: a further copy of one card folds by CARDS.DuplicateCopyShare unless the completed recipe asks for it; the popup's
     // corner says so with or without the formulas.
     TArray<ELDDemoElement> HeldElements=CraftElements;

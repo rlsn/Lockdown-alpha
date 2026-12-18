@@ -176,11 +176,13 @@ bool FLDCombatPrimeAndRefusalFlashTest::RunTest(const FString& Parameters)
         LDHUD::RefusalFlashLabel(ELDCombatReject::ControlBlocked)==TEXT("被控")&&LDHUD::RefusalFlashLabel(ELDCombatReject::MomentumShort)==TEXT("缺劲"));
     bool bTwo=true;
     for(const ELDCombatReject Reject:{ELDCombatReject::HealthShort,ELDCombatReject::Busy,ELDCombatReject::OutOfRange,ELDCombatReject::Blocked,
-        ELDCombatReject::TargetUnavailable,ELDCombatReject::LockMissOutOfRange,ELDCombatReject::SourceUnavailable,ELDCombatReject::Dead})
+        ELDCombatReject::TargetUnavailable,ELDCombatReject::LockMissOutOfRange,ELDCombatReject::Dead})
     {bTwo&=LDHUD::RefusalFlashLabel(Reject).Len()==2;}
     TestTrue(TEXT("Every other final refusal a slot can meet flashes two characters"),bTwo);
     TestTrue(TEXT("A protocol refusal flashes nothing (its lane line explains it)"),
         LDHUD::RefusalFlashLabel(ELDCombatReject::StaleRequest).IsEmpty()&&LDHUD::RefusalFlashLabel(ELDCombatReject::None).IsEmpty());
+    TestTrue(TEXT("An empty slot's refusal flashes no word (the slot already looks empty)"),
+        LDHUD::RefusalFlashLabel(ELDCombatReject::SourceUnavailable).IsEmpty()&&LDHUD::RefusalFlashLabel(ELDCombatReject::StaleSource).IsEmpty());
     // The muffled thud repeats at most every 120 ms (user-approved P1-B), so a deliberate re-press is heard.
     FLDAudioCueTracker Tracker;
     TArray<ELDAudioCue> Out;

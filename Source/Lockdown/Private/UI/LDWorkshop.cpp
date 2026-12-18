@@ -120,9 +120,6 @@ constexpr float CalloutDivider=12.f;
 constexpr float CalloutKsRow=19.f;
 constexpr float CalloutRuleRow=17.f;
 constexpr float CalloutRuleWrap=232.f;
-// The stat ring's keys, told once on its hover detail (ULDWorkshop::Click, EHit::Stat; ULDStatBar::Allocate's modifiers).
-const TCHAR* const RingKeysLine=TEXT("Shift +5 · Ctrl 补到下一档 · 右键退 1 属性点");
-const TCHAR* const RingKeysFieldLine=TEXT("Shift +5 · Ctrl 补到下一档 · 休整或终局可退点");
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
 constexpr double RingConfirmTime=.22;  // server-confirmed point pop & arc shimmer
@@ -308,8 +305,8 @@ FLinearColor Pill(FPainter& P,const FBox2D& Box,float U,bool bHot,bool bOff,cons
     return bOff?Dim:bReady||bHot?Accent:Ice.CopyWithNewOpacity(.9f);
 }
 }
-// The chip's ring key label (按住 C).
-FString RingKeyLabel(const FString& Key){return FString(TEXT("按住 "))+(Key.IsEmpty()?FString(TEXT("C")):Key);}
+// The chip's ring key label (C).
+FString RingKeyLabel(const FString& Key){return Key.IsEmpty()?FString(TEXT("C")):Key;}
 TArray<FVector2D> RectOf(const FBox2D& Box){return {Box.Min,FVector2D(Box.Max.X,Box.Min.Y),Box.Max,FVector2D(Box.Min.X,Box.Max.Y)};}
 // The broadcast lean of chips and tabs: the top-left corner cut in by Left, the bottom-right by Right.
 TArray<FVector2D> Lean(const FBox2D& Box,float Left,float Right)
@@ -1179,26 +1176,6 @@ void ULDWorkshop::Rebuild()
         if(bMore&&IsOpen()){LDWidgets::PlayCue(this,ELDAudioCue::UIOfferDeal);}
     }
 }
-void ULDWorkshop::FInput::SetPickHints(const ULDControlSettings& Controls)
-{
-    const auto Picks=LDControlActions::Picks(),Quick=LDControlActions::QuickPicks();
-    PickHints.Reset(Picks.Num());
-    for(int32 Index=0;Index<Picks.Num();++Index)
-    {
-        FString& Hint=PickHints.AddDefaulted_GetRef();
-        if(Controls.Key(Picks[Index]).IsValid()){Hint=Controls.Label(Picks[Index])+TEXT(" 拿牌");}
-        if(Quick.IsValidIndex(Index)&&Controls.Key(Quick[Index]).IsValid())
-        {
-            if(!Hint.IsEmpty()){Hint+=TEXT(" · ");}
-            Hint+=Controls.Label(Quick[Index])+TEXT(" 仅入包");
-        }
-    }
-}
-FString ULDWorkshop::PickHint(const FHit& Hit) const
-{
-    return IsOpen()&&!Latest.bVeiled&&!Latest.bReadOnly&&Tab==ETab::Offers&&Hit.Host==KeyBatch()&&Latest.PickHints.IsValidIndex(Hit.Index)
-        ?Latest.PickHints[Hit.Index]:FString();
-}
 bool ULDWorkshop::ShowsFormula() const
 {
     return bPinnedFormula||(FSlateApplication::IsInitialized()&&FSlateApplication::Get().GetModifierKeys().IsAltDown());
@@ -1833,10 +1810,9 @@ void ULDWorkshop::LayoutCard()
             MaxW=FMath::Max(MaxW,WidthOf(Callout.MilestoneHead,KsFont));
             const TArray<FString> RuleLines=Callout.MilestoneRule.IsEmpty()?TArray<FString>():LDRingPaint::Wrap(Callout.MilestoneRule,RuleFont,CalloutRuleWrap*U,2);
             for(const FString& Line:RuleLines){MaxW=FMath::Max(MaxW,WidthOf(Line,RuleFont));}
-            MaxW=FMath::Max(MaxW,WidthOf(ModelKey.bCanShop?RingKeysLine:RingKeysFieldLine,RuleFont));
             // The spine and its gap sit before the text: half a pad plus 12 px.
             const float W=FMath::Clamp(MaxW+(CalloutPadX*1.5f+12.f)*U,190.f*U,300.f*U);
-            const float H=CalloutPadY*2.f*U+(CalloutHeadRow+Callout.Gains.Num()*CalloutGainRow+CalloutKsRow+(RuleLines.Num()+1)*CalloutRuleRow)*F
+            const float H=CalloutPadY*2.f*U+(CalloutHeadRow+Callout.Gains.Num()*CalloutGainRow+CalloutKsRow+RuleLines.Num()*CalloutRuleRow)*F
                 +CalloutDivider*U;
             const int32 Count=FMath::Max(1,Ring.Stats.Num());
             const float Angle=Shown0.Index*(360.f/Count);
@@ -1909,7 +1885,6 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Details.IsEmpty()){H+=4.f*U;}
     for(const FString& Line:Info.Details){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
-    if(Info.bFolded){H+=21.f*F;}
     for(const TArray<FString>* Block:{&Info.Places,&Info.Synergy})
     {
         if(!Block->IsEmpty()){H+=10.f*U;}
@@ -2859,7 +2834,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
                     [&Replacing](const LDHUD::FCardDrop& Each){return Each.Replacing==Replacing;});
             if(Row&&!bReplaces&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty)
             {
-                TellRefusal(Row->Fit==LDHUD::ECraftFit::Full?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
+                TellRefusal(Row->Reason);
                 return;
             }
         }
@@ -3300,7 +3275,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Out.Formula.RemoveAll([](const FString& Line){return !Line.StartsWith(TEXT("R = "));});
             Out.bFolded=true;
         }
-        if(Hit.Index==1){Out.Hint=TEXT("点击试配两种元素");}
         break;
     }
     case EHit::Option:
@@ -3308,15 +3282,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             CardInfo(Option->Id,INDEX_NONE,1,nullptr);
             TellJoins(Option->Joins);
-            // P4-C Build Pin C1: the local pin's line, only while a plain pick goes to the pinned slot.
-            if(const FString PinLine=LDHUD::PinHoverLine(LocalPin(),Option->Id,Option->bPinned);!PinLine.IsEmpty()){Out.Details.Add(PinLine);}
-            // A full build installs nothing new: the click puts it in the bag (FB-02), and the bag is where a replace starts.
-            TArray<FString> Hints;
-            if(const FString Keys=PickHint(Hit);!Keys.IsEmpty()){Hints.Add(Keys);}
-            if(Option->bToBag){Hints.Add(TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换"));}
-            else if(Option->TargetHost==INDEX_NONE){Hints.Add(TEXT("没有推荐位置，点击或右键收进背包"));}
-            else if(!Option->bSuggestedFits){Hints.Add(Option->bFits?TEXT("点击收进背包 · 可拖到亮起的位置"):TEXT("当前装不上 · 点击收进背包"));}
-            Out.Hint=FString::Join(Hints,TEXT("\n"));
         }
         break;
     case EHit::Hand:
@@ -3325,9 +3290,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FCard& Card=Ring.Hand[Hit.Index];
             CardInfo(Card.Definition,INDEX_NONE,1,nullptr);
             TellJoins(Card.Joins);
-            if(const FString PinLine=LDHUD::PinHoverLine(LocalPin(),Card.Definition,Card.bPinned);!PinLine.IsEmpty()){Out.Details.Add(PinLine);}
-            const bool bFull=Ring.Capacity>0&&Ring.Installed>=Ring.Capacity;
-            if(bFull){Out.Hint=TEXT("构筑满了：点击拿起，再点一张已装的牌替换它");}
         }
         break;
     case EHit::Installed:
@@ -3379,7 +3341,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         }
         break;
     case EHit::Reroll:
-        Out.Name=TEXT("重抽");Out.Body=TEXT("次数所有批次共用");
+        Out.Name=TEXT("重抽");
         break;
     case EHit::Skip:
         Out.Name=TEXT("跳过");Out.Body=FString::Printf(TEXT("这批不拿牌，得 %d 属性点"),Ring.SkipPoints);
@@ -3892,14 +3854,12 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
         PaintRecipeEdge(P,HostIndex);
         // The strip's labels, the rule between its groups and the +N chips (the tiles paint later, over the panels).
         const FLayout::FStrip* Strip=L.Strips.IsValidIndex(HostIndex)?&L.Strips[HostIndex]:nullptr;
-        bool bAnyGroup=false;
         if(Strip&&Strip->bShown)
         {
             const float Y=Strip->Top+StripTile*.5f*U;
             for(int32 G=0;G<Strip->Count;++G)
             {
                 if(Strip->LabelX[G]<=0.f){continue;}
-                bAnyGroup=true;
                 const FString Word=Strip->Group[G]==ECardGroup::Body?TEXT("被动"):Strip->Group[G]==ECardGroup::Element?TEXT("元素"):TEXT("构筑");
                 const float W=float(P.Text(Word,FVector2D(Strip->LabelX[G],Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5)).X);
                 P.Text(FString::FromInt(Strip->Copies[G]),FVector2D(Strip->LabelX[G]+W+5.f*U,Y),Face(EFace::Figure,20.f,F),Glass::Ice,FVector2D(0.,.5));
@@ -3911,11 +3871,6 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 }
             }
             if(Strip->RuleX>0.f){P.Stroke({FVector2D(Strip->RuleX,Strip->Top+4.f*U),FVector2D(Strip->RuleX,Strip->Top+(StripTile-4.f)*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.2f));}
-        }
-        if(!bAnyGroup&&!(bSkill&&L.bCompactSkills))
-        {
-            const float Y=float(Row.Min.Y)+(bSkill?StripTop+StripTile*.5f:BodyBlock*.5f)*U;
-            P.Text(bSkill?TEXT("还没装牌"):TEXT("没有被动牌"),FVector2D(X0,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
         }
         P.Opacity=Saved;
     }
@@ -4284,13 +4239,6 @@ void ULDWorkshop::PaintPageBar(FPainter& P) const
     // The page bar of the shown tab: where this page stands, and the steps.
     const FLayout& L=Layout;
     const float U=L.U,F=L.F;
-    if(Tab==ETab::Offers&&!L.Batches.IsEmpty()&&!Latest.bReadOnly)
-    {
-        // How a card is taken, once for the whole page: beside the page buttons, else under the last batch when there is room.
-        const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
-        const float Y=L.PageBar.bIsValid?float(L.PageBar.GetCenter().Y):float(L.Batches.Last().Max.Y)+20.f*U;
-        if(Y+12.f*U<=Floor){P.Text(TEXT("左键直装 · 拖拽选槽 · 右键入包"),FVector2D(L.Right.Min.X,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));}
-    }
     if(L.PageBar.bIsValid)
     {
         for(const FBoxHit& Each:L.Boxes)
@@ -4310,10 +4258,6 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
     const float U=L.U,F=L.F;
     const FHit Shown0=Focus();
     const double Now=UiNow();
-    if(Ring.Hand.IsEmpty())
-    {
-        P.Text(TEXT("背包空着"),FVector2D(L.Right.Min.X,L.BodyTop+(ActionLine+30.f)*U),Face(EFace::Regular,16.f,F),Glass::Dim,FVector2D(0.,.5));
-    }
     for(const FLayout::FGroupHead& Head:L.Groups){PaintGroupHead(P,Head.Box,Head.Group,Head.Count,U,F);}
     // The cells first, then the marks over them.
     for(const FBoxHit& Each:L.Boxes)
@@ -4454,7 +4398,7 @@ void ULDWorkshop::PaintShop(FPainter& P) const
         const float Y=L.BodyTop+ActionLine*.5f*U;
         float X=float(L.Right.Min.X);
         X+=float(P.Text(FString::Printf(TEXT("◆%lld"),RolledUnspent()),FVector2D(X,Y),Face(EFace::Figure,24.f,F),Ring.Unspent>0?Glass::Ember:Glass::Dim,FVector2D(0.,.5)).X)+8.f*U;
-        X+=float(P.Text(TEXT("可用"),FVector2D(X,Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5)).X)+16.f*U;
+        X+=8.f*U;
         if(!Ring.bShop){P.Text(TEXT("第一段野外结束后上货"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
         else if(!Ring.bShopOpen){P.Text(TEXT("休整与终局开放"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
     }
@@ -4564,7 +4508,6 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
     const FSlateFontInfo Small=Face(EFace::Regular,15.f,F);
     if(!Model.bValid)
     {
-        P.Text(TEXT("属性同步中"),FVector2D(RX,L.BodyTop+ActionLine*.5f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));
         // Until then the rows stand as blocks of their own shape: name, bar and figure.
         bSheetWaited=true;
         const LDUIPaint::FContext Fx=FxOver(P);
@@ -4844,7 +4787,6 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         for(const TArray<LDHUD::FCardRun>& Wrapped:WrapRuns(LDHUD::FormulaRuns(Info.Formula[Line]),Small,TextW+18.f*U,FullLines,U))
         {PaintCardLine(P,Wrapped,FVector2D(X,Y),Small,U);Y+=21.f*F;}
     }
-    if(Info.bFolded){P.Text(TEXT("按住 Alt 看公式"),FVector2D(Card.Max.X-16.f*U,Y),Small,Glass::Dim,FVector2D(1.,0.));Y+=21.f*F;}
     // PV-03: a 属性 row's waterfall, each source with its swatch, the totals under a rule (现在 in the attribute's ink).
     if(!Info.Steps.IsEmpty())
     {
@@ -5422,12 +5364,6 @@ void ULDWorkshop::PaintRing(FPainter& P) const
                     Lit(Line,FVector2D(TextX,Y+CalloutRuleRow*.5f*F),RuleFont,Dim,FVector2D(0.,.5));
                     Y+=CalloutRuleRow*F;
                 }
-            }
-            {
-                // The ring's own keys, on hover only: the page itself carries no teaching text.
-                const FSlateFontInfo RuleFont=Face(EFace::Regular,12.5f,F);
-                Lit(OneLine(ModelKey.bCanShop?RingKeysLine:RingKeysFieldLine,RuleFont,TextW),FVector2D(TextX,Y+CalloutRuleRow*.5f*F),RuleFont,Mist,FVector2D(0.,.5));
-                Y+=CalloutRuleRow*F;
             }
             P.Opacity=CalloutSaved;
         }
