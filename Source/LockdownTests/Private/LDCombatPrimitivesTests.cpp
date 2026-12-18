@@ -5,10 +5,8 @@
 #include "Combat/LDControlRules.h"
 #include "Combat/LDTacticalRules.h"
 #include "Framework/LDGameMode.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -144,12 +142,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCommitControlTest, "Lockdown.Rules.Dem
 
 bool FLDCombatCommitControlTest::RunTest(const FString& Parameters)
 {
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("An isolated control world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     ALDCombatDirector* Director = World->SpawnActor<ALDCombatDirector>();
     ALDGameMode* Mode = World->SpawnActor<ALDGameMode>();
     if (!TestNotNull(TEXT("A combat director"), Director) || !TestNotNull(TEXT("A core"), Mode)) { return false; }

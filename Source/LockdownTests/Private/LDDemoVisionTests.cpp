@@ -11,8 +11,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "UObject/CoreNet.h"
 #include "UObject/UnrealType.h"
 #include "Algo/Reverse.h"
@@ -2439,11 +2438,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionDelayedHistoryTest, "Lockdown.Rule
 bool FLDDemoVisionDelayedHistoryTest::RunTest(const FString& Parameters)
 {
     namespace P = LDObservedPresentation;
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(false); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Delayed history fixture world"), World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     auto* Flight = World->SpawnActor<ALDObservedProjectileProxy>();
     if (!TestNotNull(TEXT("Flight proxy"), Flight)) { return false; }
     // After a jitter burst the arrivals recover at 20 Hz while the slewed delay still holds the clock the longest delay
@@ -2478,11 +2474,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionPooledProxyTest, "Lockdown.Rules.D
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDemoVisionPooledProxyTest::RunTest(const FString& Parameters)
 {
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(false); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Pooled proxy fixture world"), World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     // A parked flight keeps nothing of its last effect; woken for another, it starts from that effect's first sample.
     auto* Flight = World->SpawnActor<ALDObservedProjectileProxy>();
     if (!TestNotNull(TEXT("Flight proxy"), Flight)) { return false; }

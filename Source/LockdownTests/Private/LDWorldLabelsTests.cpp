@@ -2,7 +2,7 @@
 #include "Character/LDCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
@@ -11,10 +11,7 @@
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
-#include "Internationalization/StringTableCore.h"
-#include "Internationalization/StringTableRegistry.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "LDTestApprovedDisplay.h"
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -37,25 +34,6 @@ FLDDemoContentDefinitions WorldLabelFixtureContent()
     FLDDemoMonsterDefinition Scavenger;Scavenger.Id=TEXT("monster_scavenger");Scavenger.NativeId=uint8(ELDDemoMonsterId::MonsterScavenger);Content.Monsters.Add(Scavenger);
     FLDDemoMonsterDefinition Guardian;Guardian.Id=TEXT("monster_guardian");Guardian.NativeId=uint8(ELDDemoMonsterId::MonsterGuardian);Content.Monsters.Add(Guardian);
     return Content;
-}
-bool WorldLabelRegisterFixtureTable(FAutomationTestBase& Test)
-{
-    if(!LDTestApprovedDisplay::Names(Test,WorldLabelFixtureNames)){return false;}
-    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(WorldLabelFixtureTable.ToString());
-    for(const TCHAR* Id:WorldLabelFixtureIds)
-    {
-        const FString* Name=WorldLabelFixtureNames.Find(Id);
-        if(!Name){Test.AddError(FString::Printf(TEXT("The approved catalog has no display name for %s."),Id));return false;}
-        const FString Key=FString(Id)+TEXT(".name");
-        // Development game targets also compile these tests; only editor builds have the dev-notes overload.
-#if WITH_EDITORONLY_DATA
-        Table->SetSourceString(FTextKey(*Key),*Name,FString());
-#else
-        Table->SetSourceString(FTextKey(*Key),*Name);
-#endif
-    }
-    FStringTableRegistry::Get().RegisterStringTable(WorldLabelFixtureTable,Table);
-    return true;
 }
 FLDObservedStatus WorldLabelStatus(ELDDemoStatusId Id,int64 ExpiresAtServerMs,uint8 Stacks=1)
 {FLDObservedStatus Status;Status.StatusId=uint8(Id);Status.ExpiresAtServerMs=ExpiresAtServerMs;Status.Stacks=Stacks;return Status;}
@@ -92,8 +70,7 @@ FLDCombatOwnerView WorldLabelOwnCombat()
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsContenderNameTest,"Lockdown.Rules.WorldLabels.ContenderName",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsContenderNameTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     const FLDObservedUnitView Rival=WorldLabelRival();
     FLDLobbyView Lobby;FLDLobbyMember Member;Member.ContenderId=Rival.ContenderId;Member.Name=TEXT("玩家甲");Lobby.Members.Add(Member);
@@ -111,8 +88,7 @@ bool FLDWorldLabelsContenderNameTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsCampMemberNameTest,"Lockdown.Rules.WorldLabels.CampMemberName",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsCampMemberNameTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     const LDWorldLabels::FLabel Teacher=LDWorldLabels::Build(WorldLabelCampMember(ELDDemoMonsterId::MonsterGuardian),TEXT("玩家甲"),&Content,0.);
     TestEqualSensitive(TEXT("A camp member is labelled with its approved display name, never a roster name"),Teacher.Name,WorldLabelName(TEXT("monster_guardian")));
@@ -128,8 +104,7 @@ bool FLDWorldLabelsCampMemberNameTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsStatusLineTest,"Lockdown.Rules.WorldLabels.StatusLine",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsStatusLineTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     auto Status=[&Content](const FLDObservedUnitView& Unit,double SampledAtServerSec){return LDWorldLabels::Build(Unit,TEXT("玩家甲"),&Content,SampledAtServerSec).Status;};
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::RespawnProtection,11401));
@@ -161,8 +136,7 @@ bool FLDWorldLabelsStatusLineTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsWhitelistTest,"Lockdown.Rules.WorldLabels.Whitelist",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsWhitelistTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Root,12500));
     const LDWorldLabels::FLabel Label=LDWorldLabels::Build(Rival,TEXT("玩家甲"),&Content,10.);
@@ -194,8 +168,7 @@ bool FLDWorldLabelsWhitelistTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsHealthBarTest,"Lockdown.Rules.WorldLabels.HealthBar",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDWorldLabelsHealthBarTest::RunTest(const FString& Parameters)
 {
-    if(!WorldLabelRegisterFixtureTable(*this)){return false;}
-    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(WorldLabelFixtureTable);};
+    LDTestApprovedDisplay::FScopedTable FixtureNames;if(!FixtureNames.RegisterFixture(*this,WorldLabelFixtureTable,WorldLabelFixtureIds,WorldLabelFixtureNames)){return false;}
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     auto Labelled=[&Content](const FLDObservedUnitView& Unit){return LDWorldLabels::Build(Unit,TEXT("玩家甲"),&Content,10.);};
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Health.CurrentP2=15000;Rival.Health.MaxP2=60000;
@@ -370,11 +343,8 @@ bool FLDWorldLabelsSegmentedTrailTest::RunTest(const FString& Parameters)
     // Wall-hugging occlusion (#341 review): a static wall immediately in front of the character (within the final 4% of
     // the camera-to-chest ray, Hit.Time > 0.96) still triggers the silhouette, while pawns/movable proxies do not.
     {
-        const auto WorldValues=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-        UWorld* OccWorld=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&WorldValues);
+        FLDTestWorld OccFixture(false,LDTestWorld::Bare().CreatePhysicsScene(true));UWorld* OccWorld=OccFixture.World;
         if(!TestNotNull(TEXT("Occlusion physics fixture world"),OccWorld)){return false;}
-        ON_SCOPE_EXIT{OccWorld->DestroyWorld(false);};
 
         const FVector CamPos(0.,-2000.,1200.);
         const FVector UnitFeet(0.,0.,0.);

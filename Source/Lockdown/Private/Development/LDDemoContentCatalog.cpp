@@ -25,6 +25,11 @@ int32 FLDDemoContentDefinitions::StatDesignIndex(const FString& StatId) const
         { return Stat->Id.Equals(StatId, ESearchCase::IgnoreCase); });
 }
 
+template <typename RowType> static const RowType* FindContentRow(const TArray<RowType>& Rows, FStringView Id)
+{ return Rows.FindByPredicate([Id](const RowType& Row) { return FStringView(Row.Id).Equals(Id, ESearchCase::IgnoreCase); }); }
+const FLDDemoCardDefinition* FLDDemoContentDefinitions::FindCard(FStringView Id) const { return FindContentRow(Cards, Id); }
+const FLDDemoAbilityDefinition* FLDDemoContentDefinitions::FindAbility(FStringView Id) const { return FindContentRow(Abilities, Id); }
+
 const FLDDemoDisplayDefinition* FLDDemoContentDefinitions::FindDisplay(const FString& Id) const
 {
     if (DisplayIndexedRows != Display.Num())

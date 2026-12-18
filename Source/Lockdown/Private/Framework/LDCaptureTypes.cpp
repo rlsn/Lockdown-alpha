@@ -379,8 +379,7 @@ FString LDCapture::StyleTitle(const FLDResultBuild& Build, const FLDDemoContentD
         const FLDResultBuildActive* Active = Build.Actives.FindByPredicate([Slot](const FLDResultBuildActive& Each) { return Each.Slot == Slot; });
         if (!Active) { continue; }
         const FString ActiveId = Active->DefinitionId.ToString();
-        const FLDDemoAbilityDefinition* Ability = Content.Abilities.FindByPredicate([&ActiveId](const FLDDemoAbilityDefinition& Each)
-            { return Each.Id == ActiveId; });
+        const FLDDemoAbilityDefinition* Ability = Content.FindAbility(ActiveId);
         if (!Ability) { continue; }
         TArray<FName> Installed;
         TArray<ELDDemoElement> Elements;

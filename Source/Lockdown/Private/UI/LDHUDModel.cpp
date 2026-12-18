@@ -29,6 +29,7 @@
 #include "Combat/LDMilestones.h"
 #include "Combat/LDGroundLanding.h"
 #include "Region/LDMapRegistry.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Internationalization/Regex.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
@@ -104,42 +105,6 @@ void HudReportMissingText(const FString& Id)
     bool bAlready=false;Reported.Add(Id,&bAlready);
     if(!bAlready){UE_LOG(LogLDUI,Error,TEXT("LD_HUD_DISPLAY_TEXT_MISSING %s: the approved DemoContent display text is not registered; showing the stable id."),*Id);}
 }
-const TCHAR* HudStatusContentId(uint8 Id)
-{
-    switch(static_cast<ELDDemoStatusId>(Id))
-    {
-    case ELDDemoStatusId::Root: return TEXT("root");
-    case ELDDemoStatusId::Shield: return TEXT("shield");
-    case ELDDemoStatusId::CampReturning: return TEXT("camp_returning");
-    case ELDDemoStatusId::CampEnraged: return TEXT("camp_enraged");
-    case ELDDemoStatusId::CampGuarding: return TEXT("camp_guarding");
-    case ELDDemoStatusId::RespawnProtection: return TEXT("respawn_protection");
-    case ELDDemoStatusId::Slow: return TEXT("slow");
-    case ELDDemoStatusId::StatBoost: return TEXT("stat_boost");
-    case ELDDemoStatusId::Exposed: return TEXT("exposed");
-    case ELDDemoStatusId::Taunt: return TEXT("taunt");
-    case ELDDemoStatusId::Disarm: return TEXT("disarm");
-    case ELDDemoStatusId::Stun: return TEXT("stun");
-    case ELDDemoStatusId::Empowered: return TEXT("empowered");
-    case ELDDemoStatusId::Knockback: return TEXT("knockback");
-    case ELDDemoStatusId::Silence: return TEXT("silence");
-    case ELDDemoStatusId::Burn: return TEXT("burn");
-    case ELDDemoStatusId::AttackSlowed: return TEXT("attack_slowed");
-    case ELDDemoStatusId::Wet: return TEXT("wet");
-    case ELDDemoStatusId::Electrified: return TEXT("electrified");
-    case ELDDemoStatusId::Braced: return TEXT("braced");
-    case ELDDemoStatusId::Chilled: return TEXT("chilled");
-    case ELDDemoStatusId::Rotten: return TEXT("rotten");
-    case ELDDemoStatusId::ControlGuarded: return TEXT("control_guarded");
-    case ELDDemoStatusId::PushResist: return TEXT("push_resist");
-    case ELDDemoStatusId::FlopReady: return TEXT("flop_ready");
-    case ELDDemoStatusId::LockFree: return TEXT("lock_free");
-    case ELDDemoStatusId::Juggled: return TEXT("juggled");
-    case ELDDemoStatusId::Shattered: return TEXT("shattered");
-    case ELDDemoStatusId::Tethered: return TEXT("tethered");
-    default: return nullptr;
-    }
-}
 int64 HudWholePoints(int64 P2,bool bRoundUp)
 {
     return bRoundUp&&P2>0?(P2+99)/100:P2>=0?P2/100:-((-P2)/100);
@@ -193,12 +158,12 @@ FString LDHUD::ContentIconId(const FLDDemoContentDefinitions* Content,const FStr
 }
 FString LDHUD::StatusName(const FLDDemoContentDefinitions* Content,uint8 StatusId)
 {
-    const TCHAR* Id=HudStatusContentId(StatusId);
+    const TCHAR* Id=LDLog::StatusId(StatusId);
     return Id?ContentName(Content,Id):FString::Printf(TEXT("未知状态 #%d"),StatusId);
 }
 FString LDHUD::StatusIconId(const FLDDemoContentDefinitions* Content,uint8 StatusId)
 {
-    const TCHAR* Id=HudStatusContentId(StatusId);
+    const TCHAR* Id=LDLog::StatusId(StatusId);
     return Id?ContentIconId(Content,Id):FString();
 }
 bool LDHUD::StatusIsHardControl(uint8 StatusId)
@@ -771,7 +736,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                         Add(bFlag?LDTerms::MiniFlagWon(Who(Goal.Winner)):bEscort?LDTerms::EscortWon(Who(Goal.Winner)):LDTerms::ArenaWon(Who(Goal.Winner)),bOwn);
                         if(bOwn&&!Shown.IsEmpty())
                         {
-                            Shown.Last().RewardEvent=FName(bFlag?TEXT("mini_flag"):bEscort?TEXT("escort"):TEXT("arena"));
+                            Shown.Last().RewardEvent=FName(bFlag?LDFieldRewardEvent::MiniFlag:bEscort?LDFieldRewardEvent::Escort:LDFieldRewardEvent::Arena);
                             Shown.Last().RewardSerial=bFlag?(uint64(Goal.Serial)|uint64(Goal.Slot)<<8):uint64(Goal.Serial);
                         }
                     }
@@ -929,7 +894,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     {
         if(Line.MarkerKind!=ELDFieldMarkerKind::None)
         {
-            const FName Event=Line.MarkerKind==ELDFieldMarkerKind::High?FName(TEXT("camp_marker_high")):FName(TEXT("camp_marker_elite"));
+            const FName Event(Line.MarkerKind==ELDFieldMarkerKind::High?LDFieldRewardEvent::CampMarkerHigh:LDFieldRewardEvent::CampMarkerElite);
             const FLDFieldRewardView* Reward=OwnReward(Event,Line.MarkerSegment);
             const bool bHigh=Line.MarkerKind==ELDFieldMarkerKind::High;
             Line.Text=Reward?LDTerms::CampMarkOwnClaim(bHigh,Reward->Points):LDTerms::CampMarkTaken(bHigh);Line.bSelf=Reward!=nullptr;
@@ -950,7 +915,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
         if(bOwn)
         {
             // The receipt's own numbers; until it is seen, the content's.
-            const FLDFieldRewardView* Reward=OwnReward(FName(TEXT("airdrop")),Line.AirdropClaimSerial);
+            const FLDFieldRewardView* Reward=OwnReward(FName(LDFieldRewardEvent::Airdrop),Line.AirdropClaimSerial);
             const FLDDemoContentParameters* P=In.Content?&In.Content->Parameters:nullptr;
             Line.Text=LDTerms::AirdropOwnClaim(Reward?Reward->XP:P?P->AirdropRewardXP:0,Reward?Reward->Points:P?P->AirdropRewardPoints:0);
         }
@@ -2861,7 +2826,7 @@ LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttribute
         Stats.AttackSpeedP2=Rate.Denominator>0&&Rate.Numerator>0&&Rate.Numerator<=MAX_int64/10000
             ?Rate.Numerator*10000/Rate.Denominator:0;
         // (every flat term) x (1 + every ratio term), unclamped, like Combat's 千斤重锤.
-        const auto R=[](const FLDDemoRational& V){return V.Denominator>0?double(V.Numerator)/double(V.Denominator):0.;};
+        const auto R=[](const FLDDemoRational& V){return V.ToDouble();};
         const double Flat=R(AttackSpeed->Base)+R(AttackSpeed->Level)+R(AttackSpeed->Choices)+R(AttackSpeed->Cards)+R(AttackSpeed->Dev)+R(AttackSpeed->Temporary);
         const double Ratio=1.+R(AttackSpeed->PercentBonus)+R(AttackSpeed->DevPercent)+R(AttackSpeed->TemporaryPercent);
         const double Uncapped=Flat*Ratio;
@@ -3051,7 +3016,7 @@ LDHUD::FActiveCardView LDHUD::ActiveCard(FName DefinitionId,const FLDDemoContent
     Card.Name=ContentName(Content,Id);
     Card.Glyph=IconGlyph(Card.Name);
     const FLDDemoDisplayDefinition* Display=Content?Content->FindDisplay(Id):nullptr;
-    const FLDDemoAbilityDefinition* Ability=Content?Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& D){return D.Id==Id;}):nullptr;
+    const FLDDemoAbilityDefinition* Ability=Content?Content->FindAbility(Id):nullptr;
     if(Display){Card.IconId=Display->IconId;}
     if(!Ability||!Display)
     {
@@ -3102,30 +3067,10 @@ bool LDHUD::AppliedStatFeedback(const FLDBuildReceipt& Receipt,uint32 Match,uint
 }
 TArray<LDHUD::FStatEffectView> LDHUD::StatEffects(const FLDDemoStatDefinition& Stat,const TArray<FLDCombatAttributeRowView>& Attributes)
 {
-    // The projected attribute each per-point bonus adds to (ratios add to their attribute's percent term).
-    const auto Target=[](ELDDemoBonusStat Bonus)
-    {
-        switch(Bonus)
-        {
-        case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-        case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-        case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-
-        case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-        case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-        case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-        case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-        case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-        case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-        case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-        case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-        }
-        return ELDProjectedAttribute::Count;
-    };
     TArray<FStatEffectView> Effects;
     for(const FLDDemoStatBonus& Bonus:Stat.PerPoint)
     {
-        const uint8 Attribute=uint8(Target(Bonus.Stat));
+        const uint8 Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stat));
         const FLDCombatAttributeRowView* Row=Attributes.FindByPredicate([Attribute](const FLDCombatAttributeRowView& R){return R.Attribute==Attribute;});
         FLDCombatAttributeRowView Named;Named.Attribute=Attribute;
         FStatEffectView& Effect=Effects.AddDefaulted_GetRef();
@@ -3144,24 +3089,6 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
     FStatHoverPreview Out;
     const int32 Step=FMath::Max(1,AddStep);
     const FString StatName=ContentName(&Content,Stat.Id);
-    const auto Target=[](ELDDemoBonusStat Bonus)
-    {
-        switch(Bonus)
-        {
-        case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-        case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-        case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-        case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-        case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-        case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-        case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-        case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-        case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-        case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-        case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-        }
-        return ELDProjectedAttribute::Count;
-    };
 
     // Reuse authoritative LDAttributeProjection::Project + ApplyTemporary so CritChance probability points (0% -> 0.4%),
     // percentage multipliers (ADBonusRatio / APBonusRatio / Y13 ArmorToHp), rounding and catalog caps match authority 100%.
@@ -3291,7 +3218,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
     TArray<ELDProjectedAttribute,TInlineAllocator<6>> ShownAttrs;
     for(const FLDDemoStatBonus& Bonus:Stat.PerPoint)
     {
-        const ELDProjectedAttribute AttrEnum=Target(Bonus.Stat);
+        const ELDProjectedAttribute AttrEnum=LDAttributeProjection::BonusAttribute(Bonus.Stat);
         if(AttrEnum==ELDProjectedAttribute::Count||ShownAttrs.Contains(AttrEnum)){continue;}
         ShownAttrs.Add(AttrEnum);
         const uint8 AttrId=uint8(AttrEnum);
@@ -3327,12 +3254,12 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             continue;
         }
         // Fallback when no catalog snapshot was supplied: mirror LDAttributeProjection's exact Flat*Ratio + CritChance flat + bounds.
-        auto ToDouble=[](const FLDDemoRational& R){return R.Denominator>0?double(R.Numerator)/double(R.Denominator):0.;};
+        auto ToDouble=[](const FLDDemoRational& R){return R.ToDouble();};
         double Flat=ToDouble(Row->Base)+ToDouble(Row->Level)+ToDouble(Row->Choices)+ToDouble(Row->Cards)+ToDouble(Row->Dev)+ToDouble(Row->Temporary);
         double Ratio=1.+ToDouble(Row->PercentBonus)+ToDouble(Row->DevPercent)+ToDouble(Row->TemporaryPercent);
         for(const FLDDemoStatBonus& SameAttr:Stat.PerPoint)
         {
-            if(Target(SameAttr.Stat)!=AttrEnum){continue;}
+            if(LDAttributeProjection::BonusAttribute(SameAttr.Stat)!=AttrEnum){continue;}
             if(SameAttr.Stat==ELDDemoBonusStat::CritChanceBonusRatio){Flat+=double(SameAttr.Amount*int64(Step))/10000.;}
             else if(CardRatioStat(SameAttr.Stat)){Ratio+=double(SameAttr.Amount*int64(Step))/10000.;}
             else if(CardRationalStat(SameAttr.Stat)){Flat+=ToDouble({SameAttr.Cm.Numerator*int64(Step),SameAttr.Cm.Denominator});}
@@ -3707,7 +3634,7 @@ const FLDDemoCardDefinition* LDHUD::CardDefinitionOf(const FLDDemoContentDefinit
 {
     if(!Content||KeyOrId.IsNone()){return nullptr;}
     const FString Id=CardDefinition(KeyOrId).ToString();
-    return Content->Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row){return Row.Id==Id;});
+    return Content->FindCard(Id);
 }
 int32 LDHUD::OwnedCopies(const FLDProgressionView& Progression,FName Definition)
 {
@@ -3966,7 +3893,7 @@ LDHUD::FCardConnections LDHUD::CardConnections(FName Key,const FLDProgressionVie
     for(const FLDActiveSlotView& Active:Progression.Actives)
     {
         const FString Id=Active.DefinitionId.ToString();
-        const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& Row){return Row.Id==Id;});
+        const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
         if(Ability&&(Ability->VocabMask&Definition->VocabMask)!=0){Out.Actives.AddUnique(Active.DefinitionId);}
     }
     for(const FLDCardInstanceView& Owned:Progression.Cards)
@@ -4022,7 +3949,7 @@ FString LDHUD::StoredPlaceText(FName Key,const FLDProgressionView& Progression,c
 }
 namespace
 {
-double HudCm(const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;}
+double HudCm(const FLDDemoRational& Value){return Value.ToDouble();}
 // RatioBp of StatP2, as the card text reads a coefficient.
 int64 HudRatioTerm(int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);}
 ELDDemoElement HudCraftElement(ELDDemoEffectOp Op)
@@ -4173,32 +4100,31 @@ const FLDDemoAbilityDefinition* LDHUD::CraftedAbility(const FLDDemoContentDefini
 {
     if(!Content||Active.IsNone()){return nullptr;}
     const FString Id=Active.ToString();
-    const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& Row){return Row.Id==Id;});
+    const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
     return Ability;
+}
+LDHUD::FInstalledBuild LDHUD::InstalledBuild(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content)
+{
+    FInstalledBuild Out;
+    if(!Progression.bValid||Active.IsNone()){return Out;}
+    for(const FLDCardInstanceView& Owned:Progression.Cards)
+    {
+        if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Active){continue;}
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Owned.DefinitionId);
+        if(!Definition||Definition->Form!=ELDCardForm::Build){continue;}
+        Out.Cards.Add(Owned.DefinitionId);
+        Out.Elements.Add(Owned.Target.Element);
+        Out.Definitions.Add(Definition);
+    }
+    return Out;
 }
 TArray<FName> LDHUD::InstalledBuildCards(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content)
 {
-    TArray<FName> Out;
-    if(!Progression.bValid||Active.IsNone()){return Out;}
-    for(const FLDCardInstanceView& Owned:Progression.Cards)
-    {
-        if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Active){continue;}
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Owned.DefinitionId);
-        if(Definition&&Definition->Form==ELDCardForm::Build){Out.Add(Owned.DefinitionId);}
-    }
-    return Out;
+    return InstalledBuild(Progression,Active,Content).Cards;
 }
 TArray<ELDDemoElement> LDHUD::InstalledBuildElements(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content)
 {
-    TArray<ELDDemoElement> Out;
-    if(!Progression.bValid||Active.IsNone()){return Out;}
-    for(const FLDCardInstanceView& Owned:Progression.Cards)
-    {
-        if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Active){continue;}
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Owned.DefinitionId);
-        if(Definition&&Definition->Form==ELDCardForm::Build){Out.Add(Owned.Target.Element);}
-    }
-    return Out;
+    return InstalledBuild(Progression,Active,Content).Elements;
 }
 bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
 {
@@ -4207,10 +4133,8 @@ bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
 }
 const FLDDemoEffectDefinition* LDHUD::SkillCardEffect(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content,ELDDemoEffectOp Op)
 {
-    for(const FName Card:InstalledBuildCards(Progression,Active,Content))
+    for(const FLDDemoCardDefinition* Definition:InstalledBuild(Progression,Active,Content).Definitions)
     {
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
-        if(!Definition){continue;}
         if(const FLDDemoEffectDefinition* Found=Definition->Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==Op;}))
         {return Found;}
     }
@@ -4386,8 +4310,8 @@ const FLDDemoRecipeDefinition* LDHUD::SlotRecipe(const FLDDemoContentDefinitions
 {
     const FLDDemoAbilityDefinition* Crafted=DefinitionId.IsNone()?nullptr:CraftedAbility(Content,DefinitionId);
     if(!Crafted||!Progression){return nullptr;}
-    const TArray<FName> Cards=InstalledBuildCards(*Progression,DefinitionId,Content);
-    return Cards.IsEmpty()?nullptr:LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards,InstalledBuildElements(*Progression,DefinitionId,Content));
+    const FInstalledBuild Held=InstalledBuild(*Progression,DefinitionId,Content);
+    return Held.Cards.IsEmpty()?nullptr:LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Held.Cards,Held.Elements);
 }
 LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
 {
@@ -4396,14 +4320,15 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     Out.BaseIconId=ContentIconId(Content,DefinitionId.ToString());
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,DefinitionId);
     if(!Crafted||!Progression){return Out;}
-    const TArray<FName> Cards=InstalledBuildCards(*Progression,DefinitionId,Content);
-    if(const FLDDemoRecipeDefinition* Recipe=SlotRecipe(Content,Progression,DefinitionId))
-    {Out.BaseIconId=ContentIconId(Content,Recipe->Id);Out.bRecipe=true;}
-    TArray<const FLDDemoCardDefinition*> Definitions;
-    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(Content,Card));}
-    if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions))
+    const FInstalledBuild Held=InstalledBuild(*Progression,DefinitionId,Content);
+    if(!Held.Cards.IsEmpty())
+    {
+        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Held.Cards,Held.Elements))
+        {Out.BaseIconId=ContentIconId(Content,Recipe->Id);Out.bRecipe=true;}
+    }
+    if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Held.Definitions))
     {Out.EmblemIconId=ContentIconId(Content,Main->Id);Out.EmblemGlyph=IconGlyph(ContentName(Content,Main->Id));}
-    Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
+    Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
     if(LDUIIcons::IsPendingArt(Out.BaseIconId)){Out.BaseIconId=DeliveryPlaceholderIcon(Crafted->Target.Mode);}
     return Out;
 }
@@ -4423,20 +4348,20 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
-    const TArray<FName> Cards=InstalledBuildCards(Progression,DefinitionId,&Content);
+    const FInstalledBuild Held=InstalledBuild(Progression,DefinitionId,&Content);
+    const TArray<FName>& Cards=Held.Cards;
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
     const bool bTactical=IsNonAttack(Progression,DefinitionId);
     const LDMilestones::FStatPoints Points=OwnMilestonePoints(Progression,Content);
     const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,bTactical,OwnerFinal.GetPtrOrNull(),
-        nullptr,InstalledBuildElements(Progression,DefinitionId,&Content),&Points);
+        nullptr,Held.Elements,&Points);
     if(!Terms.bValid){return FLDObservedCastView();}
-    TArray<const FLDDemoCardDefinition*> Definitions;
-    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
+    const TArray<const FLDDemoCardDefinition*>& Definitions=Held.Definitions;
     const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
         Stats.ResistP2);
     // 二阶形态 (Phase 2E): the same read Combat publishes (LDSkillCraft::SkillEvolved) over the own cards on this skill.
     TArray<const FLDDemoRecipeDefinition*> Completed;
-    LDSkillCraft::MatchRecipes(Content.Recipes,Crafted->Target.Mode,Cards,InstalledBuildElements(Progression,DefinitionId,&Content),Completed);
+    LDSkillCraft::MatchRecipes(Content.Recipes,Crafted->Target.Mode,Cards,Held.Elements,Completed);
     const bool bEvolved=Cards.Num()>=2&&LDSkillCraft::HasEvolvedPairOf(Cards,Completed);
     if(Authority&&Authority->DefinitionId==DefinitionId)
     {
@@ -4678,8 +4603,9 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     FDamageBreakdown Out;
     const FLDDemoAbilityDefinition* Ability=CraftedAbility(&Content,Active);
     if(!Ability||!Build.bValid||IsNonAttack(Build,Active)){return Out;}
-    const TArray<FName> Cards=InstalledBuildCards(Build,Active,&Content);
-    const TArray<ELDDemoElement> Elements=InstalledBuildElements(Build,Active,&Content);
+    const FInstalledBuild Installed=InstalledBuild(Build,Active,&Content);
+    const TArray<FName>& Cards=Installed.Cards;
+    const TArray<ELDDemoElement>& Elements=Installed.Elements;
     const TOptional<FLDProjectedAttributes> Final=HudFinalOf(Stats);
     FCardStats Plain=Stats;Plain.DamageFactorBp=10000;
     const FLDDemoContentParameters& P=Content.Parameters;
@@ -4877,7 +4803,7 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
             case ELDDemoEffectOp::ProjectileFlightAmp:
                 if(bHere&&Effect.RatioBp>0)
                 {
-                    const double StepCm=Effect.DistanceCm.Denominator>0?double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator):0.;
+                    const double StepCm=Effect.DistanceCm.ToDouble();
                     FlightAmpBp+=Effect.SecondaryRatioBp;FlightCard=Instance.DefinitionId;
                     FlightDetail=FString::Printf(TEXT("飞满 %s 米"),*HudMeters(StepCm*double((Effect.SecondaryRatioBp+Effect.RatioBp-1)/Effect.RatioBp)));
                 }
@@ -4970,7 +4896,7 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     if(!Build.bValid||Stats.ADP2<=0||!Final.IsSet()){return Out;}
     const FLDDemoContentParameters& P=Content.Parameters;
     const auto Share=[](int64 Value,int64 Bp){return Value/10000*Bp+Value%10000*Bp/10000;};
-    const auto Rate=[](const FLDDemoRational& V){return V.Denominator>0?double(V.Numerator)/double(V.Denominator):0.;};
+    const auto Rate=[](const FLDDemoRational& V){return V.ToDouble();};
     const auto Name=[&Content](FName Id){return ContentName(&Content,Id.ToString());};
     // The installed body cards, one entry per copy, their fixed amounts grown with the level as the authority grows them.
     struct FHeld{FName Card;const FLDDemoCardDefinition* Definition=nullptr;FLDDemoEffectDefinition Effect;};
@@ -6149,8 +6075,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::OvercapExtraHit:
         {
-            const double Threshold=Effect.ExtraDistanceCm.Denominator>0?double(Effect.ExtraDistanceCm.Numerator)/double(Effect.ExtraDistanceCm.Denominator):0.;
-            const double Step=Effect.StepRate.Denominator>0?double(Effect.StepRate.Numerator)/double(Effect.StepRate.Denominator):0.;
+            const double Threshold=Effect.ExtraDistanceCm.ToDouble();
+            const double Step=Effect.StepRate.ToDouble();
             const FString First=HudDecimal(Threshold+Step);
             const FString Mallet=ContentName(Content,TEXT("card_heavy_mallet"));
             const int64 PerStep=N*Effect.RatioBp;
@@ -6906,8 +6832,9 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         if(Row.Active.IsNone()){Row.Fit=ECraftFit::Empty;Row.Reason=CraftFitText(Row.Fit);continue;}
         Row.bDefault=bDefault&&Default.Active==Row.Active;
         const FLDDemoAbilityDefinition* Host=CraftedAbility(Content,Row.Active);
-        const TArray<FName> Held=InstalledBuildCards(Progression,Row.Active,Content);
-        Row.Name=Host?CraftedName(*Content,*Host,Held,InstalledBuildElements(Progression,Row.Active,Content)):ContentName(Content,Row.Active.ToString());
+        const FInstalledBuild HeldBuild=InstalledBuild(Progression,Row.Active,Content);
+        const TArray<FName>& Held=HeldBuild.Cards;
+        Row.Name=Host?CraftedName(*Content,*Host,Held,HeldBuild.Elements):ContentName(Content,Row.Active.ToString());
         if(!Host){Row.Fit=ECraftFit::Fixed;Row.Reason=CraftFitText(Row.Fit);continue;}
         // The server's install rule (ApplyInstallCard), reason and all.
         const ELDDemoElement Picked=Element!=ELDDemoElement::None||Definition->ChooseElements.IsEmpty()?Element:Definition->ChooseElements[0];
@@ -6918,7 +6845,7 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         TArray<FName> With=Held;With.Add(Id);
         // The elements each copy holds, the new one with the element it would take: a recipe that asks for one completes here
         // exactly as on the server.
-        TArray<ELDDemoElement> HeldElements=InstalledBuildElements(Progression,Row.Active,Content);
+        TArray<ELDDemoElement> HeldElements=HeldBuild.Elements;
         HeldElements.SetNum(Held.Num());
         TArray<ELDDemoElement> WithElements=HeldElements;WithElements.Add(Picked);
         const bool bNonAttack=IsNonAttack(Progression,Row.Active);
@@ -6992,9 +6919,7 @@ uint8 LDHUD::SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgr
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,DefinitionId);
     if(!Crafted||!Progression){return 0;}
     // ELDDemoElement and the combat element share their numbers (1 fire .. 5 rot). The main element, as observers see it.
-    TArray<const FLDDemoCardDefinition*> Definitions;
-    for(const FName Card:InstalledBuildCards(*Progression,DefinitionId,Content)){Definitions.Add(CardDefinitionOf(Content,Card));}
-    return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
+    return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(InstalledBuild(*Progression,DefinitionId,Content).Definitions)));
 }
 FString LDHUD::DeliveryName(ELDDemoTargetMode Mode)
 {
@@ -7035,15 +6960,14 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
     const FLDDemoAbilityDefinition* Held=CraftedAbility(Content,Current);
     if(!Current.IsNone()&&!Held){return Out;}
     Out.bShown=true;
+    const FLDGrowthBuild Build=LDProgression::BuildFromView(*Content,Progression);
     // An empty slot past the unlocked ones waits for its rest (R1 W, R2 E); a held delivery can always be swapped.
-    if(Current.IsNone()&&Slot>=LDProgression::UnlockedSlots(*Content,LDProgression::BuildFromView(*Content,Progression)))
+    if(Current.IsNone()&&Slot>=LDProgression::UnlockedSlots(*Content,Build))
     {
         Out.bLocked=true;
         Out.UnlockRest=Slot;
         return Out;
     }
-    const TArray<FName> Installed=InstalledBuildCards(Progression,Current,Content);
-    const TArray<ELDDemoElement> InstalledElements=InstalledBuildElements(Progression,Current,Content);
     const FLDActiveSlotView* HeldSlot=Progression.Actives.FindByPredicate([Slot](const FLDActiveSlotView& Row){return Row.Slot==Slot;});
     const bool bNonAttack=HeldSlot&&HeldSlot->bNonAttack;
     for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
@@ -7054,57 +6978,29 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
         FDeliveryOption& Option=Out.Options.AddDefaulted_GetRef();
         Option.Mode=Mode;Option.Row=Row;Option.Name=DeliveryName(Mode);Option.IconId=ContentIconId(Content,Row.ToString());
         Option.bCurrent=Row==Current;
-        if(Option.bCurrent){Option.Keep=Installed;continue;}
-        for(const FName Card:Installed)
+        if(Option.bCurrent){Option.Keep=InstalledBuildCards(Progression,Current,Content);continue;}
+        // The server's own swap (LDProgression::SwapSlotDelivery): the cards the new row carries move over, the rest and the
+        // ones left missing a term go back, then the last movers until the skill is legal (a cost past the bar never sends a
+        // card back: it folds into cooldown, LDSkillCraft::FoldOverBar).
+        FLDGrowthBuild After;FName Replaced;TArray<uint16> Reclaimed;
+        if(LDProgression::SwapSlotDelivery(*Content,Build,Slot,Row,After,Replaced,Reclaimed)!=ELDGrowthReason::None){continue;}
+        for(const FLDCardInstanceView& Owned:Progression.Cards)
         {
-            const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
-            if(Definition&&LDSkillCraft::Fits(Mode,*Definition)){Option.Keep.Add(Card);}
-            else{Option.Back.Add(Card);}
-        }
-        // A kept card that misses a term there goes back next, the offender first (the server's ProgressionReclaimDependents).
-        for(;;)
-        {
-            TArray<const FLDDemoCardDefinition*> Kept;
-            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
-            int32 Offending=INDEX_NONE;
-            LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack);
-            if(!Option.Keep.IsValidIndex(Offending)){break;}
-            Option.Back.Add(Option.Keep[Offending]);
-            Option.Keep.RemoveAt(Offending);
-        }
-        // Then, as the server's fallback pass does (ApplySetDelivery), the last movers go back first until the skill is legal
-        // (a cost past the bar never sends a card back: it folds into cooldown, LDSkillCraft::FoldOverBar).
-        const auto KeptLegal=[&]()
-        {
-            TArray<const FLDDemoCardDefinition*> Kept;
-            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
-            int32 Offending=INDEX_NONE;
-            return LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack);
-        };
-        while(!Option.Keep.IsEmpty()&&!KeptLegal())
-        {
-            Option.Back.Insert(Option.Keep.Pop(),0);
+            const FLDDemoCardDefinition* Definition=Reclaimed.Contains(Owned.Serial)?CardDefinitionOf(Content,Owned.DefinitionId):nullptr;
+            if(Definition&&Definition->Form==ELDCardForm::Build){Option.Back.Add(Owned.DefinitionId);}
         }
         // The kept cards' cost past the bar, as the compile folds it (LDSkillCraft::FoldOverBar's one formula; the component
-        // copies of the recipes they complete there pay no craft_cost momentum, LDSkillCraft::CardWaivers). A kept copy holds
-        // the element of the next installed copy of its card.
+        // copies of the recipes they complete there pay no craft_cost momentum, LDSkillCraft::CardWaivers).
         TArray<const FLDDemoCardDefinition*> KeptCards;
         TArray<ELDDemoElement> KeptElements;
-        TArray<bool> Used;Used.Init(false,Installed.Num());
-        for(const FName Card:Option.Keep)
+        for(const FLDCardInstance& Card:After.Cards)
         {
-            const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
-            if(!Definition){continue;}
+            if(Card.Target.Kind!=ELDCardTargetKind::Skill||Card.Target.Active!=Row){continue;}
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card.Id);
+            if(!Definition||Definition->Form!=ELDCardForm::Build){continue;}
+            Option.Keep.Add(Card.Id);
             KeptCards.Add(Definition);
-            ELDDemoElement Element=ELDDemoElement::None;
-            for(int32 Index=0;Index<Installed.Num();++Index)
-            {
-                if(Used[Index]||Installed[Index]!=Card){continue;}
-                Used[Index]=true;
-                Element=InstalledElements.IsValidIndex(Index)?InstalledElements[Index]:ELDDemoElement::None;
-                break;
-            }
-            KeptElements.Add(Element);
+            KeptElements.Add(Card.Target.Element);
         }
         TArray<bool> Waived;
         LDSkillCraft::CardWaivers(Content->Recipes,Mode,KeptCards,KeptElements,Waived);
@@ -7159,20 +7055,17 @@ LDHUD::FNonAttackToggle LDHUD::NonAttackToggle(const FLDProgressionView& Progres
 }
 FString LDHUD::FieldRewardEventName(FName Event)
 {
-    if(Event==FName(TEXT("airdrop"))){return LDTerms::Airdrop;}
-    if(Event==FName(TEXT("boss"))){return LDTerms::Boss;}
-    if(Event==FName(TEXT("camp_marker_high"))){return LDTerms::FieldRewardHighCamp;}
-    if(Event==FName(TEXT("camp_marker_elite"))){return LDTerms::FieldRewardEliteCamp;}
-    if(Event==FName(TEXT("bounty"))){return TEXT("终结上热搜");}
-    if(Event==FName(TEXT("mini_flag"))){return LDTerms::MiniFlag;}
-    if(Event==FName(TEXT("arena"))){return LDTerms::Arena;}
-    if(Event==FName(TEXT("arena_floor"))){return FString(LDTerms::Arena)+TEXT("保底");}
-    if(Event==FName(TEXT("point_orb"))){return TEXT("属性回血球");}
-    if(Event==FName(TEXT("escort"))){return LDTerms::EscortBox;}
-    if(Event==FName(TEXT("cold_locker"))){return LDTerms::ColdLocker;}
-    if(Event==FName(TEXT("locker"))){return LDTerms::Locker;}
-    if(Event==FName(TEXT("peddler"))){return LDTerms::Peddler;}
-    if(Event==FName(TEXT("camp_commission"))){return LDTerms::Commission;}
+    namespace RewardEvents=LDFieldRewardEvent;
+    static const TPair<const TCHAR*,FString> Named[]={
+        {RewardEvents::Airdrop,LDTerms::Airdrop},{RewardEvents::Boss,LDTerms::Boss},{RewardEvents::CampMarkerHigh,LDTerms::FieldRewardHighCamp},
+        {RewardEvents::CampMarkerElite,LDTerms::FieldRewardEliteCamp},{RewardEvents::Bounty,TEXT("终结上热搜")},{RewardEvents::MiniFlag,LDTerms::MiniFlag},
+        {RewardEvents::Arena,LDTerms::Arena},{RewardEvents::ArenaFloor,FString(LDTerms::Arena)+TEXT("保底")},{RewardEvents::PointOrb,TEXT("属性回血球")},
+        {RewardEvents::Escort,LDTerms::EscortBox},{RewardEvents::ColdLocker,LDTerms::ColdLocker},{RewardEvents::Locker,LDTerms::Locker},{RewardEvents::Peddler,LDTerms::Peddler},
+        {RewardEvents::CampCommission,LDTerms::Commission},{RewardEvents::FinalSpray,LDTerms::TurfGoalSpray}};
+    for(const TPair<const TCHAR*,FString>& Each:Named){if(Event==FName(Each.Key)){return Each.Value;}}
+    // Rain drops key their reward by segment (daily_airdrop_1..3); a camp affix clear by "<affix id>_<camp id>".
+    if(RewardEvents::DailyAirdropSegment(Event)>0){return LDTerms::DailyName(ELDDailyModifier::AirdropRain);}
+    if(const ELDCampAffix Affix=RewardEvents::CampAffixOf(Event);Affix!=ELDCampAffix::None){return LDTerms::AffixName(Affix);}
     return FString::Printf(TEXT("未知事件 %s"),*Event.ToString());
 }
 FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content)
@@ -7190,11 +7083,6 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
     }
     if(Parts.IsEmpty()){return FString();}
     return FieldRewardEventName(Reward.Event)+TEXT("：")+FString::Join(Parts,TEXT("，"));
-}
-bool LDHUD::FieldRewardInFeed(FName Event)
-{
-    return Event==FName(TEXT("airdrop"))||Event==FName(TEXT("boss"))||Event==FName(TEXT("camp_marker_high"))||Event==FName(TEXT("camp_marker_elite"))
-        ||Event==FName(TEXT("mini_flag"))||Event==FName(TEXT("arena"))||Event==FName(TEXT("escort"));
 }
 TArray<FLDFieldRewardView> LDHUD::NewFieldRewards(const FLDProgressionView& Progression,int32 Known)
 {
@@ -7553,26 +7441,7 @@ TArray<uint8> LDHUD::AttributeViewOrder()
 }
 namespace
 {
-// The projected attribute a stat bonus raises (Count for none).
-ELDProjectedAttribute HudBonusAttribute(ELDDemoBonusStat Bonus)
-{
-    switch(Bonus)
-    {
-    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
-    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
-    case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
-    case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
-    case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
-    case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
-    case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
-    case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
-    case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
-    default: return ELDProjectedAttribute::Count;
-    }
-}
-double HudValue(const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;}
+double HudValue(const FLDDemoRational& Value){return Value.ToDouble();}
 // What granted a temporary bonus, by its display name (天降外卖 for the airdrop's speed); a generic word for anything else.
 FString HudTemporaryName(const FLDDemoContentDefinitions* Content,FName Source)
 {
@@ -7630,7 +7499,7 @@ TArray<LDHUD::FTemporaryView> LDHUD::TemporaryViews(const FLDDemoContentDefiniti
         for(const FLDDemoStatBonus& Stat:Bonus.Stats){Parts.Add(StatLine(Stat));}
         Row.Effect=FString::Join(Parts,TEXT("、"));
         Row.LeftMs=Bonus.ExpiresAtMs-At;
-        Row.Attribute=uint8(HudBonusAttribute(Bonus.Stats[0].Stat));
+        Row.Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stats[0].Stat));
     }
     // The strongest live slow of each kind (LDTactical::StrongestSlowBp), with the time its row has left.
     const auto Slow=[&](const TArray<FLDCombatPreviewSlow>& Rows,ELDProjectedAttribute Attribute,const TCHAR* What)
@@ -7772,7 +7641,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             for(const FLDDemoStatDefinition* Stat:StatDefs)
             {
                 const int32 Count=StatPointsOf(View,FName(*Stat->Id));
-                const FLDDemoStatBonus* Bonus=Count>0?Stat->PerPoint.FindByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}):nullptr;
+                const FLDDemoStatBonus* Bonus=Count>0?Stat->PerPoint.FindByPredicate([&Place](const FLDDemoStatBonus& Each){return LDAttributeProjection::BonusAttribute(Each.Stat)==Place.Attribute;}):nullptr;
                 if(Bonus){Named.Add(FString::Printf(TEXT("%s %d × %s"),*ContentName(&Definitions,Stat->Id),Count,*HudBonusAmount(*Bonus).Replace(TEXT("+"),TEXT(""))));}
             }
             Row.Steps.Add({EStatSource::Points,Named.IsEmpty()?FString(TEXT("加点")):TEXT("加点 ")+FString::Join(Named,TEXT("、")),Points});
@@ -7786,7 +7655,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
                 if(!Card.IsInstalled()){continue;}
                 const FString StatId=CardStatId(&Definitions,Card.DefinitionId);
                 const FLDDemoStatDefinition* const* Stat=StatId.IsEmpty()?nullptr:StatDefs.FindByPredicate([&StatId](const FLDDemoStatDefinition* Each){return Each->Id==StatId;});
-                if(Stat&&(*Stat)->PerPoint.ContainsByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}))
+                if(Stat&&(*Stat)->PerPoint.ContainsByPredicate([&Place](const FLDDemoStatBonus& Each){return LDAttributeProjection::BonusAttribute(Each.Stat)==Place.Attribute;}))
                 {++PerStat.FindOrAdd(ContentName(&Definitions,StatId));}
             }
             TArray<FString> Named;
@@ -7812,7 +7681,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
                     if(Bonus.ExpiresAtMs<=At){continue;}
                     for(const FLDDemoStatBonus& Stat:Bonus.Stats)
                     {
-                        if(HudBonusAttribute(Stat.Stat)!=Place.Attribute){continue;}
+                        if(LDAttributeProjection::BonusAttribute(Stat.Stat)!=Place.Attribute){continue;}
                         Row.Steps.Add({EStatSource::Temporary,FString::Printf(TEXT("临时 %s · %s 秒后消失"),*HudTemporaryName(&Definitions,Bonus.SourceDefinition),
                             *HudWholeSeconds(Bonus.ExpiresAtMs-At)),HudBonusAmount(Stat)});
                         bNamed=true;
@@ -8139,7 +8008,7 @@ LDHUD::FSelfIconsView LDHUD::SelfIcons(const FLDCombatOwnerView* Combat,bool bCl
             Icon.Kind=Status.ControlBlocks!=0?ESelfIconKind::Control:ESelfIconKind::Temporary;
             Icon.bPositive=StatusIsPositive(Status.StatusId);
             Icon.Glyph=IconGlyph(Name);Icon.Tip=Name;Icon.Source=ESelfIconSource::Status;Icon.StatusId=Status.StatusId;
-            if(const TCHAR* Id=HudStatusContentId(Status.StatusId)){Icon.ContentId=Id;Icon.IconId=ContentIconId(Content,Icon.ContentId);}
+            if(const TCHAR* Id=LDLog::StatusId(Status.StatusId)){Icon.ContentId=Id;Icon.IconId=ContentIconId(Content,Icon.ContentId);}
             Icon.Key=FName(*FString::Printf(TEXT("Status.%d"),int32(Status.StatusId)));
             Icon.ExpiresAtMs=FMath::Max<int64>(0,Status.ExpiresAtMs);Icon.Stacks=Status.Stacks;
             if(Status.Stacks>1){Icon.Tip+=FString::Printf(TEXT(" ×%d"),int32(Status.Stacks));}
@@ -8683,7 +8552,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         return Result;
     }
     const FString Id=Input.DefinitionId.ToString();
-    const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Id](const FLDDemoAbilityDefinition& D){return D.Id==Id;});
+    const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
     const FLDDemoDisplayDefinition* Display=Content->FindDisplay(Id);
     if(!Ability||!Display){return Result;}
     // A crafted skill reads as its composed terms (CraftDescription); its cost and cooldown are the server's entry view, which
@@ -8692,8 +8561,9 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         ?CardStatsOf(Build&&Build->Level>0?Build->Level:Context.Card.Level,OwnCombat->Attributes,&Content->Parameters):Context.Card;
     CraftStats.DamageFactorBp=Input.DamageFactorBp;
     if(Build&&Build->bValid){SetStatPoints(CraftStats,*Build,*Content);}
-    const TArray<FName> CraftCards=Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>();
-    const TArray<ELDDemoElement> CraftElements=Build?InstalledBuildElements(*Build,Input.DefinitionId,Content):TArray<ELDDemoElement>();
+    const FInstalledBuild CraftInstalled=Build?InstalledBuild(*Build,Input.DefinitionId,Content):FInstalledBuild();
+    const TArray<FName>& CraftCards=CraftInstalled.Cards;
+    const TArray<ELDDemoElement>& CraftElements=CraftInstalled.Elements;
     const bool bCraftQuiet=Build&&IsNonAttack(*Build,Input.DefinitionId);
     // The owner's state at release (LDCombatSourceRules::ReleaseGrowth): all_in pays the whole bar, the low-health amp reads the
     // health now; the marks a tally card counts are the authority's alone, so its doubling is named, not counted in.
@@ -8762,7 +8632,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     Result.FinalCooldownMs=CooldownMs;Result.FinalMomentumCostP2=CostP2;
     Result.PrimaryTone=Craft.Numbers.DamageP2<=0?0:2;
     Result.bHasFormula=true;
-    const TArray<FName> HeldCards=Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>();
+    const TArray<FName>& HeldCards=CraftCards;
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(CraftStats);
     const LDMilestones::FStatPoints CraftPoints=HudPointsOf(CraftStats);
     const FCraftTerms Terms=CraftTerms(*Content,*Ability,CraftStats.Level,CraftCards,bCraftQuiet,OwnerFinal.GetPtrOrNull(),&Release,CraftElements,

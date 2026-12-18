@@ -48,11 +48,6 @@ namespace
     }
 }
 
-FName LDFieldCommissions::RewardEvent()
-{
-    return FName(TEXT("camp_commission"));
-}
-
 uint64 LDFieldCommissions::RewardSerial(uint8 Segment, uint8 Seat)
 {
     return uint64(Segment) * uint64(MaxSeats) + uint64(Seat);

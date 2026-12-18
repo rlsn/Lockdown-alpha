@@ -20,10 +20,9 @@
 #include "Character/LDCastLook.h"
 #include "Engine/Engine.h"
 #include "Engine/PrimaryAssetLabel.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Misc/ScopeExit.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Art/LDArtCatalog.h"
@@ -347,13 +346,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChargeWindupVisualTest, "Lockdown.Rules.Demo
 bool FLDChargeWindupVisualTest::RunTest(const FString&)
 {
     const bool bRendering = FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
-    UWorld::InitializationValues Init;
-    Init.AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(bRendering);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+    FLDTestWorld ChargeWorld(true, LDTestWorld::Bare().RequiresHitProxies(false).CreatePhysicsScene(true).CreateFXSystem(bRendering));
+    UWorld* World = ChargeWorld.World;
     if (!TestNotNull(TEXT("Charge presentation test world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
 
     ULDImpactFxSubsystem* Fx = World->GetSubsystem<ULDImpactFxSubsystem>();
     if (!TestNotNull(TEXT("Charge presentation subsystem"), Fx)) { return false; }

@@ -1,7 +1,9 @@
 #include "Probes/LDDemoSessionFaultProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameMode.h"
@@ -125,11 +127,11 @@ class FLDDemoSessionFaultProbe;
 // Every failed join reopens the frontend with a new controller; the one Join probe continues across them.
 TWeakPtr<FLDDemoSessionFaultProbe> JoinProbe;
 
-class FLDDemoSessionFaultProbe : public TSharedFromThis<FLDDemoSessionFaultProbe>
+class FLDDemoSessionFaultProbe : public TSharedFromThis<FLDDemoSessionFaultProbe>, public LDProbeSession::FProbeFiles
 {
 public:
     TWeakObjectPtr<ALDPlayerController> Controller;
-    FString Output, Role, Error;
+    FString Role, Error;
     ELDSessionFaultMode Mode = ELDSessionFaultMode::Leave;
     ELDSessionFaultStage Stage = ELDSessionFaultStage::Join;
     int32 ClosedPort = 0, HostPort = 0, Attempt = 0;
@@ -156,45 +158,23 @@ public:
 
     bool Check(bool Value, const TCHAR* Name)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), Value);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks, Name, Value);
         Passed &= Value;
         if (!Value && Error.IsEmpty()) { Error = Name; }
         return Value;
     }
 
     FString Path(const FString& Name) const { return FPaths::Combine(Output, Name); }
-    bool Exists(const FString& Name) const { return FPaths::FileExists(Path(Name)); }
-
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    {
-        FString Json;
-        const FString File = Path(Name);
-        return FJsonSerializer::Serialize(Value, TJsonWriterFactory<>::Create(&Json))
-            && FFileHelper::SaveStringToFile(Json, *(File + TEXT(".tmp")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            && IFileManager::Get().Move(*File, *(File + TEXT(".tmp")), true, true);
-    }
 
     bool Mark(const FString& Name)
     {
-        auto Value = MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"), true);
-        if (Save(Value, Name)) { return true; }
+        if (LDProbeReport::PublishReady(Path(Name))) { return true; }
         Check(false, TEXT("The probe persists its stage marker"));
         Error = TEXT("Could not persist session fault marker: ") + Name;
         return false;
     }
 
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const FString& Name : Roles())
-        {
-            if (!Exists(Name + Suffix)) { return false; }
-        }
-        return true;
-    }
+    bool AllMarkers(const TCHAR* Suffix) const { return LDProbeReport::AllPublished(Output, Roles(), Suffix); }
 
     bool SaveIdentity(const FGuid& Contender)
     {
@@ -205,11 +185,9 @@ public:
 
     bool LoadIdentity(const TCHAR* Name, FGuid& Out) const
     {
-        FString Json, Text;
-        TSharedPtr<FJsonObject> Value;
-        return FFileHelper::LoadFileToString(Json, *Path(FString(Name) + TEXT("Id.json")))
-            && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Value) && Value.IsValid()
-            && Value->TryGetStringField(TEXT("contender"), Text) && FGuid::Parse(Text, Out) && Out.IsValid();
+        FString Text;
+        const TSharedPtr<FJsonObject> Value = LDProbeReport::Load(Path(FString(Name) + TEXT("Id.json")));
+        return Value.IsValid() && Value->TryGetStringField(TEXT("contender"), Text) && FGuid::Parse(Text, Out) && Out.IsValid();
     }
 
     bool Finish()
@@ -385,12 +363,7 @@ bool FLDDemoSessionFaultProbe::Tick()
     ALDPlayerController* PC = Controller.Get();
     // A match instance that handed its role to the frontend retires with its world.
     if (HandedOff && !PC) { return false; }
-    if (Written)
-    {
-        if (Role != TEXT("Host") && Exists(TEXT("FinishClients"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        if (Role == TEXT("Host") && Exists(TEXT("Finish"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        return true;
-    }
+    if (Written) { return LDProbeSession::AwaitRelease(Output, Role == TEXT("Host")); }
     if (FPlatformTime::Seconds() >= Deadline)
     {
         Check(false, TEXT("The session fault stage completed within its bounded deadline"));
@@ -847,8 +820,7 @@ void Start(ALDPlayerController& Controller)
             && ModeText != TEXT("Refuse") && ModeText != TEXT("Race") && ModeText != TEXT("HostLeave") && ModeText != TEXT("HostQuit"))
         || Timeout < 120 || Timeout > 900 || (Probe->Mode == ELDSessionFaultMode::Join && (Probe->ClosedPort < 1 || Probe->ClosedPort > 65535))
         || (bLiveHostJoiner && bJoiner && (Probe->HostPort < 1 || Probe->HostPort > 65535))
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
+        || !LDProbeReport::IsUnderArtifacts(Probe->Output))
     {
         UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_SESSION_FAULT_PROBE Invalid isolated test arguments."));
         FPlatformMisc::RequestExitWithStatus(false, 2);

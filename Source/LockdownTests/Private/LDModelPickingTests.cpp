@@ -2,10 +2,8 @@
 #include "Art/LDArtCatalog.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -198,12 +196,8 @@ bool FLDPresentedModelPickingTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestNotNull(TEXT("Real imported Demo art"),Catalog)
         || !TestTrue(TEXT("All meshes retain CPU picking data: ")+Error,Catalog->Resolve(Resolved,Error))) { return false; }
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Presented model fixture world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     for (const FLDArtCharacter& Look:Catalog->Characters)
     {
         AActor* Actor=World->SpawnActor<AActor>();

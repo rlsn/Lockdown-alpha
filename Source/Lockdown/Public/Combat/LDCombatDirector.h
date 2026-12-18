@@ -1574,6 +1574,10 @@ public:
     bool HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const;
     void BufferPreInputIntent(const FGuid& Entity, FPendingCombatIntent&& Intent);
     void ClearPreInputQueue(const FGuid& Entity, ELDCombatReject DirectReason, ELDOrderFailure OrderFailure);
+    // Answers one buffered press that will never fire: a Direct press stores and sends its Rejected receipt (Reason); a
+    // spatial cast order is answered through Navigation with OrderFailure beside the same Reason.
+    void DropBufferedIntent(FLDCombatEntityRecord& Record, const FGuid& Entity, const FPendingCombatIntent& Intent,
+        ELDCombatReject Reason, ELDOrderFailure OrderFailure);
     bool FlushPreInputQueues(const FLDGameplayWritePermit& Permit, FString& Error);
     // A newer AttackUnit order of the same life aimed at the same observed target takes over the unreleased basic
     // of the order it replaces (re-clicking the chased target does not throw the committed swing away). The swing is
@@ -2411,8 +2415,6 @@ private:
     // HalfLine: a wall's blast reaches from its whole line (CollectAreaTargets).
     bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
         int32* InOutUnvisitedGroundCount = nullptr, const FVector& HalfLine = FVector::ZeroVector);
-    bool HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
-        const FLDCombatHit& Payload, int64 NowMs, FString& Error);
     // Whether the world lets an area at Anchor reach Point (false: blocked or out of sight range); a fault fails.
     bool AreaSees(const FVector& Anchor, const FVector& Point, bool& bSees, FString& Error) const;
     // The first live bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE: an enemy bag,

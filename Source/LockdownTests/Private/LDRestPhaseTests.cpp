@@ -6,11 +6,9 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDTacticalRules.h"
 #include "Development/LDDemoContentCatalog.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Framework/LDGameMode.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "LDTestApprovedFixture.h"
 
 // Rest phases (APP_SPEC §2.1): the pure timeline reducer and the Combat side of the phase-boundary resource policy and the
@@ -204,12 +202,8 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("An isolated rest world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Driver = World->SpawnActor<ALDCombatDirector>();
@@ -394,12 +388,8 @@ bool FLDRestCampTrainingTest::RunTest(const FString& Parameters)
     const FLDDemoMonsterDefinition* Monster = Catalog->Get().Monsters.FindByPredicate(
         [](const FLDDemoMonsterDefinition& Row) { return Row.Tier != ELDDemoCampTier::Boss; });
     if (!TestNotNull(TEXT("The catalog has a camp monster"), Monster)) { return false; }
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("An isolated rest world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Driver = World->SpawnActor<ALDCombatDirector>();

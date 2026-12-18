@@ -7,7 +7,7 @@
   "display_sha256": "ff6cfce590111072d196343d71e0fb98acca5677ca882d86706770605e2fe6d6",
   "format": "lockdown-demo-content",
   "handler_revision": 18,
-  "native_contract_sha256": "8f06a2114941cea66139c6606aaabe0b8b6d3b56921b4726176b8c9ca6e9bfd2",
+  "native_contract_sha256": "9110a1c413a72b3d9a2418ce51284109bda48f0fb491d87f7ab80d573c9d106f",
   "native_ids_sha256": "baab917bb09a01bf3e83272d0469946b8c0e2f3cefc7080be7fcd490f34c3f60",
   "projection_revision": 12,
   "schema_version": 10,

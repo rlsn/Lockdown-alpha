@@ -458,8 +458,8 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
             Brush(Composed.BaseIconId,FString());Brush(Composed.EmblemIconId,FString());
             const FString ActiveId=Active.DefinitionId.ToString();
             const FLDDemoAbilityDefinition* Delivery=LDHUD::CraftedAbility(Content,Active.DefinitionId);
-            Seat.SlotName[Active.Slot]=Delivery?LDHUD::CraftedName(*Content,*Delivery,LDHUD::InstalledBuildCards(Held,Active.DefinitionId,Content),
-                LDHUD::InstalledBuildElements(Held,Active.DefinitionId,Content)):LDHUD::ContentName(Content,ActiveId);
+            const LDHUD::FInstalledBuild Installed=Delivery?LDHUD::InstalledBuild(Held,Active.DefinitionId,Content):LDHUD::FInstalledBuild();
+            Seat.SlotName[Active.Slot]=Delivery?LDHUD::CraftedName(*Content,*Delivery,Installed.Cards,Installed.Elements):LDHUD::ContentName(Content,ActiveId);
             if(Seat.SlotName[Active.Slot].IsEmpty()){Seat.SlotName[Active.Slot]=ActiveId;}
         }
     }

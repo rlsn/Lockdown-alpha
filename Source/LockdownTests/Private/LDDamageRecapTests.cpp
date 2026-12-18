@@ -7,8 +7,7 @@
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
-#include "Internationalization/StringTableCore.h"
-#include "Internationalization/StringTableRegistry.h"
+#include "LDTestApprovedDisplay.h"
 #include "Misc/AutomationTest.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDRecapChain.h"
@@ -244,25 +243,20 @@ bool FLDDamageRecapChainDisplayTest::RunTest(const FString& Parameters)
         && Is(View.Chains[1].Nodes.Last(), ERecapNode::Tag, ERecapLink::Gap, LDTerms::Assist) && View.Chains[2].Nodes.Num() == 4);
 
     // A private string table names the fixture rows, so no display text is reported missing.
-    const FName Table(TEXT("LDDamageRecapChainFixture"));
-    FStringTableRef Names = FStringTable::NewStringTable();
-    Names->SetNamespace(Table.ToString());
+    LDTestApprovedDisplay::FScopedTable Names;
+    Names.Begin(FName(TEXT("LDDamageRecapChainFixture")));
     FLDDemoContentDefinitions Content;
     for (const TCHAR* Id : {TEXT("zap"), TEXT("wet")})
     {
         FLDDemoDisplayDefinition Display;
         Display.Id = Id;
-        Display.Namespace = Table.ToString();
+        Display.Namespace = Names.Table.ToString();
         Display.NameKey = FString(Id) + TEXT(".name");
         Display.IconId = FString(TEXT("icon_")) + Id;
         Content.Display.Add(Display);
-#if WITH_EDITORONLY_DATA
-        Names->SetSourceString(FTextKey(*Display.NameKey), Id, FString());
-#else
-        Names->SetSourceString(FTextKey(*Display.NameKey), Id);
-#endif
+        Names.Put(Display.NameKey, Id);
     }
-    FStringTableRegistry::Get().RegisterStringTable(Table, Names);
+    Names.Register();
     TArray<LDHUD::FRecapNode> Icons;
     LDHUD::ReactionChainNodes(&Content, Fatal, Self, TEXT("阿强"), Icons);
     TestTrue(TEXT("The source and the consumed state show their content icons"), Icons.Num() == 4
@@ -289,7 +283,7 @@ bool FLDDamageRecapChainDisplayTest::RunTest(const FString& Parameters)
     LDHUD::ReactionChainNodes(&Content, Chain(Killer, Zap, 100, FGuid(), 2, 2), Self, FString(), Icons);
     TestTrue(TEXT("An unnamed setter leaves the state alone after the arrow"), Icons.Num() == 3
         && Icons[1].Kind == ERecapNode::State && Icons[1].Link == ERecapLink::Arrow);
-    FStringTableRegistry::Get().UnregisterStringTable(Table);
+    Names.Unregister();
     FLDDamageLine SelfSet = Chain(Killer, Zap, 100, Killer, 1, 1);
     TestEqual(TEXT("The attacker's own setup names nobody"), LDHUD::ReactionChainText(nullptr, SelfSet, Self, TEXT("老王")),
         FString::Printf(TEXT("zap → burn → %s"), LDTerms::ReactionFog));

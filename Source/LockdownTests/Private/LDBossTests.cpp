@@ -14,6 +14,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSchedule.h"
 #include "UObject/UnrealType.h"
 #include <limits>
 
@@ -73,17 +74,7 @@ FLDCombatBodyRef BossBody(const FLDBossState& State)
 
 FLDPublicMatchView ViewAt(const FLDBossState& State, int64 NowMs)
 {
-    FLDPublicMatchView View;
-    View.Generation = 1;
-    View.PublicRevision = 1;
-    View.Phase = ELDMatchPhase::Development;
-    View.ServerNowMs = NowMs;
-    View.StartedAtMs = State.Rules.StartedAtMs;
-    View.OpenAtMs = 1000000;
-    // #198: world schedules are field progress T; a field running since T=0 at authority 0 makes T equal NowMs.
-    View.Timeline.Generation = View.Generation;
-    View.Timeline.Stage = ELDMatchStage::FinalField;
-    View.Timeline.FieldEndT = -1;
+    FLDPublicMatchView View = LDTestSchedule::ViewAt(NowMs, State.Rules.StartedAtMs);
     View.Boss = State.View();
     return View;
 }

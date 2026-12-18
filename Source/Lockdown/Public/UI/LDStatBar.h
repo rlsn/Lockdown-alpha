@@ -82,10 +82,11 @@ public:
     // Probes: the "+" of the stat at Index, and a hover kept without a pointer (INDEX_NONE releases it).
     ULDCommandButton* PlusButton(int32 Index) const;
     // Probes and tests: the stat icon cell at Index (its box), or null.
-    const UWidget* CellBox(int32 Index) const {return Cells.IsValidIndex(Index)?Cells[Index].Box:nullptr;}
+    const UWidget* CellBox(int32 Index) const {const_cast<ULDStatBar*>(this)->Wake();return Cells.IsValidIndex(Index)?Cells[Index].Box:nullptr;}
     // A6: the icon cell of the stat whose milestone index (ELDMilestoneStat order) is MilestoneIndex, or null.
     UWidget* MilestoneCell(int32 MilestoneIndex) const;
-    void PinHover(int32 Index){PinnedHover=Index;}
+    void PinHover(int32 Index){Wake();PinnedHover=Index;}
+    virtual void SetVisibility(ESlateVisibility InVisibility) override;
     int32 HoverIndex() const {return HoveredIndex;}
     TFunction<uint64(const FLDBuildCommand&,ELDGrowthReason&)> SubmitBuild;
     TFunction<uint64()> PeekRequestId;
@@ -127,6 +128,7 @@ private:
     TArray<FLDCombatAttributeRowView> LatestAttributes;
     LDHUD::FBuildGateView Gate;
     bool bShownNow=false;
+    bool bLive=false;
     // The last Present's remaining inputs: a sample that repeats them all refreshes nothing.
     bool bPresented=false;
     bool bLatestView=false;
@@ -156,6 +158,8 @@ private:
     bool Usable() const;
     int64 Available() const;
     void BuildCells();
+    void Wake();
+    int32 CellAt(const FVector2D& Position) const;
     void Refresh();
     void Flush(bool bIgnoreWindow=false);
     void DropWaiting();

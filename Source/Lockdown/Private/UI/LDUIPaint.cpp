@@ -24,22 +24,6 @@ namespace
         Out.A=FMath::Lerp(A.A,B.A,T);
         return Out;
     }
-    FSlateResourceHandle PaintHandle(UTexture2D* Texture)
-    {
-        if(!FSlateApplication::IsInitialized()){return FSlateResourceHandle();}
-        FSlateRenderer* Renderer=FSlateApplication::Get().GetRenderer();
-        if(!Renderer){return FSlateResourceHandle();}
-        if(!Texture){return Renderer->GetResourceHandle(*FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox")));}
-        // One brush per texture for the life of the process: the handle refers to it.
-        static TMap<TWeakObjectPtr<UTexture2D>,TSharedPtr<FSlateBrush>> Brushes;
-        TSharedPtr<FSlateBrush>& Brush=Brushes.FindOrAdd(Texture);
-        if(!Brush.IsValid())
-        {
-            Brush=MakeShared<FSlateBrush>();Brush->SetResourceObject(Texture);Brush->DrawAs=ESlateBrushDrawType::Image;
-            Brush->ImageSize=FVector2D(Texture->GetSizeX(),Texture->GetSizeY());
-        }
-        return Renderer->GetResourceHandle(*Brush);
-    }
     // Inserts Count points evenly on every edge, so two outlines of the same shape always pair up point for point.
     TArray<FVector2D> PaintSubdivide(const TArray<FVector2D>& Corners,int32 Count)
     {
@@ -153,6 +137,23 @@ namespace
     }
 }
 
+FSlateResourceHandle LDUIPaint::TextureHandle(UTexture2D* Texture)
+{
+    if(!FSlateApplication::IsInitialized()){return FSlateResourceHandle();}
+    FSlateRenderer* Renderer=FSlateApplication::Get().GetRenderer();
+    if(!Renderer){return FSlateResourceHandle();}
+    if(!Texture){return Renderer->GetResourceHandle(*FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox")));}
+    // One brush per texture for the life of the process: the handle refers to it.
+    static TMap<TWeakObjectPtr<UTexture2D>,TSharedPtr<FSlateBrush>> Brushes;
+    TSharedPtr<FSlateBrush>& Brush=Brushes.FindOrAdd(Texture);
+    if(!Brush.IsValid())
+    {
+        Brush=MakeShared<FSlateBrush>();Brush->SetResourceObject(Texture);Brush->DrawAs=ESlateBrushDrawType::Image;
+        Brush->ImageSize=FVector2D(Texture->GetSizeX(),Texture->GetSizeY());
+    }
+    return Renderer->GetResourceHandle(*Brush);
+}
+
 FLinearColor LDUIPaint::FFill::At(float T) const
 {
     if(Stops.IsEmpty()){return FLinearColor::Transparent;}
@@ -226,7 +227,7 @@ void LDUIPaint::Polygon(FSlateWindowElementList& Elements,int32 Layer,const FGeo
     if(Fill.IsEmpty()||Points.Num()<3||Opacity<=0.f){return;}
     FBox2D Bounds(ForceInit);for(const FVector2D& Point:Points){Bounds+=Point;}
     PaintFan(Elements,Layer,Geometry,Points,[&](FVector2D At){FLinearColor C=Fill.At(PaintFillT(Fill,Bounds,At));C.A*=Opacity;return C;},
-        [](FVector2D){return FVector2D(.5,.5);},PaintHandle(nullptr));
+        [](FVector2D){return FVector2D(.5,.5);},LDUIPaint::TextureHandle(nullptr));
 }
 
 void LDUIPaint::Shape(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,const FFill& Fill,float Opacity)
@@ -254,7 +255,7 @@ void LDUIPaint::Shape(FSlateWindowElementList& Elements,int32 Layer,const FGeome
         return;
     }
     PaintFan(Elements,Layer,Geometry,Ring(Shape,Box,Radius),[&](FVector2D At){FLinearColor C=Fill.At(PaintFillT(Fill,Box,At));C.A*=Opacity;return C;},
-        [](FVector2D){return FVector2D(.5,.5);},PaintHandle(nullptr));
+        [](FVector2D){return FVector2D(.5,.5);},LDUIPaint::TextureHandle(nullptr));
 }
 
 void LDUIPaint::Edge(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,const FLinearColor& Color,float Width)
@@ -269,7 +270,7 @@ void LDUIPaint::Edge(FSlateWindowElementList& Elements,int32 Layer,const FGeomet
     PaintBand(Mesh,Outside,Color.CopyWithNewOpacity(0.f),Outer,Color);
     PaintBand(Mesh,Outer,Color,Inner,Color);
     PaintBand(Mesh,Inner,Color,Inside,Color.CopyWithNewOpacity(0.f));
-    Mesh.Draw(Elements,Layer,PaintHandle(nullptr));
+    Mesh.Draw(Elements,Layer,LDUIPaint::TextureHandle(nullptr));
 }
 
 void LDUIPaint::Halo(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,const FLinearColor& Color,float Reach,FVector2D Offset)
@@ -287,7 +288,7 @@ void LDUIPaint::Halo(FSlateWindowElementList& Elements,int32 Layer,const FGeomet
     const int32 Hub=Mesh.Add(Core.GetCenter(),Color);
     TArray<int32> Rim;for(const FVector2D& Point:Rings[0]){Rim.Add(Mesh.Add(Point,Color));}
     for(int32 Index=0;Index<Rim.Num();++Index){Mesh.Tri(Hub,Rim[Index],Rim[(Index+1)%Rim.Num()]);}
-    Mesh.Draw(Elements,Layer,PaintHandle(nullptr));
+    Mesh.Draw(Elements,Layer,LDUIPaint::TextureHandle(nullptr));
 }
 
 void LDUIPaint::InnerHalo(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,const FLinearColor& Color,float Reach)
@@ -299,7 +300,7 @@ void LDUIPaint::InnerHalo(FSlateWindowElementList& Elements,int32 Layer,const FG
     FPaintMesh Mesh;Mesh.Transform=&Geometry.GetAccumulatedRenderTransform();
     PaintBand(Mesh,Ring(Shape,Box,Radius),Color,Mid,Color.CopyWithNewOpacity(Color.A*.35f));
     PaintBand(Mesh,Mid,Color.CopyWithNewOpacity(Color.A*.35f),Ring(Shape,Grow(Box,-Depth),FMath::Max(0.f,Radius-Depth)),Color.CopyWithNewOpacity(0.f));
-    Mesh.Draw(Elements,Layer,PaintHandle(nullptr));
+    Mesh.Draw(Elements,Layer,LDUIPaint::TextureHandle(nullptr));
 }
 
 void LDUIPaint::Vignette(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,const FVector2D& Size,const FLinearColor& Color)
@@ -316,7 +317,7 @@ void LDUIPaint::Vignette(FSlateWindowElementList& Elements,int32 Layer,const FGe
     FPaintMesh Mesh;Mesh.Transform=&Geometry.GetAccumulatedRenderTransform();
     for(int32 Index=0;Index+1<int32(UE_ARRAY_COUNT(Steps));++Index)
     {PaintBand(Mesh,Oval(Steps[Index]),Color.CopyWithNewOpacity(Color.A*Alphas[Index]),Oval(Steps[Index+1]),Color.CopyWithNewOpacity(Color.A*Alphas[Index+1]));}
-    Mesh.Draw(Elements,Layer,PaintHandle(nullptr));
+    Mesh.Draw(Elements,Layer,LDUIPaint::TextureHandle(nullptr));
 }
 
 void LDUIPaint::Picture(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,UTexture2D* Texture,const FLinearColor& Tint)
@@ -336,7 +337,7 @@ void LDUIPaint::PicturePolygon(FSlateWindowElementList& Elements,int32 Layer,con
     if(Aspect>BoxAspect){Span.X=BoxAspect/Aspect;}else{Span.Y=Aspect/BoxAspect;}
     const FVector2D Start=(FVector2D(1,1)-Span)*.5;
     PaintFan(Elements,Layer,Geometry,Points,[&](FVector2D){return Tint;},
-        [&](FVector2D At){const FVector2D Unit=(At-Box.Min)/Size;return Start+Unit*Span;},PaintHandle(Texture));
+        [&](FVector2D At){const FVector2D Unit=(At-Box.Min)/Size;return Start+Unit*Span;},LDUIPaint::TextureHandle(Texture));
 }
 
 void LDUIPaint::Line(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,FVector2D From,FVector2D To,const FLinearColor& Color,float Width,const FLinearColor& EndColor)
@@ -353,7 +354,7 @@ void LDUIPaint::Line(FSlateWindowElementList& Elements,int32 Layer,const FGeomet
     const int32 B0=Mesh.Add(To-Side*(Half+Pixel*.5f),End.CopyWithNewOpacity(0.f)),B1=Mesh.Add(To-Side*Half,End),B2=Mesh.Add(To+Side*Half,End),
         B3=Mesh.Add(To+Side*(Half+Pixel*.5f),End.CopyWithNewOpacity(0.f));
     Mesh.Quad(A0,B0,B1,A1);Mesh.Quad(A1,B1,B2,A2);Mesh.Quad(A2,B2,B3,A3);
-    Mesh.Draw(Elements,Layer,PaintHandle(nullptr));
+    Mesh.Draw(Elements,Layer,LDUIPaint::TextureHandle(nullptr));
 }
 
 void LDUIPaint::DashedEdge(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,const FLinearColor& Color,float Width,float Dash,float Gap)

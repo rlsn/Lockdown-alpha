@@ -8,26 +8,6 @@
 
 namespace
 {
-// The projected attribute a per-point bonus adds to.
-uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
-{
-    using A=ELDProjectedAttribute;
-    switch(Bonus)
-    {
-    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return uint8(A::AD);
-    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return uint8(A::AP);
-    case ELDDemoBonusStat::MaxHPFlat: return uint8(A::MaxHP);
-    case ELDDemoBonusStat::ResistFlat: return uint8(A::Resist);
-    case ELDDemoBonusStat::CooldownHasteFlat: return uint8(A::CooldownHaste);
-    case ELDDemoBonusStat::AttackRangeCmFlat: return uint8(A::AttackRange);
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: return uint8(A::AttackSpeed);
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: return uint8(A::MoveSpeed);
-    case ELDDemoBonusStat::CritChanceBonusRatio: return uint8(A::CritChance);
-    case ELDDemoBonusStat::HPRegenFlat: return uint8(A::HPRegen);
-    case ELDDemoBonusStat::MomentumRegenFlat: return uint8(A::MomentumRegen);
-    }
-    return uint8(A::Count);
-}
 // Where a plain click installs a card (LDProgression::DefaultCardTarget): the host index; INDEX_NONE when no place takes it
 // now. Click routing only, never drawn.
 int32 RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,FName Definition,
@@ -110,7 +90,7 @@ TArray<FIntPoint> LDBuildRing::StatAttributes(const FLDDemoContentDefinitions* C
     {
         for(const FLDDemoStatBonus& Bonus:Stats[Index]->PerPoint)
         {
-            const uint8 Attribute=RingBonusAttribute(Bonus.Stat);
+            const uint8 Attribute=uint8(LDAttributeProjection::BonusAttribute(Bonus.Stat));
             if(Attribute<uint8(ELDProjectedAttribute::Count)&&!Out.ContainsByPredicate([Attribute](const FIntPoint& Row){return Row.Y==Attribute;}))
             {Out.Add(FIntPoint(Index,Attribute));}
         }
@@ -197,7 +177,9 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     View.Rerolls=Progression->CardRerolls;
     View.SkipPoints=Content->Parameters.Cards.SkipPoints;
 
-    // The rows, each with its installed cards in serial order.
+    // The rows, each with its installed cards in serial order; each crafted skill's build cards are collected once.
+    TArray<LDHUD::FInstalledBuild> HostBuilds;
+    HostBuilds.SetNum(LDHUD::StorageColumnCount);
     for(int32 Index=0;Index<LDHUD::StorageColumnCount;++Index)
     {
         FHost& Host=View.Hosts.AddDefaulted_GetRef();
@@ -220,8 +202,9 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
         {
             // A crafted skill: its name, its delivery's icon and the numbers it casts with now.
-            const TArray<FName> Held=LDHUD::InstalledBuildCards(*Progression,Host.Active,Content);
-            const TArray<ELDDemoElement> HeldElements=LDHUD::InstalledBuildElements(*Progression,Host.Active,Content);
+            const LDHUD::FInstalledBuild& Installed=HostBuilds[Index]=LDHUD::InstalledBuild(*Progression,Host.Active,Content);
+            const TArray<FName>& Held=Installed.Cards;
+            const TArray<ELDDemoElement>& HeldElements=Installed.Elements;
             Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held,HeldElements);
             Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
@@ -230,18 +213,11 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
             Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.bHealthCost=Craft.Numbers.bHealthCost;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
-            TArray<const FLDDemoCardDefinition*> Cards;
-            TArray<ELDDemoElement> CardElements;
-            for(int32 HeldIndex=0;HeldIndex<Held.Num();++HeldIndex)
-            {
-                if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Held[HeldIndex]))
-                {Cards.Add(Definition);CardElements.Add(HeldElements.IsValidIndex(HeldIndex)?HeldElements[HeldIndex]:ELDDemoElement::None);}
-            }
             // The component copies of the recipes the cards complete pay no craft_cost momentum (LDSkillCraft::CardWaivers).
             TArray<bool> Waived;
-            LDSkillCraft::CardWaivers(Content->Recipes,Host.Mode,Cards,CardElements,Waived);
+            LDSkillCraft::CardWaivers(Content->Recipes,Host.Mode,Installed.Definitions,HeldElements,Waived);
             int64 CostP2=0;
-            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2,
+            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Installed.Definitions,Content->Parameters.Momentum.MaxP2,CostP2,
                 Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000,nullptr,Waived);
         }
         if(!Column){continue;}
@@ -254,10 +230,9 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         if(Host.Column==LDHUD::EStorageColumn::Body){Host.Recipes=LDRecipeView::OnBody(*Content,*Progression,Faces);}
         else if(LDHUD::CraftedAbility(Content,Host.Active))
         {
-            const TArray<FName> Held=LDHUD::InstalledBuildCards(*Progression,Host.Active,Content);
-            const TArray<ELDDemoElement> Elements=LDHUD::InstalledBuildElements(*Progression,Host.Active,Content);
-            Host.Recipes=LDRecipeView::OnSkill(*Content,Host.Mode,Held,Elements,Faces);
-            const TArray<int32> Waived=LDRecipeView::Waived(*Content,Host.Mode,Held,Elements,Faces);
+            const LDHUD::FInstalledBuild& Installed=HostBuilds[Index];
+            Host.Recipes=LDRecipeView::OnSkill(*Content,Host.Mode,Installed.Cards,Installed.Elements,Faces);
+            const TArray<int32> Waived=LDRecipeView::Waived(*Content,Host.Mode,Installed.Cards,Installed.Elements,Faces);
             for(int32 Face=0;Face<Waived.Num();++Face){Host.Cards[Face].Waived=Waived[Face];}
         }
     }
@@ -287,8 +262,8 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         {
             const FHost& Host=View.Hosts[Index];
             if(Index==Own||Host.bLocked||!LDHUD::CraftedAbility(Content,Host.Active)){continue;}
-            TArray<LDRecipeView::FJoin> Found=LDRecipeView::JoinSkill(*Content,Host.Mode,LDHUD::InstalledBuildCards(*Progression,Host.Active,Content),
-                LDHUD::InstalledBuildElements(*Progression,Host.Active,Content),FacesOf(Index),Id,Choices);
+            TArray<LDRecipeView::FJoin> Found=LDRecipeView::JoinSkill(*Content,Host.Mode,HostBuilds[Index].Cards,HostBuilds[Index].Elements,
+                FacesOf(Index),Id,Choices);
             for(LDRecipeView::FJoin& Each:Found)
             {
                 FLDCardTarget Target;

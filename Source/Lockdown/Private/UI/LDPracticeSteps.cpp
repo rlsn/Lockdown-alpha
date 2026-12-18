@@ -26,8 +26,8 @@ LDPracticeSteps::FFacts LDPracticeSteps::Read(const FLDCombatOwnerView* Combat,c
             {
                 const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Active.DefinitionId);
                 if(!Crafted){continue;}
-                Out[2]=Out[2]||!LDRecipeView::OnSkill(*Content,Crafted->Target.Mode,LDHUD::InstalledBuildCards(*Progression,Active.DefinitionId,Content),
-                    LDHUD::InstalledBuildElements(*Progression,Active.DefinitionId,Content),{}).IsEmpty();
+                const LDHUD::FInstalledBuild Installed=LDHUD::InstalledBuild(*Progression,Active.DefinitionId,Content);
+                Out[2]=Out[2]||!LDRecipeView::OnSkill(*Content,Crafted->Target.Mode,Installed.Cards,Installed.Elements,{}).IsEmpty();
             }
         }
     }

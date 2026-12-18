@@ -1,4 +1,5 @@
 #include "Probes/LDDemoArtCaptureProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "Audio/LDAudioFeel.h"
 #include "Audio/LDAudioSubsystem.h"
@@ -217,10 +218,7 @@ namespace
 
         bool Check(bool Passed, const FString& Name)
         {
-            auto Entry = MakeShared<FJsonObject>();
-            Entry->SetStringField(TEXT("name"), Name);
-            Entry->SetBoolField(TEXT("passed"), Passed);
-            Checks.Add(MakeShared<FJsonValueObject>(Entry));
+            LDProbeReport::AddCheck(Checks, Name, Passed);
             Failed |= !Passed;
             if (!Passed) { UE_LOG(LogLDTest, Error, TEXT("LD_ART_CAPTURE_CHECK_FAILED %s"), *Name); }
             return Passed;
@@ -246,10 +244,8 @@ namespace
             if (!ChainRuns.IsEmpty()) { Report->SetArrayField(TEXT("chain_runs"), ChainRuns); }
             if (!ChainPerf.IsEmpty()) { Report->SetArrayField(TEXT("chain_perf"), ChainPerf); }
             FApp::SetUseFixedTimeStep(false);
-            FString Json;
             const FString Path = Directory / TEXT("DemoArt.json");
-            const bool Written = FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&Json))
-                && FFileHelper::SaveStringToFile(Json, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+            const bool Written = LDProbeReport::Publish(Report, Path);
             UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_ART_CAPTURE passed=%d report=%s"), !Failed && Written, *Path);
             FPlatformMisc::RequestExitWithStatus(false, !Failed && Written ? 0 : 1);
             return false;
@@ -398,7 +394,7 @@ namespace
                 return;
             }
             const FLDDemoRational& Radius = Content->Get().Parameters.CollisionRadiusCm;
-            const double Body = Radius.Denominator > 0 ? double(Radius.Numerator) / double(Radius.Denominator) : 0.;
+            const double Body = Radius.ToDouble();
             // #97: feet stand on the terrain; ramps are left out of the sweep.
             LDDemoWorld::FTerrain Terrain;
             if (!Check(Terrain.Build(*Layout, Error), TEXT("The world terrain builds for the occlusion sweep ") + Error)) { return; }
@@ -532,7 +528,7 @@ namespace
                 return false;
             }
             const FLDDemoRational& Reach = Content->Get().Parameters.CaptureRadiusCm;
-            const double FlagReach = Reach.Denominator > 0 ? double(Reach.Numerator) / double(Reach.Denominator) : 0.;
+            const double FlagReach = Reach.ToDouble();
             // The visuals as the loaded level places them now (an author may move, copy or delete them without
             // refreshing the art catalog): each component's world bounds.
             TArray<FBox> Visuals;

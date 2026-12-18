@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "AI/LDOpponentPolicy.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Core/LDLog.h"
@@ -305,17 +306,6 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
     return true;
 }
 
-bool ALDGameMode::PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
-    const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale)
-{
-    if (!Development)
-    {
-        Error = TEXT("A field pacing reward needs the development domain.");
-        return false;
-    }
-    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error, PointScale);
-}
-
 bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     using namespace LDGameModePacingDetail;
@@ -354,7 +344,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
             const uint64 Serial = uint64(View.Serial) | uint64(View.Slot) << 8;
             UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=mini_flag serial=%llu slot=%u contender=%s xp=%lld points=%d orbs=%d field_t_ms=%lld"),
                 Serial, uint32(View.Slot), *LDLog::Id(View.Winner), P.Objective.FlagRewardXP, P.Objective.FlagPoints, P.Objective.FlagOrbs, T);
-            if (!PayEventHeadline(View.Winner, TEXT("mini_flag"), Serial, P.Objective.FlagRewardXP, ELDFieldRewardKind::MiniFlagOffer,
+            if (!PayEventHeadline(View.Winner, LDFieldRewardEvent::MiniFlag, Serial, P.Objective.FlagRewardXP, ELDFieldRewardKind::MiniFlagOffer,
                 View.CentreCm, P.Objective.FlagOrbs, 0, Permit, Error)) { return false; }
         }
     }
@@ -366,7 +356,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
         UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=arena serial=%u contender=%s xp=%lld points=%lld entrants=%d field_t_ms=%lld"),
             uint32(Arena->Serial), *LDLog::Id(Arena->Winner), P.Objective.ArenaRewardXP, P.Objective.ArenaWinnerPoints(ObjectiveRewardScale),
             ObjectiveRewardScale, T);
-        if (!PayFieldReward(Arena->Winner, TEXT("arena"), Arena->Serial, P.Objective.ArenaRewardXP, ELDFieldRewardKind::ArenaOffer,
+        if (!PayFieldReward(Arena->Winner, LDFieldRewardEvent::Arena, Arena->Serial, P.Objective.ArenaRewardXP, ELDFieldRewardKind::ArenaOffer,
             Permit, Error, ObjectiveRewardScale))
         { return false; }
         bObjectiveRewardOwed = false;
@@ -377,7 +367,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
         if (Seat == INDEX_NONE || !Arena) { continue; }
         UE_LOG(LogLDWorld, Display, TEXT("LD_EVENT_REWARD event=arena_floor serial=%u contender=%s xp=0 points=%d field_t_ms=%lld"),
             uint32(Arena->Serial), *LDLog::Id(Entrant), P.Objective.ArenaFloorPoints, T);
-        if (!PayFieldReward(Entrant, TEXT("arena_floor"), uint64(Arena->Serial) << 8 | uint64(Seat + 1), 0,
+        if (!PayFieldReward(Entrant, LDFieldRewardEvent::ArenaFloor, uint64(Arena->Serial) << 8 | uint64(Seat + 1), 0,
             ELDFieldRewardKind::ArenaFloor, Permit, Error)) { return false; }
     }
     ArenaFloorOwed.Reset();
@@ -397,13 +387,13 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
             // Phase 2B 冷区肥柜: the cold zone's high-value locker pays its XP and points (no card).
             UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=cold xp=%lld points=%d field_t_ms=%lld"),
                 *Locker.Point.Id.ToString(), *LDLog::Id(Open.Value), P.Explore.ColdLockerRewardXP, P.Explore.ColdLockerPoints, T);
-            if (!PayFieldReward(Open.Value, TEXT("cold_locker"), uint64(Open.Key) + 1, P.Explore.ColdLockerRewardXP,
+            if (!PayFieldReward(Open.Value, LDFieldRewardEvent::ColdLocker, uint64(Open.Key) + 1, P.Explore.ColdLockerRewardXP,
                 ELDFieldRewardKind::ColdLocker, Permit, Error)) { return false; }
             continue;
         }
         UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=points field_t_ms=%lld"), *Locker.Point.Id.ToString(),
             *LDLog::Id(Open.Value), T);
-        if (!PayPacingReward(Open.Value, TEXT("locker"), uint64(Open.Key) + 1, ELDFieldRewardKind::LockerOffer, Permit, Error))
+        if (!PayFieldReward(Open.Value, LDFieldRewardEvent::Locker, uint64(Open.Key) + 1, 0, ELDFieldRewardKind::LockerOffer, Permit, Error))
         { return false; }
     }
     Error.Reset();

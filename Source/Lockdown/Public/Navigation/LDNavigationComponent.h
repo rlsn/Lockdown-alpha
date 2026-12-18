@@ -397,6 +397,9 @@ private:
     bool AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit, FActiveOrder& Order,
         ELDOrderFailure& Failure, FString& Error);
     bool AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit, FString& Error);
+    // The owner's next Nav attack cycle; false when the order ended instead (owner lost or cycles exhausted).
+    bool StartOrderAttack(ALDGameMode& Mode, const FLDGameplayWritePermit& Permit, class ALDBreakableProp* Prop, const FGuid& KickBag,
+        FLDCombatActionReceipt& Out);
     // Taunted body: refuses its own orders and chases the taunter through this observer's current view.
     bool AdvanceForced(ALDGameMode& Mode, ALDCharacter& Body, const FLDCombatBodyRef& Self, const FLDCombatBodyRef& Taunter,
         const FLDGameplayWritePermit& Permit, FString& Error);

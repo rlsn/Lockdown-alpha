@@ -294,42 +294,6 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
     return true;
 }
 
-bool ALDCombatDirector::HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
-    const FLDCombatHit& Payload, int64 NowMs, FString& Error)
-{
-    const double CosHalf = FMath::Cos(FMath::DegreesToRadians(AngleDegrees * .5));
-    const FVector Facing = Direction.GetSafeNormal2D();
-    for (FLDCombatBag& Bag : Bags)
-    {
-        const bool bEnemy = BagIsEnemyOf(Bag, Payload.SourceEntity);
-        const bool bOwn = IsOwnCreationHit(Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId);
-        if (!bEnemy && !bOwn) { continue; }
-        // The cone reaches the bag where any point of its body line (sampled along a wall) lies in range and angle.
-        const auto Inside = [&](const FVector& Point)
-        {
-            const FVector Offset(Point.X - Origin.X, Point.Y - Origin.Y, 0);
-            return Offset.Size() <= RangeCm + Bag.BodyRadiusCm
-                && (Offset.IsNearlyZero() || FVector::DotProduct(Facing, Offset.GetSafeNormal()) >= CosHalf);
-        };
-        FVector Near = BagNearest(Bag, Origin);
-        bool bReached = Inside(Near);
-        const int32 Samples = Bag.HalfLengthCm > 0 ? FMath::CeilToInt32(Bag.HalfLengthCm * 2. / 40.) : 0;
-        for (int32 Sample = 0; !bReached && Sample <= Samples; ++Sample)
-        {
-            const FVector Point = Bag.CentreCm + Bag.Along * (-Bag.HalfLengthCm + Bag.HalfLengthCm * 2. * Sample / FMath::Max(Samples, 1));
-            if (Inside(Point)) { Near = Point; bReached = true; }
-        }
-        if (!bReached) { continue; }
-        bool bSees = false;
-        if (!AreaSees(Origin, Near, bSees, Error)) { return false; }
-        if (!bSees) { continue; }
-        if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
-        if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
-        TouchOwnBag(Bag, Payload, Origin, NowMs);
-    }
-    return true;
-}
-
 bool ALDCombatDirector::IsOwnCreationHit(const FLDCombatHit& Payload, const FGuid& CreationOwner, const FGuid& CreationEffect) const
 {
     // Another release of the same owner: the release that made the creation never reaches it.

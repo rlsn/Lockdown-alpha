@@ -1,4 +1,5 @@
 #include "World/LDCampDirector.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Core/LDLog.h"
 #include "World/LDCampMember.h"
 #include "World/LDCampDecision.h"
@@ -1677,7 +1678,7 @@ bool ALDCampDirector::RewardBossKill(const FGuid& Killer, const FLDGameplayWrite
         Error = TEXT("The boss final-mod reward requires the development domain.");
         return false;
     }
-    return Mode->PayFieldReward(Killer, TEXT("boss"), 1, 0, ELDFieldRewardKind::BossKill, Permit, Error);
+    return Mode->PayFieldReward(Killer, LDFieldRewardEvent::Boss, 1, 0, ELDFieldRewardKind::BossKill, Permit, Error);
 }
 
 bool ALDCampDirector::LeaveBossIfDue(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -2286,7 +2287,7 @@ bool ALDCampDirector::RewardPeddlerKill(const FGuid& Killer, const FLDGameplayWr
         Error.Reset();
         return true;
     }
-    return Mode->PayFieldReward(Killer, TEXT("peddler"), 1, 0, ELDFieldRewardKind::PeddlerOffer, Permit, Error);
+    return Mode->PayFieldReward(Killer, LDFieldRewardEvent::Peddler, 1, 0, ELDFieldRewardKind::PeddlerOffer, Permit, Error);
 }
 
 bool ALDCampDirector::PayAffixClear(ELDCampAffix Affix, ELDDemoCampTier Tier, FName CampId, const FGuid& Clearer,
@@ -2301,7 +2302,7 @@ bool ALDCampDirector::PayAffixClear(ELDCampAffix Affix, ELDDemoCampTier Tier, FN
     }
     const auto& P = Content->Get().Parameters;
     const uint64 Serial = uint64(State.FindCamp(State.GetRoster()->Camps.IndexOfByPredicate([&CampId](const FLDCampSpec& S) { return S.CampId == CampId; }))->Generation);
-    const FName Event(*FString::Printf(TEXT("%s_%s"), LDPacing::AffixId(Affix), *CampId.ToString()));
+    const FName Event = LDFieldRewardEvent::CampAffix(Affix, CampId);
     UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_AFFIX_CLEAR camp=%s affix=%s owner=%s"), *CampId.ToString(), LDPacing::AffixId(Affix), *Clearer.ToString());
     switch (Affix)
     {

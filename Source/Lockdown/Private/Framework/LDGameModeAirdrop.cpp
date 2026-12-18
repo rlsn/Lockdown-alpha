@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Misc/Crc.h"
 #include "Core/LDLog.h"
 #include "Development/LDDevelopmentDirector.h"
@@ -52,18 +53,16 @@ bool ALDGameMode::AdvanceAirdrop(const FLDGameplayWritePermit& Permit, FString& 
 bool ALDGameMode::ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!Airdrop.IsActive()) { Error = TEXT("The airdrop claim requires an active schedule."); return false; }
-    return ClaimDrop(Airdrop, TEXT("airdrop"), Permit, Error);
+    return ClaimDrop(Airdrop, LDFieldRewardEvent::Airdrop, Permit, Error);
 }
 
 bool ALDGameMode::ClaimRainDrop(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (ActiveDaily() != ELDDailyModifier::AirdropRain || !RainDrop.IsActive()) { Error.Reset(); return true; }
-    // Each segment's drops count from one again, so the reward key names the segment.
-    static const TCHAR* const RainTags[] = {TEXT("daily_airdrop_1"), TEXT("daily_airdrop_2"), TEXT("daily_airdrop_3")};
-    return ClaimDrop(RainDrop, RainTags[FMath::Clamp(RainSegment, 0, 2)], Permit, Error);
+    return ClaimDrop(RainDrop, LDFieldRewardEvent::DailyAirdrop(RainSegment), Permit, Error);
 }
 
-bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGameplayWritePermit& Permit, FString& Error)
+bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, FName Event, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !Drop.IsActive()
         || !Combat || !Growth || !DemoContent)
@@ -84,12 +83,12 @@ bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGa
     FLDRewardReceipt Receipt;
     ELDGrowthReason Reason = ELDGrowthReason::None;
     // #198 outer §5 / Phase 2D: the segment's airdrop XP (220 / 380 / 550) and its points in one commit.
-    const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Claimer, Tag, Drop.Serial,
+    const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Claimer, Event, Drop.Serial,
         Parameters.AirdropRewardXPFor(int32(Timeline.GetFieldSegment())), ELDFieldRewardKind::BuildDraw, Permit, Receipt, Reason);
     if (Outcome == ELDRewardOutcome::RetryableNotCommitted)
     {
         // Nothing was installed; the drop stays on the ground for the next boundary's first toucher.
-        UE_LOG(LogLDWorld, Warning, TEXT("LD_AIRDROP_CLAIM_DEFERRED kind=%s serial=%llu contender=%s reason=%s"), Tag, Drop.Serial,
+        UE_LOG(LogLDWorld, Warning, TEXT("LD_AIRDROP_CLAIM_DEFERRED kind=%s serial=%llu contender=%s reason=%s"), *Event.ToString(), Drop.Serial,
             *Claimer.ToString(), LDGrowthWire::ReasonName(Reason));
         return true;
     }
@@ -110,7 +109,7 @@ bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGa
     }
     bPublicMatchDirty = true;
     UE_LOG(LogLDWorld, Display, TEXT("LD_AIRDROP_CLAIM kind=%s serial=%llu point=%s contender=%s xp=%lld build=%u hp=%s->%s momentum=%s->%s move_speed_until_ms=%lld field_t_ms=%lld"),
-        Tag, Drop.Serial, *Point->Id.ToString(), *Claimer.ToString(), Receipt.XPDelta, uint32(Receipt.FieldResult),
+        *Event.ToString(), Drop.Serial, *Point->Id.ToString(), *Claimer.ToString(), Receipt.XPDelta, uint32(Receipt.FieldResult),
         *LDLog::P2(Effects.HpBeforeP2), *LDLog::P2(Effects.HpAfterP2),
         *LDLog::P2(Effects.MomentumBeforeP2), *LDLog::P2(Effects.MomentumAfterP2), Effects.MoveSpeedBonusUntilMs, NowMs);
     return true;
@@ -213,7 +212,7 @@ bool ALDGameMode::ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FStrin
                     Orb.Serial, *OrbEvent->Event.ToString(), OrbEvent->Serial, *LDLog::Id(Claimer), OrbEvent->Picks.FindRef(Claimer), NowMs);
                 RecoveryOrbs.RemoveAt(Index);
                 PointOrbOwners.Remove(Orb.Serial);
-                if (!PayFieldReward(Claimer, TEXT("point_orb"), Orb.Serial, 0, ELDFieldRewardKind::PointOrb, Permit, Error)) { return false; }
+                if (!PayFieldReward(Claimer, LDFieldRewardEvent::PointOrb, Orb.Serial, 0, ELDFieldRewardKind::PointOrb, Permit, Error)) { return false; }
                 continue;
             }
             if (Orb.Kind == ELDFieldPickupKind::Recovery)

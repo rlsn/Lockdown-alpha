@@ -5,10 +5,8 @@
 #include "Character/LDCharacter.h"
 #include "Combat/LDTacticalRules.h"
 #include "Development/LDDemoContentCatalog.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "LDTestApprovedFixture.h"
 
 namespace LDCombatRecoveryTestDetail
@@ -59,12 +57,8 @@ bool FLDCombatRecoveryTest::RunTest(const FString& Parameters)
         return false;
     }
 
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("An isolated recovery world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     ALDCombatDirector* Driver = World->SpawnActor<ALDCombatDirector>();
     ALDCharacter* Plain = World->SpawnActor<ALDCharacter>();
     ALDCharacter* Dead = World->SpawnActor<ALDCharacter>();

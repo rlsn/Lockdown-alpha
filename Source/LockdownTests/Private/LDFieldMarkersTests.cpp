@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Region/LDMapGeometry.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSchedule.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace LDFieldMarkersTests
@@ -35,21 +36,7 @@ FLDFieldMarkerState MakeState(const FLDDemoContentParameters& P)
 
 FLDPublicMatchView ViewAt(const FLDFieldMarkerState& State, int64 NowMs, ELDMatchStage Stage = ELDMatchStage::FinalField)
 {
-    FLDPublicMatchView View;
-    View.Generation = 1;
-    View.PublicRevision = 1;
-    View.Phase = Stage == ELDMatchStage::Rest ? ELDMatchPhase::Rest : ELDMatchPhase::Development;
-    View.ServerNowMs = NowMs;
-    View.OpenAtMs = 10000000;
-    // A field running since T=0 at authority 0 makes T equal NowMs; a rest freezes T at NowMs.
-    View.Timeline.Generation = View.Generation;
-    View.Timeline.Stage = Stage;
-    View.Timeline.FieldEndT = -1;
-    if (Stage == ELDMatchStage::Rest)
-    {
-        View.Timeline.Step = ELDRestStep::Build;
-        View.Timeline.FieldBaseMs = NowMs;
-    }
+    FLDPublicMatchView View = LDTestSchedule::ViewAt(NowMs, 0, 10000000, Stage);
     State.View(View.Markers);
     return View;
 }

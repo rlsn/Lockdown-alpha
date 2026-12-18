@@ -1,4 +1,5 @@
 #include "Development/LDGrowthDirector.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "UI/LDTerms.h"
 #include "Core/LDLog.h"
 
@@ -510,7 +511,7 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
             UE_LOG(LogLDGrowth, Error, TEXT("LD_ELEMENT_DROP_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
         if (M->IsBountyDeath(Death.Key)
-            && !M->PayFieldReward(Recipient, TEXT("bounty"), DeathHash | 1ull, 0, ELDFieldRewardKind::BountyOffer, Permit, KillError))
+            && !M->PayFieldReward(Recipient, LDFieldRewardEvent::Bounty, DeathHash | 1ull, 0, ELDFieldRewardKind::BountyOffer, Permit, KillError))
         {
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }

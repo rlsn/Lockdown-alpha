@@ -123,7 +123,7 @@
   ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、背包、加点与面板的回执和拒绝原因，升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
   本人当前局、当前生命的技能拒绝由 `CombatReceiptSlotNotice` 解释，按实际绑定在个人通道显示。快施未选中目标走本地提示；主动取消不显示。保留槽位闪红、槽顶两字快闪（P1-B）及 `FLDAudioCueTracker::ObserveCombatRefusal` 的闷阻音限频（120 ms）；新连锁只静默记进本机连锁图鉴；
   最多四行，新行在最下，满了按 `LDHUD::LaneEvictIndex` 让位（保留级：普通与牌行 0、得到 1、里程碑 2、拒绝 3、首局引导 4；最低一级最旧的先走，最低一级高于新行时新行不出），同一行重复计数（×N）并挪到最新一行；构筑页四处 `Notify` 经 `PushBuildNotice`，「没有提交」行（`LDHUD::NoticeIsRefusal`）按拒绝色调、停留 4 秒；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
-  ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、挂牌、喷漆小旗、擂台）不再进②；本人的那一行等本人回执到了再补上实际属性点。
+  ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDFieldRewardEvent::InFeed`：外卖、老板、挂牌、喷漆小旗、擂台）不再进②；本人的那一行等本人回执到了再补上实际属性点。
   公开争夺事件（F1 双旗开喷、F2 铁笼擂台开打、冷区肥柜刷新、F3 急件黑箱出现、空投外卖落地、画饼老板出场、新热搜、中野 / 大野挂牌）的行带 `FEventLine::bPublicEvent`、事件种类、短标题与公开地点（`EventSites`），不按 Tab 也留在事件流里（`LDHUD::ShowsInLiveFeed`）。
   **事件播报**：每条公开争夺事件另在上中栏下方弹出一枚 2.8 秒的播报胶囊（`LDHUD::FEventCallouts`，按行序号排队逐条播，最多 4 条候播，新一局清空）：构筑页同款半透明烟玻璃（`LDAstra::GlassPanel`），左侧事件色字块（与世界标牌同字同色），右侧「短标题 · 方位 距离」（`LDHUD::CalloutText`，如「空投外卖落地 · 东北 42m」）；方位按 L_Demo 正北为世界 `-Y` 从本人脚下到最近的公开地点取八方位（`LDHUD::CompassWord`），距离为整米（`LDHUD::CompactMetres`），每次重建按本人当前位置重算；Boss 身体在迷雾下、本人上热搜没有可指的地点，只写标题。
   胶囊站在整个顶栏（终局 36 px 脊线与目标卡，`LDHUD::TopStack`）和上中已显示的块（擂台自身行、投票条）之下，不压比分条、脊线和目标卡；首局引导在操作条上方的②个人通道，不相撞；阵亡卡、阶段标题卡与胜者时刻期间不画。画出的框进 `WorldLabelReservedAreas`，头顶标签与边缘标记让开。提示音沿用 `FLDAudioCueTracker` 的公开事件音（开旗 / 开擂 / 开箱、外卖落地、老板出场、上热搜、挂牌），冷区肥柜刷新复用挂牌公布音 `CampMarked`，不新增音频。

@@ -4,6 +4,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSchedule.h"
 #include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -28,17 +29,7 @@ FLDAirdropState MakeState()
 
 FLDPublicMatchView ViewAt(const FLDAirdropState& State, int64 NowMs)
 {
-    FLDPublicMatchView View;
-    View.Generation = 1;
-    View.PublicRevision = 1;
-    View.Phase = ELDMatchPhase::Development;
-    View.ServerNowMs = NowMs;
-    View.StartedAtMs = State.Schedule.StartedAtMs;
-    View.OpenAtMs = 1000000;
-    // #198: world schedules are field progress T; a field running since T=0 at authority 0 makes T equal NowMs.
-    View.Timeline.Generation = View.Generation;
-    View.Timeline.Stage = ELDMatchStage::FinalField;
-    View.Timeline.FieldEndT = -1;
+    FLDPublicMatchView View = LDTestSchedule::ViewAt(NowMs, State.Schedule.StartedAtMs);
     View.Airdrop = State.View();
     return View;
 }

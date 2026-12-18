@@ -1428,6 +1428,14 @@ namespace LDHUD
     // The element each of InstalledBuildCards was installed with, in the same order (None for a card without a choice).
     LOCKDOWN_API TArray<ELDDemoElement> InstalledBuildElements(const FLDProgressionView& Progression,FName Active,
         const FLDDemoContentDefinitions* Content);
+    // InstalledBuildCards and InstalledBuildElements in one pass, with each copy's definition (never null).
+    struct FInstalledBuild
+    {
+        TArray<FName> Cards;
+        TArray<ELDDemoElement> Elements;
+        TArray<const FLDDemoCardDefinition*> Definitions;
+    };
+    LOCKDOWN_API FInstalledBuild InstalledBuild(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
     // Whether Active sits in a slot of the own view set to 非攻击.
     LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
     // Phase 2E action cards on the own build: the first Op effect of a build card installed on Active (null without one),
@@ -1856,9 +1864,9 @@ namespace LDHUD
         FString IconId;
         bool bCurrent=false;
         // Swapping to it: the installed build cards that move over and the ones that go back to the library (one definition
-        // id per copy), as ApplySetDelivery decides (LDSkillCraft::Fits on the new row, then the cards left missing a term;
-        // a cost past the momentum bar sends none back). OverBarMs: the extra cooldown the kept cards' cost past the bar
-        // becomes there (LDSkillCraft::OverBarMs, 0 at or below the bar).
+        // id per copy, in serial order), as the server's LDProgression::SwapSlotDelivery decides (the cards the new row cannot
+        // carry, then the ones left missing a term; a cost past the momentum bar sends none back). OverBarMs: the extra
+        // cooldown the kept cards' cost past the bar becomes there (LDSkillCraft::OverBarMs, 0 at or below the bar).
         TArray<FName> Keep;
         TArray<FName> Back;
         int64 OverBarMs=0;
@@ -1897,10 +1905,6 @@ namespace LDHUD
     // and what its build part gave (a blueprint, a card offer or a held blueprint).
     LOCKDOWN_API FString FieldRewardEventName(FName Event);
     LOCKDOWN_API FString FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content);
-    // A field reward whose event the event feed already tells this machine as its own claim (the drop, the Boss, the camp
-    // markers, the mini flag and the arena): the HUD's personal lane leaves it to the feed, so one event reaches one notice
-    // layer (APP_SPEC §7).
-    LOCKDOWN_API bool FieldRewardInFeed(FName Event);
     // The field rewards listed past the first Known entries of the own view (the list only grows within a match).
     LOCKDOWN_API TArray<FLDFieldRewardView> NewFieldRewards(const FLDProgressionView& Progression,int32 Known);
     // Tells each field reward once: the first valid view of a match primes (a reconnect never replays old rewards), later

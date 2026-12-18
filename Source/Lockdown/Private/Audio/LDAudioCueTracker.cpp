@@ -1,4 +1,5 @@
 #include "Audio/LDAudioCueTracker.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Vision/LDViewTypes.h"
 #include "Development/LDDemoContentIds.h"
 
@@ -433,7 +434,7 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
             // The peddler has no public use event: the own claimed offer is its reward row.
             for (int32 Index = FMath::Max(0, GrowthRewards); Index < Growth->FieldRewards.Num(); ++Index)
             {
-                if (Growth->FieldRewards[Index].Event == FName(TEXT("peddler"))) { LDAudio::AddUnique(Out, ELDAudioCue::VendorUse); }
+                if (Growth->FieldRewards[Index].Event == FName(LDFieldRewardEvent::Peddler)) { LDAudio::AddUnique(Out, ELDAudioCue::VendorUse); }
             }
             GrowthRewards = Growth->FieldRewards.Num();
         }

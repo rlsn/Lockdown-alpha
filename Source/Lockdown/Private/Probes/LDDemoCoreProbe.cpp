@@ -1,7 +1,9 @@
 #include "Probes/LDDemoEntryProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDPlayerController.h"
@@ -58,12 +60,12 @@ namespace LDDemoCoreProbeDetail
     }
 }
 
-class FLDDemoCoreProbe : public TSharedFromThis<FLDDemoCoreProbe>
+class FLDDemoCoreProbe : public TSharedFromThis<FLDDemoCoreProbe>, public LDProbeSession::FProbeFiles
 {
 public:
     TWeakObjectPtr<ALDPlayerController> Controller;
     TWeakObjectPtr<UWorld> LeavingWorld;
-    FString Output, Role, Error, CatalogDigest;
+    FString Role, Error, CatalogDigest;
     double Deadline=0, StageAt=0, ArrivalReceivedAt=0;
     int64 FieldStartedAtMs=0;
     int32 Stage=0;
@@ -153,41 +155,18 @@ public:
 
     bool Check(bool Value, const TCHAR* Name)
     {
-        auto Row=MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("name"),Name);
-        Row->SetBoolField(TEXT("passed"),Value);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
+        LDProbeReport::AddCheck(Checks,Name,Value);
         Passed&=Value;
         if (!Value && Error.IsEmpty()) { Error=Name; }
         return Value;
     }
 
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name)
-    {
-        FString Json;
-        const FString File=FPaths::Combine(Output,Name);
-        return FJsonSerializer::Serialize(Value,TJsonWriterFactory<>::Create(&Json))
-            && FFileHelper::SaveStringToFile(Json,*(File+TEXT(".tmp")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            && IFileManager::Get().Move(*File,*(File+TEXT(".tmp")),true,true);
-    }
-
     bool Mark(const FString& Name)
     {
-        auto Value=MakeShared<FJsonObject>();
-        Value->SetBoolField(TEXT("ready"),true);
-        if (Save(Value,Name)) { return true; }
+        if (LDProbeReport::PublishReady(FPaths::Combine(Output,Name))) { return true; }
         Error=TEXT("Could not persist isolated native probe marker: ")+Name;
         Passed=false;
         return false;
-    }
-
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const TCHAR* Name : {TEXT("Host"),TEXT("Client1"),TEXT("Client2")})
-        {
-            if (!FPaths::FileExists(FPaths::Combine(Output,FString(Name)+Suffix))) { return false; }
-        }
-        return true;
     }
 
     bool Initialize(ALDGameMode& Mode, ULDMapRegistry& Registry)
@@ -412,18 +391,14 @@ public:
     bool Finish()
     {
         auto Report=MakeShared<FJsonObject>();
-        Report->SetBoolField(TEXT("passed"),Passed);
         Report->SetBoolField(TEXT("fixture_only"),true);
         Report->SetBoolField(TEXT("full_ct06"),false);
         Report->SetStringField(TEXT("scope"),TEXT("DEV-only three-owned-body rest placement/retry on the city map, optional EarlyRestReady, core/ground/CMC and native-prefix audit fixture. Not a full playable match, death/respawn, final motion Fence, general vision/combat or 3+3 AI acceptance."));
         Report->SetNumberField(TEXT("rest_service_stage"),RestServiceStage);
-        Report->SetStringField(TEXT("role"),Role);
         Report->SetStringField(TEXT("catalog_sha256"),CatalogDigest);
-        Report->SetStringField(TEXT("detail"),Error);
         Report->SetNumberField(TEXT("audited_motion_batches"),double(AuditedMotionBatches));
         Report->SetNumberField(TEXT("audited_native_records"),double(AuditedNativeRecords));
         Report->SetNumberField(TEXT("audited_reverted_trials"),double(AuditedRevertedTrials));
-        Report->SetArrayField(TEXT("checks"),Checks);
         if (const auto* PC=Controller.Get())
         {
             Report->SetNumberField(TEXT("generation"),PC->OwnerState.Match);
@@ -474,10 +449,7 @@ public:
                 Report->SetNumberField(TEXT("camp_bodies"),CampBodies);
             }
         }
-        Written=Save(Report,Role+TEXT(".json"));
-        UE_LOG(LogLDTest,Display,TEXT("LD_DEMO_CORE_PROBE role=%s passed=%d detail=%s"),*Role,Passed&&Written,*Error);
-        if (!Passed || !Written) { FPlatformMisc::RequestExitWithStatus(false,2); return false; }
-        return true;
+        return LDProbeSession::PublishRole(Report,Output,Role,Error,Passed,Checks,Written,TEXT("LD_DEMO_CORE_PROBE"));
     }
 
     bool Tick()
@@ -492,70 +464,45 @@ public:
         }
         if (Written)
         {
-            if (Role!=TEXT("Host") && FPaths::FileExists(FPaths::Combine(Output,TEXT("FinishClients"))))
+            if (Role!=TEXT("Host"))
             {
-                if (!bRoomLeaveRequested)
+                return !FPaths::FileExists(FPaths::Combine(Output,TEXT("FinishClients")))
+                    || LDProbeSession::LeaveRoom(Controller,LeavingWorld,true,bRoomLeaveRequested,StageAt,FPlatformTime::Seconds(),TEXT("LD_DEMO_CORE"));
+            }
+            auto* PC=Controller.Get();
+            auto* Mode=PC?PC->GetWorld()->GetAuthGameMode<ALDGameMode>():nullptr;
+            auto* Driver=PC?PC->GetWorld()->GetNetDriver():nullptr;
+            if (!DisconnectVerified && Mode && Driver && Driver->ClientConnections.IsEmpty()
+                && FPaths::FileExists(FPaths::Combine(Output,TEXT("FinishClients"))))
+            {
+                int32 Left=0, Alive=0;
+                bool Retired=true;
+                for (const auto& Pair : Mode->Lives)
                 {
-                    auto* PC=Controller.Get();
-                    if (!PC)
+                    if (Pair.Value.Kind!=ELDVictimKind::Contender) { continue; }
+                    if (Pair.Value.Phase==ELDLifePhase::Left)
                     {
-                        UE_LOG(LogLDTest,Error,TEXT("LD_DEMO_CORE_LEAVE_FAILED no owning controller"));
-                        FPlatformMisc::RequestExitWithStatus(false,2);
-                        return false;
+                        ++Left;
+                        Retired&=Pair.Value.RetiredThroughLife==Pair.Value.Life && Pair.Value.Life>=2
+                            && !Pair.Value.Body.IsValid() && !Pair.Value.Actor.IsValid();
                     }
-                    LeavingWorld=PC->GetWorld();
-                    PC->LeaveDemoRoom();
-                    bRoomLeaveRequested=true;
-                    StageAt=FPlatformTime::Seconds();
+                    else if (Pair.Value.Phase==ELDLifePhase::Alive) { ++Alive; }
                 }
-                if (!Controller.IsValid() || !LeavingWorld.IsValid() || !LeavingWorld->GetNetDriver())
-                { FPlatformMisc::RequestExitWithStatus(false,0); return false; }
-                if (FPlatformTime::Seconds()-StageAt>=20.)
+                auto Result=MakeShared<FJsonObject>();
+                const bool Clean=Left==2 && Alive==1 && Retired && Mode->IsGameplayWriteOpen(Mode->GetMatchContext());
+                Result->SetBoolField(TEXT("passed"),Clean);
+                Result->SetNumberField(TEXT("retired_clients"),Left);
+                Result->SetNumberField(TEXT("remaining_live_bodies"),Alive);
+                Result->SetStringField(TEXT("scope"),TEXT("Explicit owning-client room leave retires body/resource ownership even when native Pawn teardown precedes Logout; an unexpected disconnect retains the reconnectable participant. The Host remains active."));
+                if (!Save(Result,TEXT("Disconnects.json")) || !Clean)
                 {
-                    UE_LOG(LogLDTest,Error,TEXT("LD_DEMO_CORE_LEAVE_FAILED owning client did not leave the room"));
+                    UE_LOG(LogLDTest,Error,TEXT("LD_DEMO_CORE_DISCONNECT_FAILED"));
                     FPlatformMisc::RequestExitWithStatus(false,2);
                     return false;
                 }
+                DisconnectVerified=true;
             }
-            if (Role==TEXT("Host"))
-            {
-                auto* PC=Controller.Get();
-                auto* Mode=PC?PC->GetWorld()->GetAuthGameMode<ALDGameMode>():nullptr;
-                auto* Driver=PC?PC->GetWorld()->GetNetDriver():nullptr;
-                if (!DisconnectVerified && Mode && Driver && Driver->ClientConnections.IsEmpty()
-                    && FPaths::FileExists(FPaths::Combine(Output,TEXT("FinishClients"))))
-                {
-                    int32 Left=0, Alive=0;
-                    bool Retired=true;
-                    for (const auto& Pair : Mode->Lives)
-                    {
-                        if (Pair.Value.Kind!=ELDVictimKind::Contender) { continue; }
-                        if (Pair.Value.Phase==ELDLifePhase::Left)
-                        {
-                            ++Left;
-                            Retired&=Pair.Value.RetiredThroughLife==Pair.Value.Life && Pair.Value.Life>=2
-                                && !Pair.Value.Body.IsValid() && !Pair.Value.Actor.IsValid();
-                        }
-                        else if (Pair.Value.Phase==ELDLifePhase::Alive) { ++Alive; }
-                    }
-                    auto Result=MakeShared<FJsonObject>();
-                    const bool Clean=Left==2 && Alive==1 && Retired && Mode->IsGameplayWriteOpen(Mode->GetMatchContext());
-                    Result->SetBoolField(TEXT("passed"),Clean);
-                    Result->SetNumberField(TEXT("retired_clients"),Left);
-                    Result->SetNumberField(TEXT("remaining_live_bodies"),Alive);
-                    Result->SetStringField(TEXT("scope"),TEXT("Explicit owning-client room leave retires body/resource ownership even when native Pawn teardown precedes Logout; an unexpected disconnect retains the reconnectable participant. The Host remains active."));
-                    if (!Save(Result,TEXT("Disconnects.json")) || !Clean)
-                    {
-                        UE_LOG(LogLDTest,Error,TEXT("LD_DEMO_CORE_DISCONNECT_FAILED"));
-                        FPlatformMisc::RequestExitWithStatus(false,2);
-                        return false;
-                    }
-                    DisconnectVerified=true;
-                }
-                if (FPaths::FileExists(FPaths::Combine(Output,TEXT("Finish"))))
-                { FPlatformMisc::RequestExitWithStatus(false,0); return false; }
-            }
-            return true;
+            return LDProbeSession::AwaitRelease(Output,true);
         }
         if (FPlatformTime::Seconds()>=Deadline)
         {
@@ -1008,25 +955,10 @@ bool FLDDemoCoreProbeGrowthTimingTest::RunTest(const FString& Parameters)
 
 void LDDemoTests::StartCoreProbe(ALDPlayerController& Controller)
 {
-    if (!FParse::Param(FCommandLine::Get(),TEXT("LDDemoCoreProbe")) || !Controller.IsLocalController()
-        || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName())!=LDDemoEntry::WorldMap) { return; }
-    auto Probe=MakeShared<FLDDemoCoreProbe>();
-    Probe->bEarlyRestReady=FParse::Param(FCommandLine::Get(),TEXT("LDDemoCoreReady"));
     int32 Timeout=600;
-    FParse::Value(FCommandLine::Get(),TEXT("LDDemoCoreTimeout="),Timeout);
-    if (!FParse::Value(FCommandLine::Get(),TEXT("LDDemoCoreOutput="),Probe->Output)
-        || !FParse::Value(FCommandLine::Get(),TEXT("LDDemoCoreRole="),Probe->Role)
-        || (Probe->Role!=TEXT("Host") && Probe->Role!=TEXT("Client1") && Probe->Role!=TEXT("Client2"))
-        || Timeout<30 || Timeout>600
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(),TEXT("Artifacts"))))
-    {
-        UE_LOG(LogLDTest,Error,TEXT("LD_DEMO_CORE_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false,2);
-        return;
-    }
-    Probe->Controller=&Controller;
-    Probe->Deadline=FPlatformTime::Seconds()+Timeout;
+    const auto Probe=LDProbeSession::Open<FLDDemoCoreProbe>(Controller,TEXT("LDDemoCoreProbe"),TEXT("LDDemoCore"),TEXT("LD_DEMO_CORE_PROBE"),Timeout,30,600);
+    if (!Probe) { return; }
+    Probe->bEarlyRestReady=FParse::Param(FCommandLine::Get(),TEXT("LDDemoCoreReady"));
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }),.1f);
 }
 #endif

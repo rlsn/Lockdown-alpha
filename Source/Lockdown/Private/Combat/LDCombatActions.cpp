@@ -796,62 +796,43 @@ void ALDCombatDirector::BufferPreInputIntent(const FGuid& Entity, FPendingCombat
     TOptional<FPendingCombatIntent> Evicted;
     LDCombatPreInput::EnqueueFIFO(Record->PreInputQueue,MoveTemp(Intent),Evicted);
     SendReceipt(*Record,Primed);
-    if (!Evicted.IsSet()) { return; }
-    const FPendingCombatIntent& Dropped=Evicted.GetValue();
-    if (Dropped.CastMode==ELDCombatPreInputMode::Direct)
+    if (Evicted.IsSet()) { DropBufferedIntent(*Record,Entity,Evicted.GetValue(),ELDCombatReject::Cancelled,ELDOrderFailure::Superseded); }
+}
+
+void ALDCombatDirector::DropBufferedIntent(FLDCombatEntityRecord& Record, const FGuid& Entity, const FPendingCombatIntent& Intent,
+    ELDCombatReject Reason, ELDOrderFailure OrderFailure)
+{
+    if (Intent.CastMode==ELDCombatPreInputMode::Direct)
     {
         FLDCombatActionReceipt Cancelled;
-        Cancelled.Generation=Dropped.Action.Generation;
-        Cancelled.Life=Dropped.Action.Life;
-        Cancelled.DirectSequence=Dropped.Action.DirectSequence;
-        Cancelled.Entry=Dropped.Action.Entry;
+        Cancelled.Generation=Intent.Action.Generation;
+        Cancelled.Life=Intent.Action.Life;
+        Cancelled.DirectSequence=Intent.Action.DirectSequence;
+        Cancelled.Entry=Intent.Action.Entry;
         Cancelled.Phase=ELDCombatPhase::Rejected;
-        Cancelled.Reject=ELDCombatReject::Cancelled;
-        StoreReceipt(*Record,Dropped.Action,Cancelled);
-        if (const auto* Stored=Record->Recent.FindByPredicate([&Dropped](const FLDCombatDirectEntry& Row)
-            { return Row.Request.DirectSequence==Dropped.Action.DirectSequence; }))
+        Cancelled.Reject=Reason;
+        StoreReceipt(Record,Intent.Action,Cancelled);
+        if (const auto* Stored=Record.Recent.FindByPredicate([&Intent](const FLDCombatDirectEntry& Row)
+            { return Row.Request.DirectSequence==Intent.Action.DirectSequence; }))
         {
-            SendReceipt(*Record,Stored->Receipt);
+            SendReceipt(Record,Stored->Receipt);
         }
+        return;
     }
-    else if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation)
+    const auto* Mode=Core();
+    if (auto* PC=Mode?Mode->FindContenderController(Entity):nullptr; PC && PC->Navigation)
     {
-        PC->Navigation->ReplyBufferedCastCancelled(Dropped.SpatialOrder,Dropped.Action,ELDOrderFailure::Superseded,
-            ELDCombatReject::Cancelled);
+        PC->Navigation->ReplyBufferedCastCancelled(Intent.SpatialOrder,Intent.Action,OrderFailure,Reason);
     }
 }
 
 void ALDCombatDirector::ClearPreInputQueue(const FGuid& Entity, ELDCombatReject DirectReason, ELDOrderFailure OrderFailure)
 {
     auto* Record=FindRecord(Entity);
-    const auto* Mode=Core();
     if (!Record || Record->PreInputQueue.IsEmpty()) { return; }
     const TArray<FPendingCombatIntent> Dropped=MoveTemp(Record->PreInputQueue);
     Record->PreInputQueue.Reset();
-    auto* PC=Mode?Mode->FindContenderController(Entity):nullptr;
-    for (const FPendingCombatIntent& Intent : Dropped)
-    {
-        if (Intent.CastMode==ELDCombatPreInputMode::Direct)
-        {
-            FLDCombatActionReceipt Cancelled;
-            Cancelled.Generation=Intent.Action.Generation;
-            Cancelled.Life=Intent.Action.Life;
-            Cancelled.DirectSequence=Intent.Action.DirectSequence;
-            Cancelled.Entry=Intent.Action.Entry;
-            Cancelled.Phase=ELDCombatPhase::Rejected;
-            Cancelled.Reject=DirectReason;
-            StoreReceipt(*Record,Intent.Action,Cancelled);
-            if (const auto* Stored=Record->Recent.FindByPredicate([&Intent](const FLDCombatDirectEntry& Row)
-                { return Row.Request.DirectSequence==Intent.Action.DirectSequence; }))
-            {
-                SendReceipt(*Record,Stored->Receipt);
-            }
-        }
-        else if (PC && PC->Navigation)
-        {
-            PC->Navigation->ReplyBufferedCastCancelled(Intent.SpatialOrder,Intent.Action,OrderFailure,DirectReason);
-        }
-    }
+    for (const FPendingCombatIntent& Intent : Dropped) { DropBufferedIntent(*Record,Entity,Intent,DirectReason,OrderFailure); }
 }
 
 bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -892,29 +873,9 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
             {
                 FPendingCombatIntent Expired=MoveTemp(Record->PreInputQueue[0]);
                 Record->PreInputQueue.RemoveAt(0);
-                if (Expired.CastMode==ELDCombatPreInputMode::Direct)
-                {
-                    FLDCombatActionReceipt Cancelled;
-                    Cancelled.Generation=Expired.Action.Generation;
-                    Cancelled.Life=Expired.Action.Life;
-                    Cancelled.DirectSequence=Expired.Action.DirectSequence;
-                    Cancelled.Entry=Expired.Action.Entry;
-                    Cancelled.Phase=ELDCombatPhase::Rejected;
-                    // CB-01: an expired press is told to the player (a quiet Cancelled stays for S and replaced presses).
-                    Cancelled.Reject=ELDCombatReject::PreInputExpired;
-                    StoreReceipt(*Record,Expired.Action,Cancelled);
-                    if (const auto* Stored=Record->Recent.FindByPredicate([&Expired](const FLDCombatDirectEntry& Row)
-                        { return Row.Request.DirectSequence==Expired.Action.DirectSequence; }))
-                    {
-                        SendReceipt(*Record,Stored->Receipt);
-                    }
-                }
-                else if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation)
-                {
-                    // The skill's own receipt explains it beside the slot; CastRefused keeps the order toast quiet.
-                    PC->Navigation->ReplyBufferedCastCancelled(Expired.SpatialOrder,Expired.Action,ELDOrderFailure::CastRefused,
-                        ELDCombatReject::PreInputExpired);
-                }
+                // CB-01: an expired press is told to the player (a quiet Cancelled stays for S and replaced presses). A spatial
+                // order's skill receipt explains it beside the slot; CastRefused keeps the order toast quiet.
+                DropBufferedIntent(*Record,Entity,Expired,ELDCombatReject::PreInputExpired,ELDOrderFailure::CastRefused);
             }
             if (Record->PreInputQueue.IsEmpty()) { break; }
             if (Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability) { break; }
@@ -2959,12 +2920,10 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectilePierce))
         {
             const FLDDemoContentSnapshot* Content=Catalog();
-            const FLDDemoAbilityDefinition* LockedRow=Content ? Content->Get().Abilities.FindByPredicate([&Template](const FLDDemoAbilityDefinition& Row)
-                { return FName(*Row.Id)==Template.Source.DefinitionId; }) : nullptr;
+            const FLDDemoAbilityDefinition* LockedRow=Content ? Content->Get().FindAbility(Template.Source.DefinitionId.ToString()) : nullptr;
             const int32 Slot=LockedRow ? LDProgression::CraftedSlot(*LockedRow) : INDEX_NONE;
             const FName FlightRow=Slot!=INDEX_NONE ? LDProgression::CraftedRow(Content->Get(),uint8(Slot),ELDDemoTargetMode::DirectionProjectile) : NAME_None;
-            const FLDDemoAbilityDefinition* Flight=FlightRow.IsNone() ? nullptr : Content->Get().Abilities.FindByPredicate([&FlightRow](const FLDDemoAbilityDefinition& Row)
-                { return FName(*Row.Id)==FlightRow; });
+            const FLDDemoAbilityDefinition* Flight=FlightRow.IsNone() ? nullptr : Content->Get().FindAbility(FlightRow.ToString());
             if (!Flight) { Error=TEXT("A locked pierce found no directional flight of its slot."); return false; }
             const FVector Through=FVector(TargetFoot.X-ReleaseFoot.X,TargetFoot.Y-ReleaseFoot.Y,0.).GetSafeNormal2D();
             double Left=0.;

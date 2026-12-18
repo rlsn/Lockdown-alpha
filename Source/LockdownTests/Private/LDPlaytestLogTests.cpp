@@ -29,7 +29,10 @@ bool FLDPlaytestLogFormatTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Ids use the 32-digit form of the other LD lines"),LDLog::Id(Id),Id.ToString(EGuidFormats::Digits));
     TestEqual(TEXT("A missing id is '-'"),LDLog::Id(FGuid()),FString(TEXT("-")));
     TestEqual(TEXT("Status ids read as stable words"),LDLog::StatusName(uint8(ELDDemoStatusId::Stun)),FString(TEXT("stun")));
-    TestEqual(TEXT("An unknown status keeps its number"),LDLog::StatusName(31),FString(TEXT("31")));
+    TestEqual(TEXT("Element statuses read as words too"),LDLog::StatusName(uint8(ELDDemoStatusId::Electrified)),FString(TEXT("electrified")));
+    TestEqual(TEXT("The newest status reads as a word"),LDLog::StatusName(uint8(ELDDemoStatusId::Tethered)),FString(TEXT("tethered")));
+    TestEqual(TEXT("An unknown status keeps its number"),LDLog::StatusName(200),FString(TEXT("200")));
+    TestTrue(TEXT("An unknown status has no content id"),LDLog::StatusId(200)==nullptr);
     FLDCombatSourceRef Source;
     TestEqual(TEXT("A sourceless effect"),LDLog::Source(Source),FString(TEXT("none")));
     Source.Kind=ELDCombatSourceKind::Learned;

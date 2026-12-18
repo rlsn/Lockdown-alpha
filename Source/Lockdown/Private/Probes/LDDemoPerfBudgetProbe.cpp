@@ -1,4 +1,5 @@
 #include "Probes/LDDemoPerfBudgetProbe.h"
+#include "Probes/LDProbeReport.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Core/LDLog.h"
 
@@ -105,10 +106,7 @@ namespace
 
         bool Check(bool Passed, const FString& Name)
         {
-            auto Entry = MakeShared<FJsonObject>();
-            Entry->SetStringField(TEXT("name"), Name);
-            Entry->SetBoolField(TEXT("passed"), Passed);
-            Checks.Add(MakeShared<FJsonValueObject>(Entry));
+            LDProbeReport::AddCheck(Checks, Name, Passed);
             Failed |= !Passed;
             if (!Passed) { UE_LOG(LogLDTest, Error, TEXT("LD_PERF_BUDGET_CHECK_FAILED %s"), *Name); }
             return Passed;
@@ -137,10 +135,8 @@ namespace
             Report->SetArrayField(TEXT("windows"), Windows);
             Report->SetArrayField(TEXT("pacing"), PacingWindows);
             Report->SetArrayField(TEXT("checks"), Checks);
-            FString Json;
             const FString Path = Directory / TEXT("PerfBudget.json");
-            const bool Written = FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&Json))
-                && FFileHelper::SaveStringToFile(Json, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+            const bool Written = LDProbeReport::Publish(Report, Path);
             UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_PERF_BUDGET passed=%d budget_passed=%d report=%s"), !Failed && Written, !Failed && !BudgetFailed, *Path);
             FPlatformMisc::RequestExitWithStatus(false, !Failed && Written ? 0 : 1);
             return false;

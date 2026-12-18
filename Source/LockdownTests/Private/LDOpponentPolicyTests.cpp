@@ -26,6 +26,16 @@
 #include "Vision/LDViewTypes.h"
 #include "World/LDFieldEscort.h"
 
+namespace
+{
+// One decision from a fresh policy state.
+FLDOpponentDecision LDOpponentPolicyTestDecide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog)
+{
+    FLDOpponentPolicyState State;
+    return LDOpponentPolicy::Decide(Frame, Catalog, State);
+}
+}
+
 namespace LDOpponentPolicyTests
 {
 namespace
@@ -747,11 +757,7 @@ bool RunPriorities(FAutomationTestBase& Test)
     using EBody = ELDOpponentBodyKind;
     FLDOpponentDecisionFrame Base;
     if (!BaseFrame(Test, C, Base)) { return false; }
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Frame, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
 
     auto Frame = Base;
     Frame.Public.Phase = ELDMatchPhase::Lobby;
@@ -993,11 +999,7 @@ bool RunPickFights(FAutomationTestBase& Test)
     using EBody = ELDOpponentBodyKind;
     FLDOpponentDecisionFrame Base;
     if (!BaseFrame(Test, C, Base)) { return false; }
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Frame, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
     const int64 SelfHp = Base.Self.HpP2;
 
     auto Frame = Base;
@@ -2985,11 +2987,7 @@ bool RunRestRebuilds(FAutomationTestBase& Test)
     // The default skill is adaptive and follows the larger of strength and brains, so strength leads here.
     Frame.Self.Actives = {LDOpponentPolicyTests::DefaultSkill(C, 0)};
     Frame.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{TEXT("stat_strength"), 3}, {TEXT("stat_brains"), 2}});
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, C); };
     FLDOpponentDecision Decision = Decide(Frame);
     bool bGood = Test.TestTrue(TEXT("In the rest build window the respec is sent at once, without a walk"),
         Decision.Build.Kind == EBuild::Respec && Decision.Body.Kind != EBody::MoveGround);
@@ -3010,11 +3008,7 @@ bool RunRestRoam(FAutomationTestBase& Test)
     const FLDOpponentUnit Rival = LDOpponentPolicyTests::Unit(7, ELDOpponentUnitKind::Contender, 60, 0);
     Base.Public.Roster = {Base.Self.ContenderId, Rival.ContenderId};
     Base.Units = {Rival};
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Frame, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
     const auto IsCamp = [&Base](FName POI)
     {
         return Base.POIs.ContainsByPredicate([POI](const FLDOpponentPOI& Place) { return Place.Id == POI && Place.Kind == ELDOpponentPOIKind::Camp; });
@@ -3417,11 +3411,7 @@ bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
     const FVector Turf = Frame.Public.TurfCentreCm;
     const FLDDeliveryGateView Gate = Frame.Public.Gates[0];
     const double Attack = double(Frame.Self.Attributes.AttackRangeCm.Numerator) / double(Frame.Self.Attributes.AttackRangeCm.Denominator);
-    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, *Catalog, State);
-    };
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
     const auto WalksTo = [](const FLDOpponentDecision& Decision, const FVector& Point)
     { return Decision.Body.Kind == EBody::MoveGround && Decision.Body.Point.Equals(Point, 1.e-3); };
     const auto Says = [this](const TCHAR* Label, const FLDOpponentDecision& Decision, bool bBody, EReason Reason)
@@ -5564,11 +5554,7 @@ bool FLDDemoOpponentFinalChannelBreakTest::RunTest(const FString& Parameters)
     const FGuid Rival(0xE0, 0, 0, 3);
     const auto Casts = [Slot](const FLDOpponentDecision& Decision)
     { return Decision.Body.Kind == ELDOpponentBodyKind::Activate && Decision.Body.Source == Slot; };
-    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, *Catalog, State);
-    };
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
 
     // He reads at the gate (live): the stun is the read's interrupt.
     auto Reading = Base;
@@ -5654,11 +5640,7 @@ bool FLDDemoOpponentFinalChannelEtaTest::RunTest(const FString& Parameters)
     FLDEmblemView& Read = CarriedEmblem(Base, FGuid(0xE0, 0, 0, 3), Gate.CentreCm);
     Read.DeliverDueAtMs = Base.Public.NowMs + 2500;
     Read.Ping.bLive = true;
-    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, *Catalog, State);
-    };
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
     bool bGood = TestTrue(TEXT("A body walks"), Speed > 0);
     auto Near = Base;
     Near.Self.FootCm = Gate.CentreCm + FVector(Gate.RadiusCm + Speed, 0, 0);
@@ -5902,11 +5884,7 @@ bool FLDDemoOpponentFinalDeadEmblemTest::RunTest(const FString& Parameters)
     ChaseFrame(Base);
     const FVector Turf = Base.Public.TurfCentreCm;
     const int64 Now = Base.Public.NowMs;
-    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, *Catalog, State);
-    };
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
     Base.Self.FootCm = FVector(-500, 3000, 0);
     auto Carrier = Base;
     CarriedEmblem(Carrier, Carrier.Self.ContenderId, Carrier.Self.FootCm);
@@ -6252,11 +6230,7 @@ bool FLDDemoOpponentCombatFootworkTest::RunTest(const FString& Parameters)
     // The swing just landed: the next one is IntervalMs - WindupMs away.
     Base.Self.BasicReadyAtMs = Base.Public.NowMs + IntervalMs - WindupMs;
     bool bGood = TestTrue(TEXT("The gap between swings outlasts a decision"), IntervalMs - WindupMs >= C.Get().Parameters.AI.DecisionIntervalMs);
-    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Frame, C, State);
-    };
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame) { return LDOpponentPolicyTestDecide(Frame, C); };
 
     // Melee: a lateral arc at the reach, out of the straight line, never further than the arc allows.
     const FLDOpponentDecision Arc = Decide(Base);
@@ -6510,11 +6484,7 @@ bool FLDDemoOpponentFinalGateCutOffTest::RunTest(const FString& Parameters)
     const FVector Bridge(-5000, 2000, 0);
     CarriedEmblem(Base, FGuid(0xE0, 0, 0, 3), Bridge);
     Base.Units = {Unit(3, ELDOpponentUnitKind::Contender, Bridge.X, Bridge.Y)};
-    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
-    {
-        FLDOpponentPolicyState State;
-        return LDOpponentPolicy::Decide(Input, *Catalog, State);
-    };
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input) { return LDOpponentPolicyTestDecide(Input, *Catalog); };
     auto Near = Base;
     Near.Self.FootCm = FVector(-9000, 1200, 0);
     FLDOpponentDecision Decision = Decide(Near);

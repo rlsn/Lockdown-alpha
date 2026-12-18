@@ -1,7 +1,10 @@
 #include "Probes/LDDemoCampProbe.h"
+#include "Probes/LDProbeReport.h"
+#include "Probes/LDProbeObservation.h"
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Probes/LDProbeSession.h"
 #include "Probes/LDScenarioWalk.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
@@ -44,7 +47,6 @@
 // builds merge files.
 namespace LDDemoCampScenario
 {
-const TCHAR* const CampRoles[] = {TEXT("Host"), TEXT("Client1"), TEXT("Client2")};
 constexpr double CampApproachArrivalCm = 150.0;
 constexpr double CampTargetSearchCm = 600.0;
 // Local placement offsets reach 100.344 cm from a member home.
@@ -70,15 +72,6 @@ bool CampLowClearReward(const ALDPlayerController& Owner, uint8 Segment, int64& 
     { return false; }
     OutXP = PerMonster * Monster->CountPerCamp;
     return OutXP > 0;
-}
-
-// The owner's current authorized frame, or null while it is unavailable or stale.
-const FLDWorldView* CampCurrentFrame(const ALDPlayerController& Owner)
-{
-    const ALDWorldViewRelay* Relay = Owner.LocalView();
-    if (!Relay) { return nullptr; }
-    const FLDObservedFrameRead Read = Relay->ReadObservedFrame();
-    return Read.Status == ELDObservedViewStatus::Current ? Read.Frame : nullptr;
 }
 
 bool CampSpeciesIs(uint8 Creature,ELDDemoMonsterId Reference)
@@ -107,17 +100,13 @@ const FLDObservedUnitView* NearestCreature(const FLDWorldView& Frame, ELDDemoMon
     return Best;
 }
 
-class FLDDemoCampProbe : public TSharedFromThis<FLDDemoCampProbe>
+class FLDDemoCampProbe : public TSharedFromThis<FLDDemoCampProbe>, public LDProbeSession::TRoleProbe<FLDDemoCampProbe>
 {
 public:
-    TWeakObjectPtr<ALDPlayerController> Controller;
-    TWeakObjectPtr<UWorld> World;
-    FString Output, Role, Error, CatalogDigest;
-    double Deadline = 0, StageAt = 0, NextCommandAt = 0, NextReadyAt = 0, BlockedSince = 0, NextOrderAt = 0, WatchSince = 0;
-    int32 Stage = 0, NavigateAttempts = 0;
+    static constexpr const TCHAR* ProbeSetupId = TEXT("#C1");
+    double NextOrderAt = 0, WatchSince = 0;
+    int32 NavigateAttempts = 0;
     uint32 LobbyGeneration = 0;
-    bool Passed = true, Written = false, bJoined = false, bLobbyConfigured = false;
-    TArray<TSharedPtr<FJsonValue>> Checks;
     // Owning-client state.
     int64 StartXP = -1;
     int64 PickupBeforeCampMs = 0;
@@ -142,10 +131,8 @@ public:
     // Client2's high-camp route; Client2 is also the rendered owner that keeps the presentation screenshots.
     enum class EHighStep : uint8 { Approach, Attack, Flee, FollowHome, ToLowCamp, Done };
     EHighStep HighStep = EHighStep::Approach;
-    FString PendingImage;
-    double ImageAt = 0, LowShotSince = 0;
+    double LowShotSince = 0;
     bool bGuardianShot = false;
-    TArray<TSharedPtr<FJsonValue>> Images;
     // Listen Host state.
     FGuid Client1, Client2;
     bool bCampsReady = false, bLowIdle = false, bLowEngaged = false, bLowCleared = false, bLowRefreshed = false, bHighReset = false;
@@ -154,127 +141,16 @@ public:
     uint64 LastAirdropSerial = 0;
     FVector LastAirdropFoot = FVector::ZeroVector;
 
-    bool Check(bool bValue, const TCHAR* Id, const FString& Name)
+    // An aborted start returns the room to a new Lobby generation; retrying would only hide the refusal.
+    bool TickCampLobby(double Now, ALDPlayerController& Owner, const FLDLobbyView& Lobby)
     {
-        auto Row = MakeShared<FJsonObject>();
-        Row->SetStringField(TEXT("id"), Id);
-        Row->SetStringField(TEXT("name"), Name);
-        Row->SetBoolField(TEXT("passed"), bValue);
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
-        Passed &= bValue;
-        if (!bValue && Error.IsEmpty()) { Error = FString(Id) + TEXT(" ") + Name; }
-        return bValue;
-    }
-
-    bool Fail(const TCHAR* Id, const FString& Why)
-    {
-        Check(false, Id, Why);
-        return Finish();
-    }
-
-    bool Save(const TSharedRef<FJsonObject>& Value, const FString& Name) const
-    {
-        FString Json;
-        const FString File = FPaths::Combine(Output, Name);
-        return FJsonSerializer::Serialize(Value, TJsonWriterFactory<>::Create(&Json))
-            && FFileHelper::SaveStringToFile(Json, *(File + TEXT(".tmp")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            && IFileManager::Get().Move(*File, *(File + TEXT(".tmp")), true, true);
-    }
-
-    bool Mark(const FString& Name, const TSharedRef<FJsonObject>& Value = MakeShared<FJsonObject>())
-    {
-        Value->SetBoolField(TEXT("ready"), true);
-        if (Save(Value, Name)) { return true; }
-        Check(false, TEXT("#C1"), TEXT("The isolated scenario could not persist its marker ") + Name);
-        return false;
-    }
-
-    bool Exists(const FString& Name) const { return FPaths::FileExists(FPaths::Combine(Output, Name)); }
-
-    TSharedPtr<FJsonObject> Load(const FString& Name) const
-    {
-        FString Text;
-        TSharedPtr<FJsonObject> Value;
-        if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(Output, Name))
-            || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Value)) { return nullptr; }
-        return Value;
-    }
-
-    bool AllMarkers(const TCHAR* Suffix) const
-    {
-        for (const TCHAR* Name : CampRoles)
-        {
-            if (!Exists(FString(Name) + Suffix)) { return false; }
-        }
-        return true;
-    }
-
-    bool TickJoin(const UWorld& InWorld, ALDPlayerController& Owner, const FLDLobbyView& Lobby, const UNetDriver* Driver)
-    {
-        if (!Owner.IsLocalController() || !Owner.GetLocalPlayer() || !Lobby.Generation) { return true; }
-        if (!bJoined)
-        {
-            if (!Mark(Role + TEXT("Joined.json")) || (Role == TEXT("Host") && !Mark(TEXT("HostReady.json")))) { return Finish(); }
-            bJoined = true;
-        }
-        if (Role == TEXT("Host"))
-        {
-            if (!AllMarkers(TEXT("Joined.json")) || Lobby.Members.Num() != 3 || !Driver || Driver->ClientConnections.Num() != 2) { return true; }
-            Check(InWorld.GetNetMode() == NM_ListenServer && Owner.HasAuthority(), TEXT("#C1"),
-                TEXT("A participating Listen Host with its own local player serves two real owning connections"));
-        }
-        else
-        {
-            Check(InWorld.GetNetMode() == NM_Client && !Owner.HasAuthority() && Owner.GetNetConnection() != nullptr, TEXT("#C1"),
-                TEXT("This contender plays through a real owning remote connection"));
-        }
-        if (!Passed) { return Finish(); }
-        Stage = 1;
-        return true;
-    }
-
-    // The normal lobby path: no AI seats, every human ready, then the Host's ordinary Start request.
-    bool TickLobby(double Now, ALDPlayerController& Owner, const FLDLobbyView& Lobby)
-    {
-        // An aborted start returns the room to a new Lobby generation; retrying would only hide the refusal.
         if (LobbyGeneration == 0) { LobbyGeneration = Lobby.Generation; }
         else if (Lobby.Generation != LobbyGeneration)
         {
             return Fail(TEXT("#C1"), FString::Printf(TEXT("The normal start aborted back to Lobby generation %u (see LD_MATCH_START_ABORTED in the Host log)"),
                 Lobby.Generation));
         }
-        if (Lobby.Phase == ELDMatchPhase::Development || Lobby.Phase == ELDMatchPhase::CaptureOpen) { Stage = 2; return true; }
-        if (Lobby.Phase == ELDMatchPhase::Starting || Lobby.Phase == ELDMatchPhase::Rest) { return true; }
-        if (Lobby.Phase != ELDMatchPhase::Lobby)
-        {
-            return Fail(TEXT("#C1"), TEXT("The room left the lobby without opening play: ")
-                + StaticEnum<ELDMatchPhase>()->GetNameStringByValue(int64(Lobby.Phase)));
-        }
-        if (Role == TEXT("Host") && !bLobbyConfigured)
-        {
-            if (Lobby.AICount != 0)
-            {
-                if (Now >= NextCommandAt) { Owner.SetDemoAICount(0); NextCommandAt = Now + 1; }
-                return true;
-            }
-            if (!Mark(TEXT("LobbyConfigured.json"))) { return Finish(); }
-            bLobbyConfigured = true;
-        }
-        if (!Exists(TEXT("LobbyConfigured.json"))) { return true; }
-        if (!Owner.OwnerState.bReady && Now >= NextReadyAt) { Owner.SetDemoReady(true); NextReadyAt = Now + 1; }
-        if (Role != TEXT("Host")) { return true; }
-        const bool bAllReady = Lobby.Members.Num() == 3
-            && !Lobby.Members.ContainsByPredicate([](const FLDLobbyMember& Member) { return !Member.Ready; });
-        if (!bAllReady) { BlockedSince = 0; return true; }
-        if (Lobby.CanStart)
-        {
-            BlockedSince = 0;
-            if (Now >= NextCommandAt) { Owner.StartDemoMatch(); NextCommandAt = Now + 2; }
-            return true;
-        }
-        if (BlockedSince == 0) { BlockedSince = Now; }
-        if (Now - BlockedSince <= 20) { return true; }
-        return Fail(TEXT("#C1"), TEXT("The normal lobby Start stays refused with every human ready: ") + Lobby.StartBlocker);
+        return TickLobby(Now, Owner, Lobby, []() -> TOptional<bool> { return {}; });
     }
 
     // Every owner publishes its contender identity so the Host can correlate server-side camp aggro.
@@ -530,7 +406,7 @@ public:
             bIdleConfirmed = true;
         }
         bTookDamage |= Owner.OwnerState.Hp < Owner.OwnerState.MaxHp;
-        const FLDWorldView* Frame = CampCurrentFrame(Owner);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(Owner);
         if (Frame)
         {
             for (const FLDObservedUnitView& Unit : Frame->Units)
@@ -656,7 +532,7 @@ public:
             if (Shot < 0) { return Fail(TEXT("#C9"), TEXT("The rendered owner wrote no screenshot within 10 s")); }
             if (Shot == 0) { return true; }
         }
-        const FLDWorldView* Frame = CampCurrentFrame(Owner);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(Owner);
         const FLDObservedUnitView* Returning = Frame ? ScanReturningCue(*Frame) : nullptr;
         switch (HighStep)
         {
@@ -803,7 +679,7 @@ public:
     bool TickHostRune(double Now, const ALDGameMode& Mode, ALDPlayerController& Owner)
     {
         if (bRunePickupVerified || Mode.GetTimeline().GetFieldSegment() != 0) { return true; }
-        const FLDWorldView* Frame = CampCurrentFrame(Owner);
+        const FLDWorldView* Frame = LDProbeReport::CurrentObservedFrame(Owner);
         const uint8 Active = Mode.Combat->ActiveRunes(Owner.OwnerState.ContenderId, Mode.GetAuthorityNowMs());
         if (Active != 0)
         {
@@ -1017,55 +893,20 @@ public:
         return true;
     }
 
-    bool TickReport()
-    {
-        for (const TCHAR* Marker : {TEXT("HostDone.json"), TEXT("Client1Done.json"), TEXT("Client2Done.json")})
-        {
-            if (!Exists(Marker)) { return true; }
-        }
-        return Finish();
-    }
+    bool TickReport() { return AllMarkers(TEXT("Done.json")) ? Finish() : true; }
 
     bool Finish()
     {
         if (Written) { return true; }
         auto Report = MakeShared<FJsonObject>();
-        Report->SetBoolField(TEXT("passed"), Passed);
-        Report->SetStringField(TEXT("role"), Role);
-        Report->SetBoolField(TEXT("dev_probe"), true);
-        Report->SetBoolField(TEXT("normal_start"), true);
         Report->SetStringField(TEXT("scope"), TEXT("DEV-only owned-connection camp scenario: a participating Listen Host and two owning clients started through the normal lobby. Covers no first strike, whole-camp retaliation, last-hit camp rewards, segment clear and rest reset and a leashed return with an unrewarded home reset (#C1-#C7); the rendered Client2 keeps presentation screenshots without pixel comparison (#C9). Client1 clears a second full small camp using basic attacks and verifies level two through its reward projection (#C10). Not AI, capture, full-match or balance acceptance."));
-        Report->SetStringField(TEXT("catalog_sha256"), CatalogDigest);
-        Report->SetStringField(TEXT("detail"), Error);
-        Report->SetNumberField(TEXT("stage"), Stage);
-        Report->SetArrayField(TEXT("checks"), Checks);
-        Report->SetArrayField(TEXT("screenshots"), Images);
-        if (const ALDPlayerController* Owner = Controller.Get())
-        {
-            Report->SetNumberField(TEXT("generation"), Owner->OwnerState.Match);
-            Report->SetNumberField(TEXT("life"), Owner->OwnerState.Life);
-        }
-        Written = Save(Report, Role + TEXT(".json"));
-        UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_CAMP_PROBE role=%s passed=%d detail=%s"), *Role, Passed && Written, *Error);
-        if (!Passed || !Written) { FPlatformMisc::RequestExitWithStatus(false, 2); return false; }
-        return true;
-    }
-
-    bool TickAfterReport()
-    {
-        if (Role != TEXT("Host"))
-        {
-            if (Exists(TEXT("FinishClients"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-            return true;
-        }
-        if (Exists(TEXT("Finish"))) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }
-        return true;
+        return PublishReport(Report, TEXT("LD_DEMO_CAMP_PROBE"));
     }
 
     bool Tick()
     {
         const double Now = FPlatformTime::Seconds();
-        if (Written) { return TickAfterReport(); }
+        if (Written) { return LDProbeSession::AwaitRelease(Output, Role == TEXT("Host")); }
         if (Now >= Deadline)
         { return Fail(TEXT("#C8"), FString::Printf(TEXT("The camp scenario did not finish within its bounded deadline (stage %d)"), Stage)); }
         ALDPlayerController* Owner = Controller.Get();
@@ -1081,13 +922,7 @@ public:
             { return Fail(TEXT("#C1"), TEXT("The approved runtime files are unavailable: ") + Why); }
         }
         const UNetDriver* Driver = Current->GetNetDriver();
-        if (Stage >= 1)
-        {
-            const bool bConnected = Role == TEXT("Host")
-                ? Driver && Driver->ClientConnections.Num() == 2
-                : Driver && Driver->ServerConnection != nullptr;
-            if (!bConnected) { return Fail(TEXT("#C1"), TEXT("An owning connection dropped before the scenario finished")); }
-        }
+        if (!StillLinked(Driver)) { return Fail(TEXT("#C1"), TEXT("An owning connection dropped before the scenario finished")); }
         if (Stage == 3)
         {
             if (Public->DemoLobby.Phase == ELDMatchPhase::Rest)
@@ -1114,8 +949,9 @@ public:
         }
         switch (Stage)
         {
-        case 0: return TickJoin(*Current, *Owner, Public->DemoLobby, Driver);
-        case 1: return TickLobby(Now, *Owner, Public->DemoLobby);
+        case 0: return TickJoin(*Current, *Owner, Public->DemoLobby, Driver,
+            TEXT("A participating Listen Host with its own local player serves two real owning connections"));
+        case 1: return TickCampLobby(Now, *Owner, Public->DemoLobby);
         case 2: return TickPlaying(*Owner);
         case 3:
         {
@@ -1133,25 +969,11 @@ public:
 void LDDemoTests::StartCampProbe(ALDPlayerController& Controller)
 {
     using LDDemoCampScenario::FLDDemoCampProbe;
-    if (!FParse::Param(FCommandLine::Get(), TEXT("LDDemoCampProbe")) || !Controller.IsLocalController()
-        || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
-    const TSharedRef<FLDDemoCampProbe> Probe = MakeShared<FLDDemoCampProbe>();
     int32 Timeout = 300;
-    FParse::Value(FCommandLine::Get(), TEXT("LDDemoCampTimeout="), Timeout);
-    if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoCampOutput="), Probe->Output)
-        || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoCampRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && Probe->Role != TEXT("Client2"))
-        || Timeout < 120 || Timeout > 900
-        || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
-            FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
-    {
-        UE_LOG(LogLDTest, Error, TEXT("LD_DEMO_CAMP_PROBE Invalid isolated test arguments."));
-        FPlatformMisc::RequestExitWithStatus(false, 2);
-        return;
-    }
-    Probe->Controller = &Controller;
+    const TSharedPtr<FLDDemoCampProbe> Probe = LDProbeSession::Open<FLDDemoCampProbe>(Controller, TEXT("LDDemoCampProbe"), TEXT("LDDemoCamp"),
+        TEXT("LD_DEMO_CAMP_PROBE"), Timeout, 120, 900);
+    if (!Probe) { return; }
     Probe->World = Controller.GetWorld();
-    Probe->Deadline = FPlatformTime::Seconds() + Timeout;
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }), .1f);
 }
 #endif

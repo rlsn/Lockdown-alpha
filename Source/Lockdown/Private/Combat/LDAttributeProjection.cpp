@@ -43,31 +43,12 @@ bool NonnegativeRational(const FLDDemoRational& Value)
 // Maps one typed bonus to its projected attribute and term kind; false for an unsupported stat.
 bool StatTarget(ELDDemoBonusStat Stat, EAttribute& Attribute, bool& bRatio, bool& bBasisPoints)
 {
-    bRatio = false;
-    bBasisPoints = false;
-    switch (Stat)
-    {
-    case ELDDemoBonusStat::ADFlat: Attribute = EAttribute::AD; return true;
-    case ELDDemoBonusStat::APFlat: Attribute = EAttribute::AP; return true;
-    case ELDDemoBonusStat::MaxHPFlat: Attribute = EAttribute::MaxHP; return true;
-    case ELDDemoBonusStat::ResistFlat: Attribute = EAttribute::Resist; return true;
-    case ELDDemoBonusStat::CooldownHasteFlat: Attribute = EAttribute::CooldownHaste; return true;
-    case ELDDemoBonusStat::AttackRangeCmFlat: Attribute = EAttribute::AttackRange; return true;
-    case ELDDemoBonusStat::AttackSpeedBonusRatio: Attribute = EAttribute::AttackSpeed; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::MoveSpeedBonusRatio: Attribute = EAttribute::MoveSpeed; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::ADBonusRatio: Attribute = EAttribute::AD; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::HPRegenFlat: Attribute = EAttribute::HPRegen; return true;
-    case ELDDemoBonusStat::MomentumRegenFlat: Attribute = EAttribute::MomentumRegen; return true;
-    case ELDDemoBonusStat::APBonusRatio: Attribute = EAttribute::AP; bRatio = bBasisPoints = true; return true;
-    case ELDDemoBonusStat::CritChanceBonusRatio:
-        // Probability points add to the base chance; they are not a percentage of it.
-        Attribute = EAttribute::CritChance;
-        bBasisPoints = true;
-        return true;
-    default:
-        Attribute = EAttribute::Count;
-        return false;
-    }
+    Attribute = BonusAttribute(Stat);
+    bRatio = Stat == ELDDemoBonusStat::AttackSpeedBonusRatio || Stat == ELDDemoBonusStat::MoveSpeedBonusRatio
+        || Stat == ELDDemoBonusStat::ADBonusRatio || Stat == ELDDemoBonusStat::APBonusRatio;
+    // Crit chance probability points add to the base chance; they are not a percentage of it.
+    bBasisPoints = bRatio || Stat == ELDDemoBonusStat::CritChanceBonusRatio;
+    return Attribute != EAttribute::Count;
 }
 
 // Stats whose amount is an exact rational in FLDDemoStatBonus::Cm (cm, hp/s or momentum/s) rather than a scaled integer.
@@ -1055,6 +1036,25 @@ FLDResourceMaxChangeResult ResourceMaxChange(const FLDResourceMaxChangeInput& In
     FLDResourceMaxChangeResult Result;
     Result.Value.Emplace().NewCurrentP2 = NewCurrent;
     return Result;
+}
+
+ELDProjectedAttribute BonusAttribute(ELDDemoBonusStat Stat)
+{
+    switch (Stat)
+    {
+    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return EAttribute::AD;
+    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return EAttribute::AP;
+    case ELDDemoBonusStat::MaxHPFlat: return EAttribute::MaxHP;
+    case ELDDemoBonusStat::ResistFlat: return EAttribute::Resist;
+    case ELDDemoBonusStat::CooldownHasteFlat: return EAttribute::CooldownHaste;
+    case ELDDemoBonusStat::AttackRangeCmFlat: return EAttribute::AttackRange;
+    case ELDDemoBonusStat::AttackSpeedBonusRatio: return EAttribute::AttackSpeed;
+    case ELDDemoBonusStat::MoveSpeedBonusRatio: return EAttribute::MoveSpeed;
+    case ELDDemoBonusStat::CritChanceBonusRatio: return EAttribute::CritChance;
+    case ELDDemoBonusStat::HPRegenFlat: return EAttribute::HPRegen;
+    case ELDDemoBonusStat::MomentumRegenFlat: return EAttribute::MomentumRegen;
+    default: return EAttribute::Count;
+    }
 }
 }
 

@@ -172,8 +172,8 @@ public:
     // Transactions (growth applies only there or in DeathsAndRewards): the first living contender inside the pickup disk
     // of a landed drop claims it through the growth reward composite. False only on an authority fault.
     bool ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error);
-    // One drop's claim: the first unprotected toucher of a landed drop takes the airdrop reward. Tag names it in logs.
-    bool ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGameplayWritePermit& Permit, FString& Error);
+    // One drop's claim: the first unprotected toucher of a landed drop takes the airdrop reward Event (LDFieldRewardEvent).
+    bool ClaimDrop(FLDAirdropState& Drop, FName Event, const FLDGameplayWritePermit& Permit, FString& Error);
     // A whole camp clear leaves a recovery orb on its anchor; the first living contender to touch it takes it.
     void DropCampPickups(const FVector& PositionCm, FName CampId, ELDDemoCampTier Tier);
     bool ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FString& Error);
@@ -419,6 +419,7 @@ private:
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
     friend class FLDGrowthRestOffersTest;
+    friend struct FLDGrowthTestAuthority;
     friend struct FLDBuildPrimitivesAccess;
 friend struct FLDChaseAccess;
     friend class FLDRestPhaseTest;
@@ -924,8 +925,6 @@ friend struct FLDChaseAccess;
     // Spec §10.4: draws the candidate spawns of a field death (RespawnsAndWorld/DeathsAndRewards, from the life commit).
     void OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs, int64 RespawnAtMs);
     void BuildPacingPresence(TArray<LDFieldPacing::FPresence>& Out) const;
-    bool PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
-        const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale = 1);
     TMap<FGuid, FLDCaptureTrack> CaptureTracks;
     TOptional<FLDTurfWin> PendingCapture;
     // The boundary whose Capture decided PendingCapture.

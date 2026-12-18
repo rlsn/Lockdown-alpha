@@ -23,8 +23,7 @@
 #include "UI/LDControlSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
-#include "Engine/World.h"
-#include "Misc/ScopeExit.h"
+#include "LDTestWorld.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -271,11 +270,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDControlFeelSourceBufferTest, "Lockdown.Rules
 
 bool FLDControlFeelSourceBufferTest::RunTest(const FString& Parameters)
 {
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(false);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Source buffer fixture world"),World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     auto* PC=World->SpawnActor<ALDPlayerController>();
     if (!TestNotNull(TEXT("Source buffer controller"),PC)) { return false; }
     PC->OwnerState.Match=1;
@@ -457,11 +453,8 @@ bool FLDControlFeelAutoAttackAfterCastTest::RunTest(const FString& Parameters)
             CastFollowUpStep(ELDOrderStatus::Completed, Failure, true, true) == ECastFollowUp::Drop);
     }
 
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(false);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Follow-up receipt fixture world"),World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     auto* PC=World->SpawnActor<ALDPlayerController>();
     if (!TestNotNull(TEXT("Follow-up receipt controller"),PC)) { return false; }
     PC->Player=NewObject<ULocalPlayer>(GEngine);
@@ -761,11 +754,8 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
     // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.10s (S0, was 0.18s) tap/hold release-cast & right-click kiting vs cancel.
     {
         TestTrue(TEXT("bQuickCast defaults to true on fresh ULDControlSettings"), GetDefault<ULDControlSettings>()->bQuickCast);
-        const auto WorldValues = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-            .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-        UWorld* QCWorld = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &WorldValues);
+        FLDTestWorld QCFixture(false); UWorld* QCWorld = QCFixture.World;
         if (!TestNotNull(TEXT("QuickCast feel fixture world"), QCWorld)) { return false; }
-        ON_SCOPE_EXIT { QCWorld->DestroyWorld(false); };
         auto* Public = QCWorld->SpawnActor<ALDGameState>();
         auto* PC = QCWorld->SpawnActor<ALDPlayerController>();
         auto* Body = QCWorld->SpawnActor<ALDCharacter>();

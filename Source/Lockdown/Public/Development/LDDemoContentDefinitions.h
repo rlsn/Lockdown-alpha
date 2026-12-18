@@ -24,6 +24,9 @@ struct FLDDemoRational
 
     UPROPERTY() int64 Numerator = 0;
     UPROPERTY() int64 Denominator = 1;
+
+    // The value as a double, Invalid when the denominator is not positive.
+    double ToDouble(double Invalid = 0.) const { return Denominator > 0 ? double(Numerator) / double(Denominator) : Invalid; }
 };
 
 USTRUCT()
@@ -1899,6 +1902,9 @@ struct LOCKDOWN_API FLDDemoContentDefinitions
     // The display row of a content id (the first one, ids compared without case), or null. The interface names things
     // through this table many times per build and per painted label; game thread only.
     const FLDDemoDisplayDefinition* FindDisplay(const FString& Id) const;
+    // The card or ability row of a content id (ids compared without case, like FString ==), or null.
+    const FLDDemoCardDefinition* FindCard(FStringView Id) const;
+    const FLDDemoAbilityDefinition* FindAbility(FStringView Id) const;
 
 private:
     // Row of each display id, built on the first lookup of a table of DisplayIndexedRows rows. Not part of the content.

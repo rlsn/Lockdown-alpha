@@ -381,7 +381,9 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                         break;
                     case ELDDemoEffectOp::Pull:
                     case ELDDemoEffectOp::DashBack:
+                    case ELDDemoEffectOp::Knockback:
                     {
+                        // Distances add: N x the card's own (over its denominator) plus the blank's.
                         FLDDemoRational Want = Authored.DistanceCm;
                         Want.Numerator *= ShareSumBp;
                         Want.Denominator *= 10000;
@@ -409,20 +411,6 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                     case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow:
                         bGood &= TestEqual(Row + TEXT("duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + Total(Authored.DurationMs, true));
                         break;
-                    case ELDDemoEffectOp::Knockback:
-                    {
-                        // Distances add: N x the card's own (over its denominator) plus the blank's.
-                        FLDDemoRational Want = Authored.DistanceCm;
-                        Want.Numerator *= ShareSumBp;
-                        Want.Denominator *= 10000;
-                        if (Had && Had->DistanceCm.Denominator > 0)
-                        {
-                            Want.Numerator = Want.Numerator * Had->DistanceCm.Denominator + Had->DistanceCm.Numerator * Want.Denominator;
-                            Want.Denominator *= Had->DistanceCm.Denominator;
-                        }
-                        bGood &= TestTrue(Row + TEXT("distance"), SameCm(Got->DistanceCm, Want));
-                        break;
-                    }
                     default:
                         // Elements are present once however many copies name them.
                         bGood &= TestEqual(Row + TEXT("one row"), Composed.Values.Effects.FilterByPredicate(

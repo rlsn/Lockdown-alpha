@@ -1,4 +1,5 @@
 #include "World/LDFieldMarkers.h"
+#include "Framework/LDFieldRewardEvents.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Region/LDMapGeometry.h"
 #include "World/LDAirdrop.h"
@@ -80,8 +81,8 @@ FName LDFieldMarkers::RewardEvent(ELDFieldMarkerKind Kind)
 {
     switch (Kind)
     {
-    case ELDFieldMarkerKind::High: return FName(TEXT("camp_marker_high"));
-    case ELDFieldMarkerKind::Elite: return FName(TEXT("camp_marker_elite"));
+    case ELDFieldMarkerKind::High: return FName(LDFieldRewardEvent::CampMarkerHigh);
+    case ELDFieldMarkerKind::Elite: return FName(LDFieldRewardEvent::CampMarkerElite);
     default: return NAME_None;
     }
 }

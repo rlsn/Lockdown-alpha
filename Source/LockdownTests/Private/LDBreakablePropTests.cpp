@@ -3,10 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Region/LDMapGeometry.h"
 #include "NiagaraComponent.h"
@@ -45,12 +43,8 @@ bool FLDBreakablePropReviewTest::RunTest(const FString& Parameters)
     }
     if (Classes.Num()!=UE_ARRAY_COUNT(Expected)) { return false; }
 
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true,LDTestWorld::Bare().CreatePhysicsScene(true));UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Breakable physics world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
 
     ALDBreakableProp* Vehicle=World->SpawnActor<ALDBreakableProp>(Classes.Last());
     Vehicle->ConfigureCollision();
@@ -143,12 +137,8 @@ bool FLDBreakablePropTacticsTest::RunTest(const FString& Parameters)
         && CoolerClass->GetDefaultObject<ALDBreakableProp>()->Tactic() == ELDPropTactic::Cooler
         && ChairClass->GetDefaultObject<ALDBreakableProp>()->Tactic() == ELDPropTactic::None);
 
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true,LDTestWorld::Bare().CreatePhysicsScene(true));UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("Breakable physics world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
 
     ALDBreakableProp* Cooler = World->SpawnActor<ALDBreakableProp>(CoolerClass, FVector(0, 0, 0), FRotator::ZeroRotator);
     TestTrue(TEXT("A forced break breaks a fragile prop at once"), Cooler->BreakByForce() && Cooler->IsBroken());

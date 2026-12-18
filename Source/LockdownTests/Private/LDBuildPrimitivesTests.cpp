@@ -59,6 +59,7 @@
 #include "Framework/LDMatchProviders.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestWorld.h"
 #include "UI/LDHUDModel.h"
 #include "Character/LDCastLook.h"
 #include "AI/LDOpponentFrame.h"
@@ -633,6 +634,21 @@ struct FLDBuildPrimitivesAccess
 namespace LDBuildPrimitivesTests
 {
 using FAccess = FLDBuildPrimitivesAccess;
+// A PIE-prefixed package of the Demo world (its name selects the map registry without touching the saved map), numbered from
+// Instance past any package a destroyed world still retains until GC.
+UPackage* DemoWorldPackage(uint32 Instance, FName& WorldName)
+{
+    FString Short, PackageName;
+    do
+    {
+        Short = FString::Printf(TEXT("UEDPIE_%u_%s"), Instance++, *FPackageName::GetShortName(LDDemoEntry::WorldMap));
+        PackageName = FPackageName::GetLongPackagePath(LDDemoEntry::WorldMap) / Short;
+    }
+    while (FindPackage(nullptr, *PackageName));
+    WorldName = FName(*Short);
+    return CreatePackage(*PackageName);
+}
+
 // One isolated world with a real Combat director over the approved fixture.
 struct FFixture
 {
@@ -729,24 +745,8 @@ struct FFixture
         }
         const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
             .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-        UPackage* Package = nullptr;
         FName WorldName = NAME_None;
-        if (bSight)
-        {
-            // A PIE-prefixed name of the Demo world package selects its map registry without touching the saved map.
-            // DestroyWorld leaves its package until GC; never create another world inside that retained package.
-            uint32 Instance = 100;
-            FString Short, PackageName;
-            do
-            {
-                Short = FString::Printf(TEXT("UEDPIE_%u_%s"), Instance++,
-                    *FPackageName::GetShortName(LDDemoEntry::WorldMap));
-                PackageName = FPackageName::GetLongPackagePath(LDDemoEntry::WorldMap) / Short;
-            }
-            while (FindPackage(nullptr, *PackageName));
-            Package = CreatePackage(*PackageName);
-            WorldName = FName(*Short);
-        }
+        UPackage* Package = bSight ? DemoWorldPackage(100, WorldName) : nullptr;
         World = UWorld::CreateWorld(EWorldType::Game, false, WorldName, Package, true, ERHIFeatureLevel::Num, &Values);
         if (!World) { Test.AddError(TEXT("Fixture world")); return false; }
         GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
@@ -4775,19 +4775,11 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
     const bool bRenderFX = FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
     const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
         .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(bRenderFX);
-    uint32 Instance = 600;
-    FString Short, PackageName;
-    do
-    {
-        Short = FString::Printf(TEXT("UEDPIE_%u_%s"), Instance++, *FPackageName::GetShortName(LDDemoEntry::WorldMap));
-        PackageName = FPackageName::GetLongPackagePath(LDDemoEntry::WorldMap) / Short;
-    }
-    while (FindPackage(nullptr, *PackageName));
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(*Short), CreatePackage(*PackageName), true,
-        ERHIFeatureLevel::Num, &Values);
+    FName WorldName;
+    UPackage* Package = DemoWorldPackage(600, WorldName);
+    FLDTestWorld Fixture(true, Values, WorldName, Package);
+    UWorld* World = Fixture.World;
     if (!Test.TestNotNull(TEXT("Dash-retention world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
 
     TSharedPtr<const FLDDemoContentSnapshot> Runtime;
     TSharedPtr<const FLDDemoWorldGeometry> Geometry;
@@ -5156,19 +5148,11 @@ bool FLDBuildPrimitivesAccess::RunNativeMotion(FAutomationTestBase& Test, EMotio
     if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
     const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
         .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    uint32 Instance = 640;
-    FString Short, PackageName;
-    do
-    {
-        Short = FString::Printf(TEXT("UEDPIE_%u_%s"), Instance++, *FPackageName::GetShortName(LDDemoEntry::WorldMap));
-        PackageName = FPackageName::GetLongPackagePath(LDDemoEntry::WorldMap) / Short;
-    }
-    while (FindPackage(nullptr, *PackageName));
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(*Short), CreatePackage(*PackageName), true,
-        ERHIFeatureLevel::Num, &Values);
+    FName WorldName;
+    UPackage* Package = DemoWorldPackage(640, WorldName);
+    FLDTestWorld Fixture(true, Values, WorldName, Package);
+    UWorld* World = Fixture.World;
     if (!Test.TestNotNull(TEXT("Swap-rebase world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
 
     auto* FloorActor = World->SpawnActor<AActor>();
     auto* FloorBox = NewObject<UBoxComponent>(FloorActor);

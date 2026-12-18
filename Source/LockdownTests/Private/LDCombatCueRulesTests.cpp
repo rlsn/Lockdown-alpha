@@ -4,10 +4,8 @@
 #include "Development/LDDemoContentIds.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-#include "Engine/Engine.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDVFXDummyHitHealthTest, "Lockdown.Rules.DemoCombatCues.VFXDummyHealth",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -31,12 +29,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCancelledRecoveryCueTest, "Lockdown.Ru
 
 bool FLDCombatCancelledRecoveryCueTest::RunTest(const FString& Parameters)
 {
-    const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Values);
+    FLDTestWorld Fixture(true);UWorld* World=Fixture.World;
     if (!TestNotNull(TEXT("An isolated combat world"),World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Director=World->SpawnActor<ALDCombatDirector>();
     auto* Actor=World->SpawnActor<ALDCharacter>();
     if (!TestNotNull(TEXT("Combat director"),Director) || !TestNotNull(TEXT("Attacker"),Actor)) { return false; }

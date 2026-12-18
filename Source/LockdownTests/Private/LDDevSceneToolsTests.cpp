@@ -6,11 +6,9 @@
 #include "Combat/LDCombatDirector.h"
 #include "Components/StaticMeshComponent.h"
 #include "Development/LDDemoContentCatalog.h"
-#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "LDTestApprovedFixture.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDevSceneToolsTest, "Lockdown.Rules.DemoDevSceneTools",
@@ -20,12 +18,8 @@ bool FLDDevSceneToolsTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true, LDTestWorld::Bare().CreatePhysicsScene(true)); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("A physical world without navigation"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Combat = World->SpawnActor<ALDCombatDirector>();

@@ -137,6 +137,26 @@ bool FixtureIndex(FAutomationTestBase& Test, FFixtures& Out)
     return Test.TestTrue(TEXT("Baseline fixture is explicit"), Out.Valid[0].Name == TEXT("base"));
 }
 
+// Imports the exported approved_base fixture into a transient catalog and reads its snapshot.
+bool DemoContentCatalogReadApproved(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Snapshot, FString& Error)
+{
+    FFixtures Fixtures;
+    if (!FixtureIndex(Test, Fixtures)) { return false; }
+    const FCase* Approved = Fixtures.Valid.FindByPredicate([](const FCase& Case) { return Case.Name == TEXT("approved_base"); });
+    if (!Test.TestNotNull(TEXT("approved_base fixture is exported"), Approved)) { return false; }
+    FLDDemoContentBundle Bundle;
+    auto* Asset = NewObject<ULDDemoContentCatalog>(GetTransientPackage());
+    TUniquePtr<FLDDemoPreparedContent> Prepared;
+    if (!FLDDemoContentBundle::ReadImportFiles(FPaths::Combine(Fixtures.Root, Approved->Name), Bundle, Error)
+        || !ULDDemoContentCatalog::PrepareImport(*Asset, Bundle, Approved->Digest, Prepared, Error)
+        || !Asset->CommitImport(Prepared, Approved->Digest, Error) || !Asset->Read(Approved->Digest, Snapshot, Error))
+    {
+        Test.AddError(Error);
+        return false;
+    }
+    return true;
+}
+
 // DemoContent.TypedProjection fully imports and asserts every valid case. DemoWorld.TypedProjection, later in the same
 // run, takes the catalog snapshot of the same fixture bytes from it instead of importing that content a second time; run
 // on its own it imports the content itself.
@@ -988,22 +1008,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoContentDisplayStringTableTest, "Lockdown
 
 bool FLDDemoContentDisplayStringTableTest::RunTest(const FString& Parameters)
 {
-    FFixtures Fixtures;
-    if (!FixtureIndex(*this, Fixtures)) { return false; }
-    const FCase* Approved = Fixtures.Valid.FindByPredicate([](const FCase& Case) { return Case.Name == TEXT("approved_base"); });
-    if (!TestNotNull(TEXT("approved_base fixture is exported"), Approved)) { return false; }
     FString Error;
-    FLDDemoContentBundle Bundle;
-    auto* Asset = NewObject<ULDDemoContentCatalog>(GetTransientPackage());
-    TUniquePtr<FLDDemoPreparedContent> Prepared;
     TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
-    if (!FLDDemoContentBundle::ReadImportFiles(FPaths::Combine(Fixtures.Root, Approved->Name), Bundle, Error)
-        || !ULDDemoContentCatalog::PrepareImport(*Asset, Bundle, Approved->Digest, Prepared, Error)
-        || !Asset->CommitImport(Prepared, Approved->Digest, Error) || !Asset->Read(Approved->Digest, Snapshot, Error))
-    {
-        AddError(Error);
-        return false;
-    }
+    if (!DemoContentCatalogReadApproved(*this, Snapshot, Error)) { return false; }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
     FStringTablePtr Table;
     const bool bBuilt = LDDemoContentText::Build(Definitions, Table, Error);
@@ -1131,22 +1138,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoContentCaseFoldedLookupTest, "Lockdown.R
 
 bool FLDDemoContentCaseFoldedLookupTest::RunTest(const FString& Parameters)
 {
-    FFixtures Fixtures;
-    if (!FixtureIndex(*this, Fixtures)) { return false; }
-    const FCase* Approved = Fixtures.Valid.FindByPredicate([](const FCase& Case) { return Case.Name == TEXT("approved_base"); });
-    if (!TestNotNull(TEXT("approved_base fixture is exported"), Approved)) { return false; }
     FString Error;
-    FLDDemoContentBundle Bundle;
-    auto* Asset = NewObject<ULDDemoContentCatalog>(GetTransientPackage());
-    TUniquePtr<FLDDemoPreparedContent> Prepared;
     TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
-    if (!FLDDemoContentBundle::ReadImportFiles(FPaths::Combine(Fixtures.Root, Approved->Name), Bundle, Error)
-        || !ULDDemoContentCatalog::PrepareImport(*Asset, Bundle, Approved->Digest, Prepared, Error)
-        || !Asset->CommitImport(Prepared, Approved->Digest, Error) || !Asset->Read(Approved->Digest, Snapshot, Error))
-    {
-        AddError(Error);
-        return false;
-    }
+    if (!DemoContentCatalogReadApproved(*this, Snapshot, Error)) { return false; }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
     // A packaged build hands back the first registered casing of a name; the editor keeps each spelling,
     // so these explicit variants reproduce that input here.
@@ -1277,22 +1271,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoContentGrowthCatalogTest, "Lockdown.Rule
 // levels and the growth parameters; an active's value set grows with its owner's level and stat cards read one point.
 bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
 {
-    FFixtures Fixtures;
-    if (!FixtureIndex(*this, Fixtures)) { return false; }
-    const FCase* Approved = Fixtures.Valid.FindByPredicate([](const FCase& Case) { return Case.Name == TEXT("approved_base"); });
-    if (!TestNotNull(TEXT("approved_base fixture is exported"), Approved)) { return false; }
     FString Error;
-    FLDDemoContentBundle Bundle;
-    auto* Asset = NewObject<ULDDemoContentCatalog>(GetTransientPackage());
-    TUniquePtr<FLDDemoPreparedContent> Prepared;
     TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
-    if (!FLDDemoContentBundle::ReadImportFiles(FPaths::Combine(Fixtures.Root, Approved->Name), Bundle, Error)
-        || !ULDDemoContentCatalog::PrepareImport(*Asset, Bundle, Approved->Digest, Prepared, Error)
-        || !Asset->CommitImport(Prepared, Approved->Digest, Error) || !Asset->Read(Approved->Digest, Snapshot, Error))
-    {
-        AddError(Error);
-        return false;
-    }
+    if (!DemoContentCatalogReadApproved(*this, Snapshot, Error)) { return false; }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
     using S = ELDDemoBonusStat;
     struct FExpectedStat { const TCHAR* Id; ELDDemoStatId NativeId; TArray<S> PerPoint; };
@@ -1396,22 +1377,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoContentCardCatalogTest, "Lockdown.Rules.
 // are read; FindCard resolves each.
 bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
 {
-    FFixtures Fixtures;
-    if (!FixtureIndex(*this, Fixtures)) { return false; }
-    const FCase* Approved = Fixtures.Valid.FindByPredicate([](const FCase& Case) { return Case.Name == TEXT("approved_base"); });
-    if (!TestNotNull(TEXT("approved_base fixture is exported"), Approved)) { return false; }
     FString Error;
-    FLDDemoContentBundle Bundle;
-    auto* Asset = NewObject<ULDDemoContentCatalog>(GetTransientPackage());
-    TUniquePtr<FLDDemoPreparedContent> Prepared;
     TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
-    if (!FLDDemoContentBundle::ReadImportFiles(FPaths::Combine(Fixtures.Root, Approved->Name), Bundle, Error)
-        || !ULDDemoContentCatalog::PrepareImport(*Asset, Bundle, Approved->Digest, Prepared, Error)
-        || !Asset->CommitImport(Prepared, Approved->Digest, Error) || !Asset->Read(Approved->Digest, Snapshot, Error))
-    {
-        AddError(Error);
-        return false;
-    }
+    if (!DemoContentCatalogReadApproved(*this, Snapshot, Error)) { return false; }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
     if (!TestEqual(TEXT("Thirty-four body and eighty-one build cards"), Definitions.Cards.Num(), 115)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};

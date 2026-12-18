@@ -58,6 +58,7 @@ void StatBold(UTextBlock* Text,int32 Outline)
 }
 int32 StatSum(const TArray<int32>& Counts){int32 Total=0;for(const int32 Count:Counts){Total+=Count;}return Total;}
 int32 StatAbsSum(const TArray<int32>& Counts){int32 Total=0;for(const int32 Count:Counts){Total+=FMath::Abs(Count);}return Total;}
+bool StatLive(ESlateVisibility Visibility){return Visibility!=ESlateVisibility::Collapsed&&Visibility!=ESlateVisibility::Hidden;}
 }
 
 int32 LDStatSteps::ModifierStep(bool bShift,int64 Limit)
@@ -70,6 +71,7 @@ TSharedRef<SWidget> ULDStatBar::RebuildWidget()
 {
     // The HUD keeps the bar collapsed (the build page draws allocation): only a default-visible bar becomes hit-through.
     if(GetVisibility()==ESlateVisibility::Visible){SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
+    bLive|=StatLive(GetVisibility());
     if(!Row)
     {
         auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);WidgetTree->RootWidget=Root;
@@ -80,17 +82,21 @@ TSharedRef<SWidget> ULDStatBar::RebuildWidget()
         Syncing->SetVisibility(ESlateVisibility::Collapsed);
         Root->AddChildToVerticalBox(Syncing)->SetPadding(FMargin(0,StatPlusHeight,0,0));
     }
+    Refresh();
     return Super::RebuildWidget();
 }
+void ULDStatBar::SetVisibility(ESlateVisibility InVisibility){Super::SetVisibility(InVisibility);if(StatLive(InVisibility)){Wake();}}
+void ULDStatBar::Wake(){if(!bLive||(!Cells.IsEmpty()&&!Cells[0].Box)){bLive=true;Refresh();}}
 void ULDStatBar::BuildCells()
 {
-    // Cells are built once from the catalog this process plays; a hot reload changes numbers only, never the ids.
-    if(!LatestContent||!Row||!Cells.IsEmpty()){return;}
+    // Cells are built once from the catalog this process plays; a hot reload changes numbers only, never the ids. Their
+    // widgets wait for a live bar (shown, or reached by a probe): the HUD keeps it collapsed and only queues points.
+    if(LatestContent&&Cells.IsEmpty()){for(const FLDDemoStatDefinition* Stat:LatestContent->StatsInDesignOrder()){Cells.AddDefaulted_GetRef().StatId=FName(*Stat->Id);}}
+    if(!bLive||!Row||Cells.IsEmpty()||Cells[0].Box){return;}
     const TArray<const FLDDemoStatDefinition*> StatOrder=LatestContent->StatsInDesignOrder();
-    for(int32 Index=0;Index<StatOrder.Num();++Index)
+    for(int32 Index=0;Index<Cells.Num()&&Index<StatOrder.Num();++Index)
     {
-        FCell& Cell=Cells.AddDefaulted_GetRef();
-        Cell.StatId=FName(*StatOrder[Index]->Id);
+        FCell& Cell=Cells[Index];
         // The "+" sits right above the icon in a reserved strip, so moving the pointer up to it never leaves the cell.
         Cell.Plus=LDWidgets::Button(WidgetTree,TEXT("+"),[this,Index](){Allocate(Index);},true,FName(*(TEXT("HUDStatPlus_")+StatOrder[Index]->Id)));
         // Held, it keeps adding a point at a time until the points run out.
@@ -165,7 +171,7 @@ FLDProgressionView ULDStatBar::EffectiveView() const
 }
 int32 ULDStatBar::Waiting() const{return StatAbsSum(Queued)+StatAbsSum(InFlight);}
 int32 ULDStatBar::StagedTotal() const{return StatSum(Draft);}
-ULDCommandButton* ULDStatBar::PlusButton(int32 Index) const{return Cells.IsValidIndex(Index)?Cells[Index].Plus:nullptr;}
+ULDCommandButton* ULDStatBar::PlusButton(int32 Index) const{const_cast<ULDStatBar*>(this)->Wake();return Cells.IsValidIndex(Index)?Cells[Index].Plus:nullptr;}
 
 void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life,LDProgression::EMatchStage Stage,ELDLifePhase LifePhase,
     const FLDDemoContentDefinitions* Content,const TArray<FLDCombatAttributeRowView>& Attributes,bool bShown,
@@ -174,7 +180,7 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
     // Another match's answers never reach this one: its waiting points end with it.
     // The same inputs as the last sample, with no point waiting to change: the cells already show them.
     const bool bSame=bPresented&&Match==LatestMatch&&Life==LatestLife&&Stage==LatestStage&&LifePhase==LatestLifePhase&&Content==LatestContent
-        &&ContentSnapshot==LatestSnapshot&&Combat==LatestCombat&&bShown==bShownNow&&bLatestView==(View!=nullptr)&&!Cells.IsEmpty()
+        &&ContentSnapshot==LatestSnapshot&&Combat==LatestCombat&&bShown==bShownNow&&bLatestView==(View!=nullptr)&&!Cells.IsEmpty()&&(!bLive||Cells[0].Box)
         &&(!View||LDHUD::SameProgression(Latest,*View))&&LDHUD::SameAttributes(LatestAttributes,Attributes);
     if(bSame&&PendingRequest==0&&AwaitRevision==0&&StatAbsSum(Queued)==0){return;}
     if(Match!=LatestMatch){PendingRequest=0;AwaitRevision=0;LastBatchSentAt=-1.;Queued.Reset();InFlight.Reset();}
@@ -205,6 +211,8 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
 }
 void ULDStatBar::Refresh()
 {
+    BuildCells();
+    if(!bLive||!Row){return;}
     const bool bStats=Usable();
     StatShown(Syncing,!bStats,ESlateVisibility::HitTestInvisible);
     StatShown(Row,bStats,ESlateVisibility::SelfHitTestInvisible);
@@ -244,9 +252,7 @@ void ULDStatBar::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     int32 Next=INDEX_NONE;
     if(bShownNow&&FSlateApplication::IsInitialized())
     {
-        const FVector2D Pointer=FSlateApplication::Get().GetCursorPos();
-        for(int32 Index=0;Index<Cells.Num();++Index)
-        {if(Cells[Index].Box&&Cells[Index].Box->IsVisible()&&Cells[Index].Box->GetCachedGeometry().IsUnderLocation(Pointer)){Next=Index;break;}}
+        Next=CellAt(FSlateApplication::Get().GetCursorPos());
         if(Next==INDEX_NONE&&Cells.IsValidIndex(PinnedHover)){Next=PinnedHover;}
     }
     if(Next!=HoveredIndex){HoveredIndex=Next;Refresh();}
@@ -423,33 +429,18 @@ bool ULDStatBar::Refund(int32 Index,int32 RequestedCount)
     Refresh();
     return true;
 }
+int32 ULDStatBar::CellAt(const FVector2D& Position) const
+{return Cells.IndexOfByPredicate([&Position](const FCell& Cell){return Cell.Box&&Cell.Box->IsVisible()&&Cell.Box->GetCachedGeometry().IsUnderLocation(Position);});}
 FReply ULDStatBar::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event)
 {
-    if(Event.GetEffectingButton()==EKeys::RightMouseButton&&bShownNow)
-    {
-        for(int32 Index=0;Index<Cells.Num();++Index)
-        {
-            if(Cells[Index].Box&&Cells[Index].Box->IsVisible()&&Cells[Index].Box->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition()))
-            {
-                Refund(Index);
-                return FReply::Handled();
-            }
-        }
-    }
+    const int32 Under=Event.GetEffectingButton()==EKeys::RightMouseButton&&bShownNow?CellAt(Event.GetScreenSpacePosition()):INDEX_NONE;
+    if(Under!=INDEX_NONE){Refund(Under);return FReply::Handled();}
     return Super::NativeOnMouseButtonDown(Geometry,Event);
 }
 FReply ULDStatBar::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event)
 {
     // The wheel over a stat icon: up adds points, down takes points back (rest only); elsewhere the bar lets it pass.
-    int32 Under=INDEX_NONE;
-    if(bShownNow)
-    {
-        for(int32 Index=0;Index<Cells.Num();++Index)
-        {
-            if(Cells[Index].Box&&Cells[Index].Box->IsVisible()&&Cells[Index].Box->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition()))
-            {Under=Index;break;}
-        }
-    }
+    const int32 Under=bShownNow?CellAt(Event.GetScreenSpacePosition()):INDEX_NONE;
     if(Under==INDEX_NONE||Event.GetWheelDelta()==0.f){return Super::NativeOnMouseWheel(Geometry,Event);}
     if(Event.GetWheelDelta()>0.f){Allocate(Under);}else{Refund(Under);}
     return FReply::Handled();

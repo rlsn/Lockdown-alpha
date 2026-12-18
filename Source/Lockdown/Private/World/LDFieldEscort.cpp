@@ -700,7 +700,7 @@ void LDFieldEscort::FRouteGrid::Add(TConstArrayView<FVector> Polygon)
     }
 }
 
-bool LDFieldEscort::FRouteGrid::Snap(const FVector& At, FIntPoint& OutCell, int32& OutLayer) const
+bool LDFieldEscort::FRouteGrid::Snap(const FVector& At, FIntVector& OutNode) const
 {
     const FIntPoint Home = CellOf(FVector2D(At));
     for (int32 Ring = 0; Ring < 8; ++Ring)
@@ -712,12 +712,12 @@ bool LDFieldEscort::FRouteGrid::Snap(const FVector& At, FIntPoint& OutCell, int3
                 if (FMath::Max(FMath::Abs(DX), FMath::Abs(DY)) != Ring) { continue; }
                 const TArray<double>* Zs = Heights.Find(Home + FIntPoint(DX, DY));
                 if (!Zs) { continue; }
-                OutCell = Home + FIntPoint(DX, DY);
-                OutLayer = 0;
+                int32 Nearest = 0;
                 for (int32 Layer = 1; Layer < Zs->Num(); ++Layer)
                 {
-                    if (FMath::Abs((*Zs)[Layer] - At.Z) < FMath::Abs((*Zs)[OutLayer] - At.Z)) { OutLayer = Layer; }
+                    if (FMath::Abs((*Zs)[Layer] - At.Z) < FMath::Abs((*Zs)[Nearest] - At.Z)) { Nearest = Layer; }
                 }
+                OutNode = FIntVector(Home.X + DX, Home.Y + DY, Nearest);
                 return true;
             }
         }
@@ -739,86 +739,96 @@ bool LDFieldEscort::FRouteGrid::HeightAt(const FVector2D& At, double NearZ, doub
     return true;
 }
 
-bool LDFieldEscort::FRouteGrid::Search(const FIntPoint& FromCell, int32 FromLayer, const FIntPoint& ToCell, int32 ToLayer,
-    const TSet<FIntPoint>& Blocked, TArray<TPair<FIntPoint, int32>>& OutPath) const
+FVector LDFieldEscort::FRouteGrid::Point(const FIntVector& Node) const
+{
+    const FIntPoint Cell(Node.X, Node.Y);
+    return FVector(Centre(Cell), Heights.FindChecked(Cell)[Node.Z]);
+}
+
+bool LDFieldEscort::FRouteGrid::Walk(const FIntVector& Start, const FIntVector* Goal, const TSet<FIntPoint>& Blocked,
+    TMap<FIntVector, double>& OutBest, TMap<FIntVector, FIntVector>& OutPrevious) const
 {
     struct FOpen
     {
         double Cost;
-        FIntPoint Cell;
-        int32 Layer;
+        FIntVector Node;
         bool operator<(const FOpen& Other) const { return Cost < Other.Cost; }
     };
-    const auto Key = [](const FIntPoint& Cell, int32 Layer) { return (int64(Cell.X) << 36) ^ (int64(uint32(Cell.Y)) << 4) ^ Layer; };
-    TMap<int64, double> Best;
-    TMap<int64, TPair<FIntPoint, int32>> Previous;
+    OutBest.Reset();
+    OutPrevious.Reset();
     TArray<FOpen> Open;
-    Best.Add(Key(FromCell, FromLayer), 0.);
-    Open.HeapPush({0., FromCell, FromLayer});
+    OutBest.Add(Start, 0.);
+    Open.HeapPush({0., Start});
     static const FIntPoint Steps[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
     while (!Open.IsEmpty())
     {
         FOpen At;
         Open.HeapPop(At, EAllowShrinking::No);
-        if (At.Cost > Best.FindRef(Key(At.Cell, At.Layer))) { continue; }
-        if (At.Cell == ToCell && At.Layer == ToLayer)
-        {
-            OutPath.Reset();
-            TPair<FIntPoint, int32> Walk(At.Cell, At.Layer);
-            OutPath.Add(Walk);
-            while (const TPair<FIntPoint, int32>* Back = Previous.Find(Key(Walk.Key, Walk.Value)))
-            {
-                Walk = *Back;
-                OutPath.Add(Walk);
-            }
-            Algo::Reverse(OutPath);
-            return true;
-        }
-        const double Z = Heights.FindChecked(At.Cell)[At.Layer];
+        if (At.Cost > OutBest.FindRef(At.Node)) { continue; }
+        if (Goal && At.Node == *Goal) { return true; }
+        const FIntPoint Cell(At.Node.X, At.Node.Y);
+        const double Z = Heights.FindChecked(Cell)[At.Node.Z];
         for (const FIntPoint& Step : Steps)
         {
-            const FIntPoint Next = At.Cell + Step;
+            const FIntPoint Next = Cell + Step;
             const TArray<double>* Zs = Heights.Find(Next);
             if (!Zs || Blocked.Contains(Next)) { continue; }
             const bool bDiagonal = Step.X != 0 && Step.Y != 0;
-            if (bDiagonal && (!Heights.Contains(At.Cell + FIntPoint(Step.X, 0)) || !Heights.Contains(At.Cell + FIntPoint(0, Step.Y)))) { continue; }
+            if (bDiagonal && (!Heights.Contains(Cell + FIntPoint(Step.X, 0)) || !Heights.Contains(Cell + FIntPoint(0, Step.Y)))) { continue; }
             const double Length = bDiagonal ? UE_SQRT_2 : 1.;
             for (int32 Layer = 0; Layer < Zs->Num(); ++Layer)
             {
                 if (FMath::Abs((*Zs)[Layer] - Z) > StepCm * Length) { continue; }
                 const double Cost = At.Cost + Length;
-                const int64 Id = Key(Next, Layer);
-                if (const double* Old = Best.Find(Id); Old && *Old <= Cost) { continue; }
-                Best.Add(Id, Cost);
-                Previous.Add(Id, TPair<FIntPoint, int32>(At.Cell, At.Layer));
-                Open.HeapPush({Cost, Next, Layer});
+                const FIntVector Id(Next.X, Next.Y, Layer);
+                if (const double* Old = OutBest.Find(Id); Old && *Old <= Cost) { continue; }
+                OutBest.Add(Id, Cost);
+                OutPrevious.Add(Id, At.Node);
+                Open.HeapPush({Cost, Id});
             }
         }
     }
     return false;
 }
 
+bool LDFieldEscort::FRouteGrid::Search(const FIntVector& From, const FIntVector& To, const TSet<FIntPoint>& Blocked,
+    TArray<FIntVector>& OutPath) const
+{
+    TMap<FIntVector, double> Best;
+    TMap<FIntVector, FIntVector> Previous;
+    if (!Walk(From, &To, Blocked, Best, Previous)) { return false; }
+    OutPath.Reset();
+    FIntVector Node = To;
+    OutPath.Add(Node);
+    while (const FIntVector* Back = Previous.Find(Node))
+    {
+        Node = *Back;
+        OutPath.Add(Node);
+    }
+    Algo::Reverse(OutPath);
+    return true;
+}
+
 void LDFieldEscort::FRouteGrid::Routes(const FVector& A, const FVector& B, int32 MaxRoutes, double CorridorCm, double ExemptCm,
     TArray<TArray<FVector>>& Out) const
 {
     Out.Reset();
-    FIntPoint FromCell, ToCell;
-    int32 FromLayer = 0, ToLayer = 0;
-    if (!Snap(A, FromCell, FromLayer) || !Snap(B, ToCell, ToLayer)) { return; }
+    FIntVector From, To;
+    if (!Snap(A, From) || !Snap(B, To)) { return; }
     TSet<FIntPoint> Blocked;
-    TArray<TPair<FIntPoint, int32>> Path;
+    TArray<FIntVector> Path;
     const int32 Reach = FMath::CeilToInt32(CorridorCm / CellCm);
-    while (Out.Num() < MaxRoutes && Search(FromCell, FromLayer, ToCell, ToLayer, Blocked, Path))
+    while (Out.Num() < MaxRoutes && Search(From, To, Blocked, Path))
     {
         TArray<FVector>& Route = Out.AddDefaulted_GetRef();
-        for (const TPair<FIntPoint, int32>& Step : Path)
+        for (const FIntVector& Step : Path)
         {
-            Route.Add(FVector(Centre(Step.Key), Heights.FindChecked(Step.Key)[Step.Value]));
+            Route.Add(Point(Step));
             for (int32 DX = -Reach; DX <= Reach; ++DX)
             {
                 for (int32 DY = -Reach; DY <= Reach; ++DY)
                 {
-                    const FIntPoint Near = Step.Key + FIntPoint(DX, DY);
+                    const FIntPoint Near = FIntPoint(Step.X, Step.Y) + FIntPoint(DX, DY);
                     const FVector2D NearCm = Centre(Near);
                     if ((DX * DX + DY * DY) * CellCm * CellCm > CorridorCm * CorridorCm || FVector2D::Distance(NearCm, FVector2D(A)) <= ExemptCm
                         || FVector2D::Distance(NearCm, FVector2D(B)) <= ExemptCm) { continue; }
@@ -836,9 +846,8 @@ bool LDFieldEscort::FRouteGrid::ThroatSide(TConstArrayView<FVector> Main, double
     OutForkAlongCm = 0.;
     const double Total = Length2DCm(Main);
     const double ThroatFrom = FMath::Max(0., Total - ThroatCm), ThroatTo = Total - ExemptCm;
-    FIntPoint ToCell;
-    int32 ToLayer = 0;
-    if (Main.Num() < 2 || !(ThroatCm > 0.) || !(CorridorCm > 0.) || !(ThroatTo > ThroatFrom) || !Snap(Main.Last(), ToCell, ToLayer)) { return false; }
+    FIntVector Gate;
+    if (Main.Num() < 2 || !(ThroatCm > 0.) || !(CorridorCm > 0.) || !(ThroatTo > ThroatFrom) || !Snap(Main.Last(), Gate)) { return false; }
     const FVector2D A(Main[0]), B(Main.Last());
     TSet<FIntPoint> Blocked;
     const int32 Reach = FMath::CeilToInt32(CorridorCm / CellCm);
@@ -861,69 +870,29 @@ bool LDFieldEscort::FRouteGrid::ThroatSide(TConstArrayView<FVector> Main, double
         }
     }
     // Every cell's walk to the gate around the closed throat, and its next step there.
-    struct FOpen
-    {
-        double Cost;
-        FIntPoint Cell;
-        int32 Layer;
-        bool operator<(const FOpen& Other) const { return Cost < Other.Cost; }
-    };
-    const auto Key = [](const FIntPoint& Cell, int32 Layer) { return (int64(Cell.X) << 36) ^ (int64(uint32(Cell.Y)) << 4) ^ Layer; };
-    TMap<int64, double> Best;
-    TMap<int64, TPair<FIntPoint, int32>> Toward;
-    TArray<FOpen> Open;
-    Best.Add(Key(ToCell, ToLayer), 0.);
-    Open.HeapPush({0., ToCell, ToLayer});
-    static const FIntPoint Steps[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-    while (!Open.IsEmpty())
-    {
-        FOpen At;
-        Open.HeapPop(At, EAllowShrinking::No);
-        if (At.Cost > Best.FindRef(Key(At.Cell, At.Layer))) { continue; }
-        const double Z = Heights.FindChecked(At.Cell)[At.Layer];
-        for (const FIntPoint& Step : Steps)
-        {
-            const FIntPoint Next = At.Cell + Step;
-            const TArray<double>* Zs = Heights.Find(Next);
-            if (!Zs || Blocked.Contains(Next)) { continue; }
-            const bool bDiagonal = Step.X != 0 && Step.Y != 0;
-            if (bDiagonal && (!Heights.Contains(At.Cell + FIntPoint(Step.X, 0)) || !Heights.Contains(At.Cell + FIntPoint(0, Step.Y)))) { continue; }
-            const double Length = bDiagonal ? UE_SQRT_2 : 1.;
-            for (int32 Layer = 0; Layer < Zs->Num(); ++Layer)
-            {
-                if (FMath::Abs((*Zs)[Layer] - Z) > StepCm * Length) { continue; }
-                const double Cost = At.Cost + Length;
-                const int64 Id = Key(Next, Layer);
-                if (const double* Old = Best.Find(Id); Old && *Old <= Cost) { continue; }
-                Best.Add(Id, Cost);
-                Toward.Add(Id, TPair<FIntPoint, int32>(At.Cell, At.Layer));
-                Open.HeapPush({Cost, Next, Layer});
-            }
-        }
-    }
+    TMap<FIntVector, double> Best;
+    TMap<FIntVector, FIntVector> Toward;
+    Walk(Gate, nullptr, Blocked, Best, Toward);
     // 倒推: back from the throat along Main, the first point whose walk around the throat leaves Main there, never walking
     // back along it (no cell of the walk within CorridorCm of Main lies more than two cells behind the point): the natural
     // fork, as late as the streets allow.
     double ForkAlong = -1.;
-    TPair<FIntPoint, int32> ForkCell;
+    FIntVector ForkNode = FIntVector::ZeroValue;
     const double BackCm = 2. * CellCm;
     for (double Along = ThroatFrom; Along >= 0.; Along -= CellCm)
     {
-        FIntPoint Cell;
-        int32 Layer = 0;
-        if (!Snap(PointAlong(Main, Along), Cell, Layer) || Blocked.Contains(Cell) || !Best.Contains(Key(Cell, Layer))) { continue; }
+        FIntVector Node;
+        if (!Snap(PointAlong(Main, Along), Node) || Blocked.Contains(FIntPoint(Node.X, Node.Y)) || !Best.Contains(Node)) { continue; }
         bool bBack = false;
-        TPair<FIntPoint, int32> Walk(Cell, Layer);
-        while (const TPair<FIntPoint, int32>* Next = Toward.Find(Key(Walk.Key, Walk.Value)))
+        for (const FIntVector* Next = Toward.Find(Node); Next; Next = Toward.Find(*Next))
         {
-            Walk = *Next;
             double Off = 0.;
-            const double OnMain = ProjectAlongCm(Main, FVector(Centre(Walk.Key), 0.), &Off);
+            const double OnMain = ProjectAlongCm(Main, FVector(Centre(FIntPoint(Next->X, Next->Y)), 0.), &Off);
             if (Off <= CorridorCm && OnMain < Along - BackCm) { bBack = true; break; }
         }
         if (bBack) { continue; }
         ForkAlong = Along;
-        ForkCell = TPair<FIntPoint, int32>(Cell, Layer);
+        ForkNode = Node;
         break;
     }
     if (ForkAlong < 0.) { return false; }
@@ -937,12 +906,7 @@ bool LDFieldEscort::FRouteGrid::ThroatSide(TConstArrayView<FVector> Main, double
     }
     const FVector Fork = PointAlong(Main, ForkAlong);
     if (!Fork.Equals(OutSide.Last(), 1.)) { OutSide.Add(Fork); }
-    TPair<FIntPoint, int32> Walk = ForkCell;
-    while (const TPair<FIntPoint, int32>* Next = Toward.Find(Key(Walk.Key, Walk.Value)))
-    {
-        Walk = *Next;
-        OutSide.Add(FVector(Centre(Walk.Key), Heights.FindChecked(Walk.Key)[Walk.Value]));
-    }
+    for (const FIntVector* Next = Toward.Find(ForkNode); Next; Next = Toward.Find(*Next)) { OutSide.Add(Point(*Next)); }
     if (!Main.Last().Equals(OutSide.Last(), 1.)) { OutSide.Add(Main.Last()); }
     OutForkAlongCm = ForkAlong;
     return OutSide.Num() >= 2;

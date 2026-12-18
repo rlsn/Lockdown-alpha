@@ -10,6 +10,7 @@
 #include "Framework/LDPlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Probes/LDProbeReport.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
@@ -43,9 +44,8 @@ public:
 
     bool Check(bool bPassed,const FString& Name,const FString& Detail=FString())
     {
-        auto Row=MakeShared<FJsonObject>();Row->SetStringField(TEXT("name"),Name);Row->SetBoolField(TEXT("passed"),bPassed);
+        const TSharedRef<FJsonObject> Row=LDProbeReport::AddCheck(Checks,Name,bPassed);
         if(!Detail.IsEmpty()){Row->SetStringField(TEXT("detail"),Detail);}
-        Checks.Add(MakeShared<FJsonValueObject>(Row));
         if(!bPassed&&Error.IsEmpty()){Error=Name+TEXT(": ")+Detail;}
         return bPassed;
     }
@@ -55,8 +55,7 @@ public:
         Report->SetBoolField(TEXT("passed"),Error.IsEmpty());Report->SetStringField(TEXT("error"),Error);
         Report->SetNumberField(TEXT("stage"),Stage);Report->SetArrayField(TEXT("checks"),Checks);Report->SetArrayField(TEXT("screenshots"),Shots);
         Report->SetObjectField(TEXT("facts"),Facts);
-        FString Text;FJsonSerializer::Serialize(Report,TJsonWriterFactory<>::Create(&Text));
-        FFileHelper::SaveStringToFile(Text,*FPaths::Combine(Output,TEXT("BuildRing.json")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        LDProbeReport::Publish(Report,FPaths::Combine(Output,TEXT("BuildRing.json")));
         FPlatformMisc::RequestExit(false);
         return false;
     }

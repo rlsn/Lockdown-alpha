@@ -55,12 +55,12 @@ bool ProgressionValidTable(const FLDDemoProgressionDefinition& P)
 
 const FLDDemoAbilityDefinition* ProgressionFindAbility(const FLDDemoContentDefinitions& Content, FName Id)
 {
-    return Content.Abilities.FindByPredicate([&](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == Id; });
+    return Content.FindAbility(Id.ToString());
 }
 
 const FLDDemoCardDefinition* ProgressionFindCard(const FLDDemoContentDefinitions& Content, FName Id)
 {
-    return Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+    return Content.FindCard(Id.ToString());
 }
 
 // Modular skill crafting: whether the crafted skill Active of Build holds a legal card set: every card installed on it
@@ -797,6 +797,24 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::SetDelivery, Context); Reason != ELDGrowthReason::None)
     {
         return Reason;
+    }
+    return SwapSlotDelivery(Content, Current, Slot, Delivery, Out, OutReplaced, OutReclaimed);
+}
+
+ELDGrowthReason LDProgression::SwapSlotDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    uint8 Slot, FName Delivery, FLDGrowthBuild& Out, FName& OutReplaced, TArray<uint16>& OutReclaimed)
+{
+    Out = Current;
+    OutReplaced = NAME_None;
+    OutReclaimed.Reset();
+    if (Slot >= 3)
+    {
+        return ELDGrowthReason::InvalidRequest;
+    }
+    const FLDDemoAbilityDefinition* Row = ProgressionFindAbility(Content, Delivery);
+    if (!Row || CraftedSlot(*Row) != int32(Slot))
+    {
+        return ELDGrowthReason::InvalidOption;
     }
     const int32 Index = Current.ActiveInSlot(Slot);
     if (Index == INDEX_NONE)

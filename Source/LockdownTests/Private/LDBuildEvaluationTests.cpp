@@ -116,6 +116,30 @@ bool Frame(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, FLD
     return true;
 }
 
+// A Q source of Id at its authored range.
+FLDOpponentSource QSourceOf(const FLDDemoContentSnapshot& Catalog, const TCHAR* Id, bool bReady)
+{
+    FLDOpponentSource Out;
+    Out.Slot = ELDOpponentSourceSlot::Q;
+    Out.DefinitionId = Id;
+    Out.bReady = bReady;
+    const FLDDemoAbilityDefinition* Ability = nullptr;
+    FString Error;
+    if (Catalog.FindAbility(Id, Ability, Error) && Ability)
+    {
+        Out.RangeCm = int32(Ability->Target.RangeCm.Numerator / FMath::Max<int64>(1, Ability->Target.RangeCm.Denominator));
+    }
+    return Out;
+}
+
+// The strategy's body intent with a fresh policy state.
+FLDOpponentBodyIntent EvaluationBody(const FLDOpponentDecisionFrame& At, const FLDDemoContentSnapshot& Catalog, const FLDEvaluationProfile& Plan,
+    FLDEvaluationProfileState& State)
+{
+    FLDOpponentPolicyState Policy;
+    return LDEvaluationPolicy::Decide(At, Catalog, Plan, Policy, State).Body;
+}
+
 bool RunSeeds(FAutomationTestBase& Test)
 {
     using namespace LDEvaluationSeeds;
@@ -954,25 +978,12 @@ bool RunOperationGates(FAutomationTestBase& Test)
         auto Out = Base;
         Out.Public.NowMs = NowMs;
         CastFromQ(Out.Self, Rows, Id);
-        FLDOpponentSource Source;
-        Source.Slot = ELDOpponentSourceSlot::Q;
-        Source.DefinitionId = Id;
-        Source.bReady = bReady;
-        const FLDDemoAbilityDefinition* Ability = nullptr;
-        FString Error;
-        if (C.FindAbility(Id, Ability, Error) && Ability)
-        {
-            Source.RangeCm = int32(Ability->Target.RangeCm.Numerator / FMath::Max<int64>(1, Ability->Target.RangeCm.Denominator));
-        }
-        Out.Self.Sources = {Source};
+        Out.Self.Sources = {QSourceOf(C, Id, bReady)};
         Out.Units = {Rival(8, Exact.Opponent, X, Y)};
         return Out;
     };
     const auto Decide = [&C](const FLDOpponentDecisionFrame& At, const FLDEvaluationProfile& Plan, FLDEvaluationProfileState& State)
-    {
-        FLDOpponentPolicyState Policy;
-        return LDEvaluationPolicy::Decide(At, C, Plan, Policy, State).Body;
-    };
+    { return EvaluationBody(At, C, Plan, State); };
     const auto IsCast = [](const FLDOpponentBodyIntent& Body) { return Body.Kind == EBody::Activate && Body.Source == ELDOpponentSourceSlot::Q; };
     const FVector Target(Attack - 10, 120, 0);
     const TCHAR* Zone = *Rows.Zone;
@@ -1106,10 +1117,7 @@ bool RunWarningsAndLead(FAutomationTestBase& Test)
     Exact.Opponent = FGuid(0xED, 0, 0, 2);
     Exact.Site = TEXT("capture");
     const auto Decide = [&C](const FLDOpponentDecisionFrame& At, const FLDEvaluationProfile& Plan, FLDEvaluationProfileState& State)
-    {
-        FLDOpponentPolicyState Policy;
-        return LDEvaluationPolicy::Decide(At, C, Plan, Policy, State).Body;
-    };
+    { return EvaluationBody(At, C, Plan, State); };
     bool bGood = true;
 
     // ---- Warning reaction: a warning on the own foot, the rival far away, the innate dash ready ----
@@ -1156,17 +1164,7 @@ bool RunWarningsAndLead(FAutomationTestBase& Test)
         auto Out = Base;
         Out.Public.NowMs = NowMs;
         CastFromQ(Out.Self, Rows, Id);
-        FLDOpponentSource Source;
-        Source.Slot = ELDOpponentSourceSlot::Q;
-        Source.DefinitionId = Id;
-        Source.bReady = true;
-        const FLDDemoAbilityDefinition* Ability = nullptr;
-        FString Error;
-        if (C.FindAbility(Id, Ability, Error) && Ability)
-        {
-            Source.RangeCm = int32(Ability->Target.RangeCm.Numerator / FMath::Max<int64>(1, Ability->Target.RangeCm.Denominator));
-        }
-        Out.Self.Sources = {Source};
+        Out.Self.Sources = {QSourceOf(C, Id, true)};
         Out.Units = {Rival(8, Exact.Opponent, Attack - 10, Y)};
         return Out;
     };

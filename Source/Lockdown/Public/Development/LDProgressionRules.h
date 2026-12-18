@@ -295,6 +295,10 @@ namespace LDProgression
     LOCKDOWN_API ELDGrowthReason ApplySetDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint8 Slot, FName Delivery, const FBuildContext& Context, FLDGrowthBuild& Out, FName& OutReplaced,
         TArray<uint16>& OutReclaimed);
+    // ApplySetDelivery's swap itself, without its build check and command gate: what the slot, its cards and the library
+    // become (the delivery picker and the opponent read it before asking). The same reasons after the gate.
+    LOCKDOWN_API ELDGrowthReason SwapSlotDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+        uint8 Slot, FName Delivery, FLDGrowthBuild& Out, FName& OutReplaced, TArray<uint16>& OutReclaimed);
     // SetNonAttack: Slot's toggle to bNonAttack (the same gate as SetDelivery). To 非攻击, the cards on the slot's skill that
     // require the damage term go back to the library, from the last one that followed (OutReclaimed); back to 攻击 nothing is
     // reclaimed (a cost past the bar folds into cooldown, LDSkillCraft::FoldOverBar). InvalidRequest for a slot outside 0..2,

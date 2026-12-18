@@ -171,7 +171,7 @@ constexpr double PadSeatWideSlideOfRadius = 8.;
     LOCKDOWN_API void SeatBoostPads(TConstArrayView<FVector> Pads, TConstArrayView<uint8> Kinds, TConstArrayView<FRoutePair> Routes,
         double PadRadiusCm, FWalkableHeight Walkable, bool bMove, double StartClearCm, double EndClearCm, TArray<FPadSeat>& Out);
 
-    // The runtime port of the map traversal audit's route grid (LDMapTraversalAudit.cpp FRouteGrid, the check behind
+    // The route grid shared with the map traversal audit (LDMapTraversalAudit.cpp final_routes, the check behind
     // Lockdown.Rules.StaticScene.MapTraversal): the field navigation rasterised into CellCm cells holding every walkable
     // height over their centres; neighbouring cells link when their heights differ by at most StepCm per cell. Routes finds
     // up to MaxRoutes shortest cell walks A -> B, each avoiding every cell within CorridorCm of the earlier ones except
@@ -201,9 +201,14 @@ constexpr double PadSeatWideSlideOfRadius = 8.;
         TMap<FIntPoint, TArray<double>> Heights;
         static FIntPoint CellOf(const FVector2D& At);
         static FVector2D Centre(const FIntPoint& Cell);
-        bool Snap(const FVector& At, FIntPoint& OutCell, int32& OutLayer) const;
-        bool Search(const FIntPoint& FromCell, int32 FromLayer, const FIntPoint& ToCell, int32 ToLayer, const TSet<FIntPoint>& Blocked,
-            TArray<TPair<FIntPoint, int32>>& OutPath) const;
+        // A walk node is (cell X, cell Y, height layer within the cell).
+        bool Snap(const FVector& At, FIntVector& OutNode) const;
+        FVector Point(const FIntVector& Node) const;
+        // The shortest walks from Start over the unblocked cells (Dijkstra): each reached node's cost in cells and the node
+        // before it. True once Goal is reached (the search stops there); without a Goal every reachable node is measured.
+        bool Walk(const FIntVector& Start, const FIntVector* Goal, const TSet<FIntPoint>& Blocked, TMap<FIntVector, double>& OutBest,
+            TMap<FIntVector, FIntVector>& OutPrevious) const;
+        bool Search(const FIntVector& From, const FIntVector& To, const TSet<FIntPoint>& Blocked, TArray<FIntVector>& OutPath) const;
     };
     // The polyline without the points its straight runs pass within ToleranceCm of (on the ground plane; the ends stay).
     LOCKDOWN_API void SimplifyPolyline(TArray<FVector>& Points, double ToleranceCm);

@@ -13,6 +13,7 @@
 #include "Misc/AutomationTest.h"
 #include "Algo/Count.h"
 #include "LDTestApprovedFixture.h"
+#include "LDTestSkillCraft.h"
 
 namespace LDSkillCraftTestDetail
 {
@@ -206,27 +207,7 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("The blank has level-1 values"), Base)) { return false; }
 
     const auto Compile = [&](std::initializer_list<FName> Cards, FLDCombatActiveTerms& Terms)
-    {
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (const FName Card : Cards)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Card;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Ground;
-            Term.Level = Level;
-        }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Ground;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::CompileOn(*Content, *Host, *Base, Ground, LDTestSkillCraft::Projection(Ground, Level, Cards), Terms, Error); };
     const auto Grown = [&](const FLDDemoCardDefinition& Card, ELDDemoEffectOp Op)
     {
         FLDDemoEffectDefinition Out;
@@ -342,31 +323,7 @@ bool FLDSkillCraftChargeTest::RunTest(const FString& Parameters)
 
     const uint8 Level = 1;
     const auto Compile = [&](FName Active, std::initializer_list<FName> Cards, FLDCombatActiveTerms& Terms)
-    {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
-        if (!Base) { return false; }
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = Level;
-        }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::Compile(*Content, Active, Level, LDTestSkillCraft::Projection(Active, Level, Cards), Terms, Error); };
     const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
     const double Grow = 1. + Charge->RatioBp / 10000.;
 
@@ -1364,30 +1321,9 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     FString Error;
     const auto Compile = [&](FName Active, std::initializer_list<FName> Cards, bool bNonAttack, FLDCombatActiveTerms& Terms)
     {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
-        if (!Base) { return false; }
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = Level;
-        }
-        if (bNonAttack) { Projection.NonAttackActives.Add(Active); }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+        FLDAttributeProjection NonAttackBuild = LDTestSkillCraft::Projection(Active, Level, Cards);
+        if (bNonAttack) { NonAttackBuild.NonAttackActives.Add(Active); }
+        return LDTestSkillCraft::Compile(*Content, Active, Level, NonAttackBuild, Terms, Error);
     };
     const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
     const auto Grown = [](double Value, int64 Bp) { return Value * (10000 + Bp) / 10000.; };
@@ -1834,36 +1770,9 @@ bool FLDSkillCraftRecipeEffectsTest::RunTest(const FString& Parameters)
     const FLDDemoContentDefinitions& Definitions = Content->Get();
     const uint8 Level = 3;
     FString Error;
-    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards)
-    {
-        FLDAttributeProjection Out;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Out.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = Level;
-        }
-        return Out;
-    };
+    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards) { return LDTestSkillCraft::Projection(Active, Level, Cards); };
     const auto Compile = [&](FName Active, const FLDAttributeProjection& Build, FLDCombatActiveTerms& Terms)
-    {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
-        if (!Base) { return false; }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Build, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::Compile(*Content, Active, Level, Build, Terms, Error); };
     bool bGood = true;
 
     // 地雷阵: two mines on a ground skill throw a fan of them; one mine does not.
@@ -1998,36 +1907,9 @@ bool FLDSkillCraftPhase4PoolTest::RunTest(const FString& Parameters)
     const FLDDemoContentDefinitions& Definitions = Content->Get();
     const uint8 Level = 3;
     FString Error;
-    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards)
-    {
-        FLDAttributeProjection Out;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Out.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = Level;
-        }
-        return Out;
-    };
+    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards) { return LDTestSkillCraft::Projection(Active, Level, Cards); };
     const auto Compile = [&](FName Active, const FLDAttributeProjection& Build, FLDCombatActiveTerms& Terms)
-    {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
-        if (!Base) { return false; }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Build, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::Compile(*Content, Active, Level, Build, Terms, Error); };
     bool bGood = true;
 
     // The five-stat split (each installed copy adds a point to its card's stat and milestones).
@@ -2342,31 +2224,7 @@ bool FLDSkillCraftBarrageCombosTest::RunTest(const FString& Parameters)
 
     // The compile fires the barrage beside a repeat and a fan; however many copies stack, the cast stays within the cap.
     const auto Compile = [&](FName Active, TArray<FName> Cards, FLDCombatActiveTerms& Terms)
-    {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, 1);
-        if (!Base) { return false; }
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (const FName Id : Cards)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Id;
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Level = 1;
-        }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
-    };
+    { return LDTestSkillCraft::Compile(*Content, Active, 1, LDTestSkillCraft::Projection(Active, 1, Cards), Terms, Error); };
     const auto FanOf = [](const FLDCombatActiveTerms& Terms)
     {
         const FLDDemoEffectDefinition* Row = Terms.Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
@@ -2395,30 +2253,8 @@ namespace LDSkillCraftTestDetail
     bool CompileApproved(const TSharedPtr<const FLDDemoContentSnapshot>& Content, FName Active, TConstArrayView<FName> Cards,
         TConstArrayView<ELDDemoElement> Elements, FLDCombatActiveTerms& Terms, FString& Error)
     {
-        const FLDDemoAbilityDefinition* Host = nullptr;
-        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, 1);
-        if (!Base) { Error = TEXT("no level-1 values"); return false; }
-        FLDAttributeProjection Projection;
-        uint16 Serial = 1;
-        for (int32 Index = 0; Index < Cards.Num(); ++Index)
-        {
-            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = Cards[Index];
-            Term.Serial = Serial++;
-            Term.TargetKind = ELDCardTargetKind::Skill;
-            Term.Active = Active;
-            Term.Element = Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
-            Term.Level = 1;
-        }
-        Terms = FLDCombatActiveTerms();
-        Terms.Target = Host->Target;
-        Terms.WindupMs = Host->WindupMs;
-        Terms.Values = *Base;
-        FLDCombatSourceRef Source;
-        Source.Kind = ELDCombatSourceKind::Learned;
-        Source.DefinitionId = Active;
-        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+        return LDTestSkillCraft::Compile(*Content, Active, 1, LDTestSkillCraft::Projection(Active, 1, Cards, Elements), Terms, Error,
+            TEXT("no level-1 values"));
     }
 }
 

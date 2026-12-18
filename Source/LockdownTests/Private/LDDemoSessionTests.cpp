@@ -2,7 +2,7 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDPlayerController.h"
-#include "Engine/World.h"
+#include "LDTestWorld.h"
 #include "Engine/Engine.h"
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/SpectatorPawn.h"
@@ -95,11 +95,8 @@ bool FLDDemoEntryTest::RunTest(const FString& Parameters)
     }
     const FString Name = TEXT("UEDPIE_") + LexToString(FGuid::NewGuid().A & MAX_int32) + TEXT("_L_Frontend");
     auto* Package = CreatePackage(*(TEXT("/Game/Lockdown/Generated/Maps/") + Name));
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(*Name), Package, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(false, LDTestWorld::Bare(), FName(*Name), Package); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Isolated native game-mode factory world"), World)) { return false; }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
     auto* Instance = NewObject<ULDGameInstance>();
     AddExpectedError(TEXT("LD_DEMO_ENTRY_REJECTED"), EAutomationExpectedErrorFlags::Contains, 4);
     TestNull(TEXT("Factory rejects old profile before loading its selected class"), Instance->CreateGameModeForURL(
@@ -150,10 +147,9 @@ bool FLDDemoEntryTest::RunTest(const FString& Parameters)
     }
     const FString LegacyName = TEXT("UEDPIE_") + LexToString(FGuid::NewGuid().A & MAX_int32) + TEXT("_L_V09Full");
     auto* LegacyPackage = CreatePackage(*(TEXT("/Game/Lockdown/Generated/V09/") + LegacyName));
-    UWorld* LegacyWorld = UWorld::CreateWorld(EWorldType::Game, false, FName(*LegacyName), LegacyPackage,
-        true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld LegacyFixture(false, LDTestWorld::Bare(), FName(*LegacyName), LegacyPackage);
+    UWorld* LegacyWorld = LegacyFixture.World;
     if (!TestNotNull(TEXT("Native saved-mode rejection world"), LegacyWorld)) { return false; }
-    ON_SCOPE_EXIT { LegacyWorld->DestroyWorld(false); };
     LegacyWorld->GetWorldSettings()->DefaultGameMode = AGameModeBase::StaticClass();
     const FURL LegacyURL(nullptr, TEXT("/Game/Lockdown/Generated/V09/L_V09Full"), TRAVEL_Absolute);
     TestNull(TEXT("A retired world with no Profile is rejected before its selected lifecycle can execute"),
@@ -203,8 +199,7 @@ bool FLDDemoEntryObservationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Pre-world rejection is distinct from observing a world"),
         LDDemoTests::ReadEntryObservation(*Instance).RejectedBeforeWorldCreation
         && !LDDemoTests::ReadEntryObservation(*Instance).Observed);
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    const auto Values = LDTestWorld::Bare();
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
     if (!TestNotNull(TEXT("Observed isolated world"), World)) { return false; }
     TestFalse(TEXT("A later world creation cannot retain a false pre-world rejection proof"),
@@ -317,12 +312,8 @@ bool FLDDemoSessionReceiptsTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoSessionTest, "Lockdown.Rules.DemoLobbyAuthority", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDemoSessionTest::RunTest(const FString& Parameters)
 {
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Isolated authority fixture world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Host = World->SpawnActor<ALDPlayerController>();
@@ -527,12 +518,9 @@ bool FLDDemoSessionTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOwnerViewTeardownTest, "Lockdown.Rules.DemoOwnerViewTeardown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDOwnerViewTeardownTest::RunTest(const FString& Parameters)
 {
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Isolated owner-view fixture world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->bIsTearingDown = false; World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+    ON_SCOPE_EXIT { World->bIsTearingDown = false; };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Host = World->SpawnActor<ALDPlayerController>();
@@ -765,12 +753,8 @@ bool FLDPartySessionTest::RunTest(const FString& Parameters)
 
     // A room with four humans and one AI plays a match; late friends wait on the bench.
     LDMatchProviders::FScopedTestTable Providers({});
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Isolated party fixture world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Instance = NewObject<ULDGameInstance>(GEngine);
     World->SetGameInstance(Instance);
     auto* Mode = World->SpawnActor<ALDGameMode>();
@@ -876,12 +860,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPartyParkTest, "Lockdown.Rules.DemoPartyPark
 bool FLDPartyParkTest::RunTest(const FString& Parameters)
 {
     LDMatchProviders::FScopedTestTable Providers({});
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    FLDTestWorld Fixture(true); UWorld* World = Fixture.World;
     if (!TestNotNull(TEXT("Isolated park fixture world"), World)) { return false; }
-    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Driver = World->SpawnActor<ALDCombatDirector>();
