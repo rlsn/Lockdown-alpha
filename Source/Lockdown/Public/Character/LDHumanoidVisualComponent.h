@@ -60,6 +60,9 @@ public:
     bool HoldPose(UAnimSequence* Still, float TimeSeconds, bool bHideBall = false);
     void Animate(const FVector& Velocity, float Delta);
     bool TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const;
+    // Whether the shown model hides End from Start: exactly TracePresentedModel's hit before End (fraction < 1), but it
+    // stops at the first surface found (the ground indicators' occlusion asks only that).
+    bool BlocksPresentedModel(const FVector& Start, const FVector& End) const;
     bool ReadGroundIndicatorOccluder(FBox& OutBounds) const;
     // Upright lenient pick volume of the shown model: its displayed feet to the top of its head, as wide as the root
     // ring footprint. False whenever TracePresentedModel could not select the model (hidden, fallen, no body).
@@ -194,6 +197,14 @@ private:
     // The designed swing and skill presentation (LDSliceVfx): telegraph from the windup's start, release at its impact.
     void UpdateSlice(float EffectScale);
     void UpdateCharge(float EffectScale);
+    // Phase 3 (docs/systems/VFX.md): a cast windup of at least WindupGatherMinSeconds gathers a Cobalt aura at the feet, which
+    // fades out on its own once the windup ends; a shorter cast (an instant self Q or W) pulses a Cobalt nova at its feet on release.
+    void UpdateWindup(float EffectScale);
+    // The local hooper's hands gather energy while a skill is held to aim or winds up (VFX.md, aim indicator): a pooled
+    // effect on each hand socket in the skill's one colour (no element or water / chill: Cobalt's cyan twinkle; fire: its ruby
+    // one; electric: the owner's NS_Electric_Orb; rot: Cobalt's toxic thorns), let fade (Deactivate) when the aim ends.
+    void UpdateHandCharge(bool bAiming, float EffectScale);
+    static constexpr double WindupGatherMinSeconds = .2;
     void UpdateRelease(float EffectScale);
     void UpdateDash(const FVector& Velocity, bool bFalling, float EffectScale);
     UPROPERTY() TObjectPtr<USceneComponent> Pivot;
@@ -237,6 +248,19 @@ private:
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
     double ChargeEffectOnset = -1.;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> WindupEffect;
+    double WindupEffectOnset = -1.;
+    bool bWindupHeavy = false;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> PulseEffect;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> HandEffects[2];
+    bool bHandsCharged = false;
+    // The held aim's skill element (0..5, ULDHUD::OwnEntryElement), for the hands' colour.
+    uint8 AimElement = 0;
+    double PulseEffectOnset = -1.;
+    bool bPulseHeavy = false;
+    // The local hooper's aim facing (presentation only): the yaw the held aim points the body toward, and how much of it shows.
+    float AimFacingYaw = 0.f;
+    float AimFacingWeight = 0.f;
     uint8 ShownLevel = 0;
     bool bLevelUp = false;
     // Built by the constructor from the fixed part specs; never saved, so a map saved with another part list cannot
@@ -338,6 +362,8 @@ private:
     mutable TSharedPtr<const LDModelPicking::FSkinnedModel> PickingModel;
     mutable LDModelPicking::FSkinnedPose PickingPose;
     mutable uint64 PickingFrame = MAX_uint64;
+    // Poses the picking model for this frame; the LOD it was posed at, or INDEX_NONE when the model cannot be picked.
+    int32 PosePicking(const FVector& Start, const FVector& End) const;
     // ---- Phase 5A rest dummy stand-in (SetStandIn) ----
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StandIn;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> StandInPaints;

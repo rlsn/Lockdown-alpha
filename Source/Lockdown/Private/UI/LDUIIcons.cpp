@@ -66,8 +66,48 @@ bool LDUIIcons::IsPendingArt(const FString& IconId)
     return false;
 }
 
+FString LDUIIcons::PaintedSkillIcon(uint8 TargetMode, uint8 Element)
+{
+    // Element: none, fire, water, electric, ice, rot.
+    static const TCHAR* const Ground[6] = {TEXT("ICO_Void_Black_Hole_Eclipse"), TEXT("ICO_Fire_Meteor_Classic"), TEXT("ICO_Water_Tsunami_Moonlit"),
+        TEXT("ICO_Lightning_Lightning_Strike_Storm"), TEXT("ICO_Water_Tsunami_Lagoon"), TEXT("ICO_Nature_Thorn_Explosion_Toxic")};
+    static const TCHAR* const Self[6] = {TEXT("ICO_Holy_Holy_Nova_Radiant"), TEXT("ICO_Fire_Fiery_Impact_Classic"), TEXT("ICO_Holy_Healing_Aura_Radiant"),
+        TEXT("ICO_Lightning_Lightning_Strike_Gilded"), TEXT("ICO_Holy_Holy_Nova_Seraph"), TEXT("ICO_Nature_Thorn_Explosion_Bloom")};
+    static const TCHAR* const Flight[6] = {TEXT("ICO_Arcane_Arcane_Missiles_Arcane"), TEXT("ICO_Fire_Fireball_Classic"), TEXT("ICO_Arcane_Arcane_Missiles_Ethereal"),
+        TEXT("ICO_Lightning_Chain_Lightning_Storm"), TEXT("ICO_Fire_Fireball_Azure"), TEXT("ICO_Nature_Thorn_Volley_Toxic")};
+    static const TCHAR* const Targeted[6] = {TEXT("ICO_Earth_Boulder_Amethyst"), TEXT("ICO_Fire_Meteor_Impact_Classic"), TEXT("ICO_Earth_Boulder_Jade"),
+        TEXT("ICO_Lightning_Lightning_Strike_Tempest"), TEXT("ICO_Earth_Boulder_Granite"), TEXT("ICO_Nature_Thorn_Volley_Bloom")};
+    // ELDDemoTargetMode: Self, Unit, DirectionProjectile, DirectionDash, GroundPoint, DirectionCone, DirectionLine.
+    const TCHAR* const* Row = TargetMode == 0 ? Self : TargetMode == 1 ? Targeted : TargetMode == 2 || TargetMode == 6 ? Flight
+        : TargetMode == 4 ? Ground : nullptr;
+    return Row ? FString(LocalArtPrefix) + Row[Element < 6 ? Element : 0] : FString();
+}
+
 UTexture2D* LDUIIcons::Find(const FString& IconId)
 {
+    if (IconId.StartsWith(LocalArtPrefix))
+    {
+        // The local store's painted icons: cached like the rest, quiet when the store is absent.
+        static TMap<FString, TWeakObjectPtr<UTexture2D>> Painted;
+        if (UTexture2D* Kept = Painted.FindRef(IconId).Get()) { return Kept; }
+        const FString Name = IconId.RightChop(FCString::Strlen(LocalArtPrefix));
+        const FString Package = FString(LocalArtFolder) / Name;
+        UTexture2D* Texture = !Name.IsEmpty() && FPackageName::DoesPackageExist(Package)
+            ? LoadObject<UTexture2D>(nullptr, *(Package + TEXT(".") + Name)) : nullptr;
+        if (!Texture)
+        {
+            static bool bLogged = false;
+            if (!bLogged)
+            {
+                bLogged = true;
+                UE_LOG(LogLDUI, Display, TEXT("LD_UI_ICON_LOCAL_ONLY %s is not installed (Fab local store); crafted skills keep their tracked icons."), *Package);
+            }
+            return nullptr;
+        }
+        Painted.Add(IconId, Texture);
+        Texture->AddToRoot();
+        return Texture;
+    }
     // Painted faces ask every frame: a found texture is remembered by id and kept loaded. A painted face holds no reference,
     // so a collected icon was loaded again synchronously in the middle of a match.
     static TMap<FString, TWeakObjectPtr<UTexture2D>> Known;

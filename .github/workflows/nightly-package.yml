@@ -1,17 +1,17 @@
-# Win64 Development playtest release (#78, #130). Runs only on the maintainer's self-hosted runner, which is switched
+# Win64 Development release (#78, #130). Runs only on the maintainer's self-hosted runner, which is switched
 # on and off by hand (Scripts/CIRunner.ps1). A run queued while the runner is off waits up to 24 hours.
 #
 # Each run on main whose tip no vX.Y.Z tag releases yet (the tag's commit is the tip, or has it as parent):
 #   1. Scripts/CIReleaseVersion.py picks the version (patch after the latest tag, or an untagged newer ini version)
 #      and writes it, with bReleaseBuild=True, into Config/DefaultGame.ini in a local commit on top of main's tip. That
 #      commit is never pushed to main (the main ruleset requires a PR); only its tag is pushed, so the package, its
-#      manifest and the tag agree while main's ini keeps the base version and shows "build <commit>" on the title.
+#      manifest and the tag agree while main's ini keeps the base version and the title marks local builds "-dev".
 #   2. Build and package that commit. Nothing is tested again here: every commit on main passed the PR check, and the
-#      run only cuts a playtest package from it.
+#      run only cuts a release package from it.
 #   3. Push tag vX.Y.Z, publish Release vX.Y.Z with the zipped package and its separate symbols zip, then delete all
 #      but the two newest vX.Y.Z Releases. Their tags stay: they hold the released commits and the version sequence.
 # With nothing new on main the run stops after checkout; a manual run with `force` releases the next patch anyway.
-name: Playtest package
+name: Release package
 
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
     steps:
       - name: Require main
         if: github.ref != 'refs/heads/main'
-        run: throw "Playtest releases are cut from main only; this run is on $env:GITHUB_REF."
+        run: throw "Releases are cut from main only; this run is on $env:GITHUB_REF."
 
       - name: Check out
         uses: actions/checkout@v7
@@ -125,8 +125,8 @@ jobs:
           $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
           $notes = Join-Path $output.FullName 'README.txt'
           @(
-            "Lockdown 试玩包 $env:VERSION · $short · $date (UTC)"
-            "Win64 Development 构建，由试玩打包工作流生成：$runUrl"
+            "Lockdown $env:VERSION · $short · $date (UTC)"
+            "Win64 Development 构建，由发布打包工作流生成：$runUrl"
             '所有玩家需使用同一版本的包，版本不同无法加入房间。'
             ''
             '启动'
@@ -141,15 +141,14 @@ jobs:
             '   ld.Dev.Refill、ld.Dev.ResetCooldowns、ld.Dev.Attr <属性> <数值>、ld.Dev.ClearAttr、ld.Dev.Reset，只作用于自己。'
             '   房主另可用 ld.Dev.RefreshCamps 刷新已清空营地、ld.Dev.OpenCapture 在发育期提前开圈。测试模式的结果不算无作弊对局。'
             ''
-            '试玩日志'
+            '游戏日志'
             '- 日志在 %USERPROFILE%\.FogPortLog\Lockdown-<版本>-<启动时间>-<进程号>.log（每次启动一份，开头记录版本；超过 30 天的自动清理），时间为 UTC。'
             '- 对局中遇到问题立刻按 F9 标记（设置里可改键），HUD 会提示“已标记 #N”。'
             '- 反馈问题时附上自己的日志和标记序号；需要查原因时，房主也附上同一局的日志。'
             ''
             '说明'
-            '- 本包取自 main 上已通过 PR 检查的提交，打包时不再重跑测试；未在此包上运行任何 RunDemo*Check 场景。'
-            '- 打包成功不代表 Demo 验收通过，验收状态见 docs/demo/READINESS.md。'
-            "- 调试符号 Lockdown.pdb 单独放在同一 Release 的 Lockdown-v$env:VERSION-win64-symbols.zip，试玩不需要。"
+            '- 本包取自 main 上已通过 PR 检查的提交；发布工作流不重跑测试，也未在此包上执行实机场景验收。'
+            "- 调试符号 Lockdown.pdb 单独放在同一 Release 的 Lockdown-v$env:VERSION-win64-symbols.zip，正常游戏不需要。"
             '  需要可读的崩溃调用栈时，把它解压到同一目录（与本包的 Archive 合并），再重现问题。'
           ) | Set-Content -LiteralPath $notes -Encoding utf8
           # The PDB is about a third of the unpacked package and players never need it (#189); ship it as its own asset

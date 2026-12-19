@@ -1287,7 +1287,6 @@ void ULDNavigationComponent::TickPointer()
             if (PointerPosition(AtPx) && RealNow-LastCursorProbeAt>=.12)
             {
                 LastCursorProbeAt=RealNow;
-                LastCursorProbePx=AtPx;
                 FHitResult GroundHit;
                 if (!GroundUnderPointer(GroundHit)) { bCursorGroundBlocked=true; CursorProbedAt=-1.; }
                 else

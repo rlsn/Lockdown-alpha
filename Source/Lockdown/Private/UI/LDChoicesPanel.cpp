@@ -59,7 +59,8 @@ void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32
     // A later build command voids the last purchase's or sale's undo (the server keeps one undo, spec §3.13): say so once.
     if(UndoSentRevision!=0&&View.BuildRevision>UndoSentRevision){UndoSentRevision=0;}
     else{Tell(LDWorkshop::UndoLapsedLine(Latest,View,Content));}
-    Latest=View;LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
+    if(!LDHUD::SameProgression(Latest,View)){Latest=View;}
+    LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
     Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
 }
 const FLDCardOfferView* ULDChoicesPanel::OfferOf(const FGuid& Offer) const

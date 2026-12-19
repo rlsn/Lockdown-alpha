@@ -19,12 +19,12 @@ FString ALDGameMode::StartGateBlocker() const
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!Registry || !Registry->Enabled())
     {
-        return TEXT("Demo 世界数据未加载，无法开始对局。");
+        return TEXT("对局地图数据未加载，无法开始对局。");
     }
     const FString Missing = LDMatchProviders::MissingForStart(!LobbyAISlots.IsEmpty());
     if (!Missing.IsEmpty())
     {
-        return FString::Printf(TEXT("当前版本缺少 Demo 玩法模块（%s），无法开始对局。"), *Missing);
+        return FString::Printf(TEXT("当前版本缺少玩法模块（%s），无法开始对局。"), *Missing);
     }
     return FString();
 }
@@ -316,7 +316,8 @@ FLDAIRegistrationResult ALDGameMode::RegisterAIContender(AController& Controller
     FLDContenderRecord Record;
     Record.Session = Id;
     Record.Kind = ELDContenderKind::OpponentAI;
-    Record.Name = FString::Printf(TEXT("%s %d"), IsVFXTestMode() ? TEXT("假人") : TEXT("AI 对手"), RosterSlot + 1);
+    // The name the lobby showed for this slot (the same ids, the same humans).
+    Record.Name = OpponentAINames(LockedAISlots)[RosterSlot];
     Record.State.Match = MatchContext.Generation;
     RosterOrder.Add(Id);
     Lives.Add(Id);

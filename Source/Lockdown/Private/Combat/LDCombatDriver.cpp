@@ -515,6 +515,7 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
                 || New.bPrecisePlacement!=Old.bPrecisePlacement
                 || New.AreaRadiusCm!=Old.AreaRadiusCm || New.ZoneRadiusCm!=Old.ZoneRadiusCm
                 || New.ProjectileRadiusCm!=Old.ProjectileRadiusCm
+                || New.GroundFanCount!=Old.GroundFanCount || New.GroundFanAngleDegrees!=Old.GroundFanAngleDegrees
                 || New.QuickWitUntilMs!=Old.QuickWitUntilMs || New.MomentumCostP2!=Old.MomentumCostP2;
         }
         bool bStacksChanged=View.CardStacks.Num()!=PC->CombatView.CardStacks.Num();

@@ -800,7 +800,6 @@ CONTROL_OPS = frozenset(("stun",))
 def _validate_cards(data):
     """Spec §6: one card row per definition in ascending native order; each carries only the operations of its form."""
     previous = 0
-    names = set()
     build_zone_interval = None
     for row in data["cards"]:
         identity = row["id"]

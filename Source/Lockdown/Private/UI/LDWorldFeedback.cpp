@@ -39,6 +39,7 @@ static_assert(LDWorldFeedback::UnitHoldMaxSeconds>LDObservedPresentation::MaxDel
 #include "Vision/LDWorldViewRelay.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "Misc/App.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Character.h"
@@ -949,8 +950,11 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
     const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
     const bool bUnits=Read.Frame&&Read.Status==ELDObservedViewStatus::Current&&Read.Frame->MatchGeneration==Own.Match&&Read.Frame->ObserverLife==Own.Life;
 
+    // The 3D effects (ULDImpactFxSubsystem: the level-up Niagara off the feet, the hit's Niagara spark) carry the level-up and
+    // the blow; the screen-line rings, streaks and rays are their fallback where nothing renders them.
+    const bool bWorldFx=FApp::CanEverRender()&&GetWorld()&&GetWorld()->GetSubsystem<ULDImpactFxSubsystem>();
     // Level-up on the own body: two gold rings spread from the feet while light streaks rise around it.
-    if(Body&&LevelUpAt>=0.)
+    if(Body&&LevelUpAt>=0.&&!bWorldFx)
     {
         const double Since=Now-LevelUpAt;
         const UCapsuleComponent* Capsule=Body->GetCapsuleComponent();
@@ -1003,7 +1007,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             constexpr double CoreRadius=11.;
             LDFx::Burst(SparkPaint,Base+1,FBox2D(Middle-FVector2D(CoreRadius,CoreRadius),Middle+FVector2D(CoreRadius,CoreRadius)),LDHUDStyle::DamageDealt,
                 Since,LDWorldFeedback::SparkRingGrowth,LDWorldFeedback::SparkRingSeconds,3.f,true);
-            if(Since<0.||Since>=LDWorldFeedback::SparkRaySeconds){continue;}
+            if(bWorldFx||Since<0.||Since>=LDWorldFeedback::SparkRaySeconds){continue;}
             const float Out=LDTween::Progress(Since,LDWorldFeedback::SparkRaySeconds,LDTween::ECurve::EaseOut);
             const FLinearColor RayInk=LDHUDStyle::DamageDealt.CopyWithNewOpacity(1.f-Out*Out);
             // Each unit's rays keep their own turn for the spark's life.

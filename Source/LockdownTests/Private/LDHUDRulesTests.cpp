@@ -3286,6 +3286,22 @@ bool FLDHUDReadModelGateTest::RunTest(const FString&)
     TestTrue(TEXT("A live build keeps rebuilding with an unchanged key"),Gate.ShouldRebuild(Key));
     Gate.Rebuilt(Key,false);
     TestFalse(TEXT("A still build stops the per-sample rebuild"),Gate.ShouldRebuild(Key));
+
+    // The slot pass may run alone only on a sample whose sole reason to rebuild is the last build being live: never after an
+    // input change (its settling build is full), a new clock bucket, or a still build.
+    TestFalse(TEXT("After a still build no sample is live-only"),Gate.OnlyLive(Key));
+    ++Key.Views;
+    TestFalse(TEXT("A changed input is no live-only sample"),Gate.OnlyLive(Key));
+    Gate.Rebuilt(Key,true);
+    TestFalse(TEXT("The settling build after an input change is no live-only sample"),Gate.OnlyLive(Key));
+    Gate.Rebuilt(Key,true);
+    TestTrue(TEXT("A live build with the key unchanged is followed by a live-only sample"),Gate.OnlyLive(Key)&&Gate.ShouldRebuild(Key));
+    Key.Clock=LDHUD::ReadModelClock(6.,true);
+    TestFalse(TEXT("A new clock bucket builds in full"),Gate.OnlyLive(Key));
+    Gate.Rebuilt(Key,true);
+    TestTrue(TEXT("Within the bucket it is live-only again"),Gate.OnlyLive(Key));
+    Key.Pointer.X+=3;
+    TestFalse(TEXT("A pointer moved over the HUD builds in full"),Gate.OnlyLive(Key));
     return true;
 }
 
@@ -4728,8 +4744,7 @@ bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
     // The face's fixed zones (combat HUD slot overlap fix): on the 84 px slot's 80 px face the element badge, the charges,
     // the centre, the emblem and the cost never overlap, so no mix of states can stack them, but for one approved pair: the
     // main card's emblem takes nearly half the face and lies under the centre band's item and the cooldown mask. The centre
-    // band is tall enough for the cooldown figure; the refusal capsule stands above the slot, outside the face and clear of
-    // every zone.
+    // band is tall enough for the cooldown figure.
     constexpr float Rule=2.f,FaceSide=84.f-2.f*Rule;
     const LDHUD::FSlotFaceLayout Layout=LDHUD::SlotFaceLayout(FaceSide,Rule);
     const auto Overlaps=[](const FBox2D& A,const FBox2D& B){return A.Min.X<B.Max.X&&B.Min.X<A.Max.X&&A.Min.Y<B.Max.Y&&B.Min.Y<A.Max.Y;};
@@ -4756,20 +4771,19 @@ bool FLDHUDSlotFaceZonesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The main card's emblem stands in the bottom-left corner, at least 44% of the face a side"),
         Layout.Emblem.Min.X<=.01&&Layout.Emblem.Max.Y>=FaceSide-.01&&Layout.Emblem.GetSize().X>=FaceSide*.44&&Layout.Emblem.GetSize().Y>=FaceSide*.44);
     const FBox2D Slot(FVector2D(-Rule,-Rule),FVector2D(FaceSide+Rule,FaceSide+Rule));
-    TestTrue(TEXT("The refusal capsule stands above the slot's outer edge, centred over it"),
-        Layout.Refusal.Max.Y<=Slot.Min.Y-LDHUD::SlotRefusalCapsuleGap+.01&&!Overlaps(Layout.Refusal,Slot)
-        &&FMath::IsNearlyEqual(Layout.Refusal.GetCenter().X,Slot.GetCenter().X,.01)&&Layout.Refusal.Min.X>=Slot.Min.X&&Layout.Refusal.Max.X<=Slot.Max.X);
+    const FBox2D& Capsule=Layout.DashCancelCapsule;
+    TestTrue(TEXT("The dash cancel callout stands above the slot's outer edge, centred over it"),
+        Capsule.Max.Y<=Slot.Min.Y-LDHUD::DashCancelCapsuleGap+.01&&!Overlaps(Capsule,Slot)
+        &&FMath::IsNearlyEqual(Capsule.GetCenter().X,Slot.GetCenter().X,.01)&&Capsule.Min.X>=Slot.Min.X&&Capsule.Max.X<=Slot.Max.X);
     bool bClear=true;
-    for(const TPair<const TCHAR*,FBox2D>& Zone:Zones){bClear&=!Overlaps(Layout.Refusal,Zone.Value);}
-    TestTrue(TEXT("The refusal capsule covers no zone of the face"),bClear);
+    for(const TPair<const TCHAR*,FBox2D>& Zone:Zones){bClear&=!Overlaps(Capsule,Zone.Value);}
+    TestTrue(TEXT("The dash cancel callout covers no zone of the face"),bClear);
     return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDSlotRefusalShakeTest,"Lockdown.Rules.HUDSlotRefusalShake",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDSlotRefusalShakeTest::RunTest(const FString& Parameters)
 {
-    // P3-A: a refused short press shakes its slot for the approved half second and opens the corner's gap flash; the Phase 1
-    // refusal flash still runs. Any other refusal opens no gap flash.
     auto* HUD=NewObject<ULDHUD>();
     HUD->ActionSlots.SetNum(4);
     HUD->bLaneInCombat=true;
@@ -4779,7 +4793,7 @@ bool FLDHUDSlotRefusalShakeTest::RunTest(const FString& Parameters)
     const FLDHUDActionSlot& Short=HUD->ActionSlots[0];
     TestTrue(TEXT("A momentum refusal shakes the slot for SlotRefusalShakeSeconds and flashes its gap meanwhile"),
         Short.ShakeAt==50.&&FMath::IsNearlyEqual(Short.ShakeSeconds,LDHUD::SlotRefusalShakeSeconds)&&Short.GapShakeAt==50.);
-    TestTrue(TEXT("The Phase 1 refusal flash still reads 缺劲"),Short.RefusalFlash==TEXT("缺劲")&&Short.RefusalFlashAt==50.);
+    TestEqual(TEXT("A momentum refusal starts the red ring alongside the shake"),Short.RejectedAt,50.);
     Refused.DirectSequence=72;Refused.Entry=ELDCombatEntry::W;Refused.Reject=ELDCombatReject::Cooldown;
     HUD->ShowSkillRefusal(Refused,1,TEXT("W"),{},51.);
     TestTrue(TEXT("A cooldown refusal shakes its slot but opens no gap flash"),HUD->ActionSlots[1].GapShakeAt<0.&&HUD->ActionSlots[1].ShakeAt==51.);
@@ -5512,5 +5526,33 @@ bool FLDHUDFoldBadgeTest::RunTest(const FString& Parameters)
         Refused.Fit=LDHUD::ECraftFit::Refused;
         TestTrue(TEXT("A whole copy or a refusing slot draws no badge"),Whole.Fold().IsEmpty()&&Refused.Fold().IsEmpty());
     }
+    return true;
+}
+
+// A match that ends with the own shield up and the scoreboard pinned open (Results, then the Lobby): leaving play snaps the board
+// and its full-screen blur shade away, unpins it, hides the status row over the band with the band's other siblings and empties
+// every list they paint from, so neither a blur nor a lit shield icon stays over the room.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDLeaveCombatPresentationTest,"Lockdown.Rules.HUDLeaveCombatPresentation",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDLeaveCombatPresentationTest::RunTest(const FString& Parameters)
+{
+    auto* HUD=NewObject<ULDHUD>();
+    HUD->ScorePanel=NewObject<UBorder>(HUD);HUD->ScoreShade=NewObject<UBorder>(HUD);
+    HUD->BarStatusSpot=NewObject<USizeBox>(HUD);HUD->LifeText=NewObject<UTextBlock>(HUD);
+    for(UWidget* Shown:{static_cast<UWidget*>(HUD->ScorePanel.Get()),static_cast<UWidget*>(HUD->ScoreShade.Get()),
+        static_cast<UWidget*>(HUD->BarStatusSpot.Get()),static_cast<UWidget*>(HUD->LifeText.Get())})
+    {Shown->SetVisibility(ESlateVisibility::HitTestInvisible);}
+    HUD->bBoardPinned=true;HUD->bScoreboardSounded=true;HUD->ScoreHold=LDHUD::EScoreboardHold::Board;
+    LDHUD::FSelfIconView Shield;Shield.Key=TEXT("shield");Shield.Glyph=TEXT("盾");Shield.bPositive=true;
+    HUD->BarStatusItems.Add(Shield);HUD->BarStatusRows.Add({0});HUD->BarStatusLeft.Add(.5f);HUD->BarStatusSecs.Add(TEXT("1"));
+    HUD->BarStatusTextures.Add(nullptr);HUD->BarStatusHits.Add({FSlateRect(0,0,10,10),0});
+    HUD->OwnStatusMarks.AddDefaulted();HUD->OwnStatusHitRects.Add(FSlateRect(0,0,10,10));
+    HUD->LeaveCombatPresentation();
+    TestTrue(TEXT("The scoreboard and its blur shade are gone"),
+        HUD->ScorePanel->GetVisibility()==ESlateVisibility::Collapsed&&HUD->ScoreShade->GetVisibility()==ESlateVisibility::Collapsed);
+    TestTrue(TEXT("The board is unpinned and released"),!HUD->bBoardPinned&&!HUD->bScoreboardSounded&&HUD->ScoreHold==LDHUD::EScoreboardHold::None);
+    TestTrue(TEXT("The status row and the life line over the band hide"),
+        HUD->BarStatusSpot->GetVisibility()==ESlateVisibility::Collapsed&&HUD->LifeText->GetVisibility()==ESlateVisibility::Collapsed);
+    TestTrue(TEXT("No status icon is left to paint"),HUD->BarStatusItems.IsEmpty()&&HUD->BarStatusRows.IsEmpty()&&HUD->BarStatusHits.IsEmpty()
+        &&HUD->BarStatusMotion.IsEmpty()&&HUD->OwnStatusMarks.IsEmpty()&&HUD->OwnStatusHitRects.IsEmpty());
     return true;
 }

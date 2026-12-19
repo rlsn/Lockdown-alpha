@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"EngineAssociation": "5.8",
 	"Category": "",
-	"Description": "Lockdown competitive arena demo",
+	"Description": "Lockdown competitive arena game",
 	"Modules": [
 		{
 			"Name": "Lockdown",

@@ -106,19 +106,6 @@ bool ALDPlayerController::HasAnyQuickCastHold() const
     return QuickCastHolds[0].bHolding || QuickCastHolds[1].bHolding || QuickCastHolds[2].bHolding;
 }
 
-bool ALDPlayerController::HasPreviewedQuickCastHold() const
-{
-    const double NowSec=QuickCastClockSeconds();
-    for (int32 Index=0; Index<3; ++Index)
-    {
-        if (QuickCastHolds[Index].bHolding && (NowSec-QuickCastHolds[Index].PressSec)>=QuickCastHoldPreviewSeconds)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 void ALDPlayerController::ClearQuickCastHold(ELDCombatEntry Entry)
 {
     const int32 Index=QuickCastSlotIndex(Entry);
@@ -221,8 +208,10 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
             return;
         }
         FLDCombatTarget Aim;
-        if (ObservedNearPointer(LDModelPicking::QuickCastSnapPx,Aim.Observed,Aim.ObservationEpoch))
+        bool bRecent=false;
+        if (ResolveQuickCastUnit(Aim.Observed,Aim.ObservationEpoch,&bRecent))
         {
+            if (bRecent) { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT quick-cast-recent-target entry=%u"),uint32(Entry)); }
             Aim.Kind=ELDCombatTargetKind::Unit;
             ConfirmArmedEntry(Aim);
         }
@@ -230,12 +219,6 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
         {
             Aim.Kind=ELDCombatTargetKind::Prop;
             Aim.Point=Prop->AttackPoint();
-            ConfirmArmedEntry(Aim);
-        }
-        else if (Navigation && Navigation->ReadRecentAttackTarget(Aim.Observed,Aim.ObservationEpoch))
-        {
-            UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT quick-cast-recent-target entry=%u"),uint32(Entry));
-            Aim.Kind=ELDCombatTargetKind::Unit;
             ConfirmArmedEntry(Aim);
         }
         else
@@ -674,10 +657,13 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
     const ELDDemoTargetMode Mode=bHeld?ELDDemoTargetMode(View->TargetMode):ELDDemoTargetMode::Self;
     const bool bAimed=bHeld && LDPlayerOrdersDetail::IsArmedMode(Mode) && !LDCombatPreInput::FiresOnPress(Entry);
     const bool bQuick=Controls && Controls->GetQuickCast();
-    // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围"): a bound self skill no longer fires on its key's press. Held,
-    // its area shows round the feet after QuickCastHoldPreviewSeconds; its release (or a left click meanwhile) casts it, and a
-    // right click, S or Esc while held cancels it. Inside a blink_back window the cooling key still dashes back at once.
-    const bool bSelfHold=bHeld && Mode==ELDDemoTargetMode::Self && !LDCombatPreInput::FiresOnPress(Entry);
+    // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围"), now behind 自施技能长按预览 (bSelfCastHold, off by default, the
+    // user's 2026-12-18 smoothness decision): off, a bound self skill fires on its key's press like before S0, never waiting for a
+    // release nor cancelled by a walk click. On, its area shows round the feet after QuickCastHoldPreviewSeconds; its release (or a
+    // left click meanwhile) casts it, and a right click, S or Esc while held cancels it. Inside a blink_back window the cooling key
+    // still dashes back at once.
+    const bool bSelf=bHeld && Mode==ELDDemoTargetMode::Self && !LDCombatPreInput::FiresOnPress(Entry);
+    const bool bSelfHold=bSelf && Controls && Controls->GetSelfCastHold();
     // Keyboard QuickCast on an aimed skill: < 0.10s tap hides the preview and casts on release; >= 0.10s hold reveals the
     // aim indicator and casts on release (a right click once the aim shows, or S / Esc at any time, cancels without firing). Tracked per entry so
     // overlapping Q/W/E presses preserve every pending release-cast.
@@ -686,7 +672,7 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
     const bool bBlink=bHeld && HoldSlot!=INDEX_NONE && ReadDemoAuthorityTimeMs(NowMs)
         && LDOrderRules::BlinkRecastReady(View->BlinkUntilMs,View->ReadyAtMs,View->Charges,View->CooldownMs,NowMs);
     const LDOrderRules::ESkillPress Step=HoldSlot==INDEX_NONE ? LDOrderRules::ESkillPress::Activate
-        : LDOrderRules::SkillPressStep(bHeld,bSelfHold,bAimed,LDCombatPreInput::FiresOnPress(Entry),bQuick,bBlink);
+        : LDOrderRules::SkillPressStep(bHeld,bSelf,bAimed,LDCombatPreInput::FiresOnPress(Entry),bQuick,bBlink,bSelfHold);
     if (Step==LDOrderRules::ESkillPress::Blink)
     {
         // The recast dashes to what the release left whatever the skill aims with: no hold, no preview, sent now.
@@ -709,7 +695,10 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
         if (!bSelfHold) { PinLineAnchor(Entry); }
         return;
     }
+    const uint64 SentBefore=NextDirectSequence;
     ActivateCombatEntry(Entry);
+    // A self skill fired on its press flashes its true area round the feet once (ReadSelfImprint).
+    if (bSelf && NextDirectSequence!=SentBefore) { SelfImprint={Entry,FPlatformTime::Seconds()}; }
 }
 
 void ALDPlayerController::ReleaseSkill(ELDCombatEntry Entry)
@@ -751,6 +740,27 @@ bool ALDPlayerController::ReadTapImprint(FVector& OutPointCm, ELDCombatEntry& Ou
     OutEntry=TapImprint.Entry;
     bOutApproach=TapImprint.bApproach;
     OutShare=float(Age/LDOrderRules::TapImprintSeconds);
+    return true;
+}
+
+bool ALDPlayerController::ReadSelfImprint(ELDCombatEntry& OutEntry, float& OutShare) const
+{
+    if (SelfImprint.Entry==ELDCombatEntry::None) { return false; }
+    const double Age=FPlatformTime::Seconds()-SelfImprint.AtSeconds;
+    if (Age<0. || Age>=SelfImprintSeconds) { return false; }
+    OutEntry=SelfImprint.Entry;
+    OutShare=float(Age/SelfImprintSeconds);
+    return true;
+}
+
+bool ALDPlayerController::ResolveQuickCastUnit(FGuid& OutHandle, uint32& OutEpoch, bool* bOutRecent) const
+{
+    if (bOutRecent) { *bOutRecent=false; }
+    if (ObservedNearPointer(LDModelPicking::QuickCastSnapPx,OutHandle,OutEpoch)) { return true; }
+    // A breakable prop under the pointer takes the cast before the latest attack target (ExecuteQuickCastAim).
+    if (!Navigation || Navigation->BreakableUnderPointer()) { return false; }
+    if (!Navigation->ReadRecentAttackTarget(OutHandle,OutEpoch)) { return false; }
+    if (bOutRecent) { *bOutRecent=true; }
     return true;
 }
 

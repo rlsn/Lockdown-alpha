@@ -4,6 +4,7 @@
 #include "LDFlightTrailComponent.generated.h"
 
 class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 
 // Layout of the chalk-dust trail, a pure function of the host's recent speed so it can be checked without a world.
 namespace LDFlightTrail
@@ -25,8 +26,10 @@ namespace LDFlightTrail
     LOCKDOWN_API void Layout(float SpeedCmPerSec, TArray<FPuff>& Out);
 }
 
-// A chalk-dust trail behind a visible flight: puffs strung out backward from the component along the host actor's
-// facing, as long as its recent speed, and gone while it stands still. It reads only its own host's motion.
+// A flight's trail behind a visible flight: laid out as the chalk-dust puffs above (their count and the trail's length follow
+// the host's recent speed, gone while it stands still) but drawn as one glowing energy streak over that length (the aim
+// ribbon SM_LDAimRibbon with M_LDAimWall flowing backward, soft at both ends; AAA look, PO 2026-12-19), never a string of
+// solid spheres. It reads only its own host's motion.
 UCLASS()
 class LOCKDOWN_API ULDFlightTrailComponent : public USceneComponent
 {
@@ -42,10 +45,12 @@ public:
     int32 ShownPuffs() const { return Shown; }
     float LengthCm() const { return ShownLengthCm; }
 private:
-    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Puffs;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Streak;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StreakPaint;
+    void PaintStreak();
     FVector LastWorld = FVector::ZeroVector;
     float SpeedCmPerSec = 0;
     int32 Shown = 0;
     float ShownLengthCm = 0;
-    bool bHasLast = false, bTinted = false, bReturning = false;
+    bool bHasLast = false, bReturning = false;
 };

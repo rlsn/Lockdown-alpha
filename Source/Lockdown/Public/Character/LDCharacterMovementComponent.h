@@ -98,12 +98,28 @@ struct LOCKDOWN_API FLDOwnerCorrectionSmoothing
     void Advance(float DeltaSeconds, float SmoothSeconds);
 };
 
+// Whether any other Lockdown body's capsule comes within reach of this body's separation query (BodySeparation: a capsule
+// one centimetre wider than the own). False proves the separation is zero; true decides nothing. The bodies are listed once
+// per authority step and read where they stand now (earlier bodies of the step have moved).
+namespace LDBodyNear
+{
+    LOCKDOWN_API bool AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial);
+}
+
 UCLASS()
 class LOCKDOWN_API ULDCharacterMovementComponent : public UCharacterMovementComponent
 {
     GENERATED_BODY()
 public:
     ULDCharacterMovementComponent();
+    // LDBodyNear's step list: the capsule's transform changed (its TransformUpdated) or its shape did, since it was listed.
+    void NoteBodyMoved(USceneComponent* Moved=nullptr, EUpdateTransformFlags Flags=EUpdateTransformFlags::None,
+        ETeleportType Teleport=ETeleportType::None);
+    // Kept by LDBodyNear: the capsule watched for moves, and this body's place in the current step list (Id 0: none).
+    TWeakObjectPtr<USceneComponent> WatchedCapsule;
+    FDelegateHandle WatchedCapsuleHandle;
+    int32 BodyListSlot=INDEX_NONE;
+    uint64 BodyListId=0;
     virtual void PerformMovement(float DeltaSeconds) override;
     virtual float GetMaxSpeed() const override;
     // Spec §8.3 ice inertia: acceleration and braking scaled by the authoritative movement parameter (server: Combat; owning
@@ -212,9 +228,6 @@ public:
     // when no push is running.
     bool KnockbackLeftCm(double StretchSeconds, double& OutLeftCm, double& OutUnstretchedLeftCm, FVector& OutHeading) const;
     void StopDemoDash();
-    // A skill branch's ghost window (S11 B): this body's own moves pass through other bodies for Seconds from now, the dash
-    // included; static geometry still stops them.
-    void SetBodyPassThroughSeconds(double Seconds);
     virtual void StartFalling(int32 Iterations, float RemainingTime, float TimeTick, const FVector& Delta, const FVector& SubLocation) override;
     virtual void PhysWalking(float DeltaSeconds, int32 Iterations) override;
     // Soft body collision: the authority adds the separation from overlapping bodies (LDPathSteering::SeparationVelocity) to
@@ -287,7 +300,6 @@ private:
     // The world-minus-authority clock offset (its least seen value: the authority origin) and the last integrated step's end.
     double LeadOriginSeconds=0;
     double LastStepEndSeconds=-1;
-    double BodyPassThroughUntilSeconds=0;
     // This authority step's separation still to add, and what was added (taken off the velocity after the step).
     FVector PendingSeparation=FVector::ZeroVector;
     FVector AppliedSeparation=FVector::ZeroVector;

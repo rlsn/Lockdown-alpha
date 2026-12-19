@@ -31,22 +31,9 @@ namespace LDCombatBranchDetail
         return Op==ELDDemoEffectOp::MomentumGain || Op==ELDDemoEffectOp::MomentumSteal || Op==ELDDemoEffectOp::DashBack
             || Op==ELDDemoEffectOp::Swap;
     }
-    // A hit of Source's life on Target, owned like its release.
+    // A hit of Source's life on Target, owned like its release (EffectId kept as given, even invalid).
     FLDCombatHit MakeHit(const FLDBodyCombatState& Source, const FLDCombatSourceRef& Exit, const FLDCombatBodyRef& Target, const FGuid& EffectId)
-    {
-        FLDCombatHit Hit;
-        Hit.HitId=FGuid::NewGuid();
-        Hit.EffectId=EffectId;
-        Hit.Target=Target;
-        Hit.SourceBody={Source.Victim,Source.Identity};
-        Hit.SourceEntity=Source.Victim.EntityId;
-        Hit.CreditOwner=Source.Victim.Kind==ELDVictimKind::Contender ? Source.Victim.EntityId : FGuid();
-        Hit.Source=Exit;
-        Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.SourceADP2=Source.AttributeProjection.Final.ADP2;
-        Hit.SourceAPP2=Source.AttributeProjection.Final.APP2;
-        return Hit;
-    }
+    { return LDCombatSourceRules::AbilityHitOf(Source,Exit,Target,EffectId); }
 }
 
 bool ALDCombatDirector::ArmBranchRelease(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms, const TSharedPtr<FLDCombatCastLedger>& CastLedger,

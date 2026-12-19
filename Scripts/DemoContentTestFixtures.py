@@ -429,10 +429,6 @@ def content_fixture():
     }
 
 
-def row_members(anchors, identity):
-    return next(row for row in anchors if row["id"] == identity)["members"]
-
-
 def vector(x, y, z=0):
     return {axis: {"numerator": value, "denominator": 1} for axis, value in zip(("x", "y", "z"), (x, y, z))}
 

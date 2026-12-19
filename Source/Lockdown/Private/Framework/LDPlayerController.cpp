@@ -28,6 +28,7 @@
 #include "Probes/LDDemoSessionFaultProbe.h"
 #include "Probes/LDBuildEvaluationProbe.h"
 #include "Probes/LDBuildRingProbe.h"
+#include "Probes/LDAimCaptureProbe.h"
 #include "Probes/LDUICoverageProbe.h"
 #include "Probes/LDGameRecorder.h"
 #include "UI/LDUIRoot.h"
@@ -35,6 +36,8 @@
 #include "Vision/LDWorldViewRelay.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/LocalPlayer.h"
@@ -86,6 +89,7 @@ void ALDPlayerController::BeginPlay()
     LDDemoTests::StartSessionFaultProbe(*this);
     LDDemoTests::StartBuildEvaluation(*this);
     LDDemoTests::StartBuildRingProbe(*this);
+    LDDemoTests::StartAimCaptureProbe(*this);
     LDDemoTests::StartUICoverageProbe(*this);
     LDDemoTests::StartGameRecorder();
 #endif
@@ -508,21 +512,97 @@ void ALDPlayerController::UpdateDownedView(float DeltaSeconds)
 {
     if (!GetLocalPlayer()) { return; }
     const ALDGameState* Public=GetWorld()->GetGameState<ALDGameState>();
-    const bool bDown=!IsFrontend() && Public && OwnerState.Match!=0 && Public->PublicMatch.Generation==OwnerState.Match
-        && Public->PublicMatch.Phase!=ELDMatchPhase::Results && OwnerState.LifePhase==ELDLifePhase::Dead;
+    const bool bInMatch=!IsFrontend() && Public && OwnerState.Match!=0 && Public->PublicMatch.Generation==OwnerState.Match
+        && Public->PublicMatch.Phase!=ELDMatchPhase::Results;
+    const bool bDown=bInMatch && OwnerState.LifePhase==ELDLifePhase::Dead;
+    // Only the accepted owner state's Dead -> Alive stands the body up again: the sweep and the camera drop start here.
+    if (RespawnView.Observe(bInMatch ? OwnerState.Match : 0u, bDown, bInMatch && OwnerState.LifePhase==ELDLifePhase::Alive, FPlatformTime::Seconds()))
+    { SweepGrey=DownedMix; }
+    const double SweepAge=RespawnView.Age(FPlatformTime::Seconds());
+    const bool bSweeping=SweepAge>=0. && !LDCameraMotion::SweepAt(SweepAge).bDone && !bDown;
     DownedMix=FMath::FInterpConstantTo(DownedMix,bDown?1.f:0.f,DeltaSeconds,bDown?3.3f:2.f);
+    // While the sweep carries the grey out the camera's own saturation must not fade it a second time.
+    if (bSweeping && SweepView) { DownedMix=0.f; }
     const AActor* View=GetViewTarget();
-    UCameraComponent* Camera=DownedMix>0.f && View ? View->FindComponentByClass<UCameraComponent>() : nullptr;
+    const bool bShake=Controls && Controls->bCameraShake;
+    const bool bBlur=bShake && SweepAge>=0. && LDCameraMotion::RespawnBlur(SweepAge)>0.f;
+    UCameraComponent* Camera=(DownedMix>0.f || bSweeping || bBlur || bRespawnBlur) && View ? View->FindComponentByClass<UCameraComponent>() : nullptr;
     // A camera no longer looked through keeps no grey.
     if (UCameraComponent* Last=DownedCamera.Get(); Last && Last!=Camera)
     {
         Last->PostProcessSettings.bOverride_ColorSaturation=false;
         Last->PostProcessSettings.ColorSaturation=FVector4(1.,1.,1.,1.);
+        Last->PostProcessSettings.bOverride_MotionBlurAmount=false;
     }
+    // An idle view carries no sweep pass: the material leaves the blendables once nothing is grey.
+    if (UCameraComponent* Swept=SweepCamera.Get(); Swept && Swept!=Camera && SweepView)
+    { Swept->PostProcessSettings.RemoveBlendable(SweepView); SweepCamera=nullptr; }
     DownedCamera=Camera;
-    if (!Camera) { return; }
-    Camera->PostProcessSettings.bOverride_ColorSaturation=true;
-    Camera->PostProcessSettings.ColorSaturation=FVector4(1.,1.,1.,FMath::Lerp(1.,.45,double(DownedMix)));
+    if (!Camera) { bRespawnBlur=false; return; }
+    // The drop's light motion blur over its first RespawnBlurSeconds (only with camera motion on), then the camera's own again.
+    if (bBlur)
+    {
+        const bool bReduced=Controls && Controls->bReduceCombatEffects;
+        Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
+        Camera->PostProcessSettings.MotionBlurAmount=LDCameraMotion::RespawnBlurAmount*LDCameraMotion::RespawnBlur(SweepAge)*(bReduced ? .45f : 1.f);
+        bRespawnBlur=true;
+    }
+    else if (bRespawnBlur) { Camera->PostProcessSettings.bOverride_MotionBlurAmount=false; bRespawnBlur=false; }
+    // The grey through the sweep material (all of the view while down, outside the growing circle while it sweeps); without
+    // the material, the camera's whole-screen saturation as before.
+    if (ApplySweep(*Camera,bSweeping ? SweepGrey : DownedMix,bSweeping ? SweepAge : -1.))
+    {
+        Camera->PostProcessSettings.bOverride_ColorSaturation=false;
+        Camera->PostProcessSettings.ColorSaturation=FVector4(1.,1.,1.,1.);
+        return;
+    }
+    Camera->PostProcessSettings.bOverride_ColorSaturation=DownedMix>0.f;
+    Camera->PostProcessSettings.ColorSaturation=FVector4(1.,1.,1.,FMath::Lerp(1.,double(LDCameraMotion::DownedSaturation),double(DownedMix)));
+}
+
+bool ALDPlayerController::ApplySweep(UCameraComponent& Camera, float Grey, double SweepAge)
+{
+    if (!SweepView && !bSweepTried)
+    {
+        bSweepTried=true;
+        const FString Path=LDCameraMotion::SweepMaterial;
+        if (UMaterialInterface* Base=LoadObject<UMaterialInterface>(nullptr,*(Path+TEXT(".")+FPackageName::GetShortName(Path)),nullptr,LOAD_NoWarn|LOAD_Quiet))
+        { SweepView=UMaterialInstanceDynamic::Create(Base,this); }
+        else { UE_LOG(LogLDUI,Display,TEXT("LD_RESPAWN_SWEEP_MISSING %s: the downed view uses the camera's saturation."),*Path); }
+    }
+    if (!SweepView) { return false; }
+    if (SweepCamera.Get()!=&Camera)
+    {
+        if (UCameraComponent* Old=SweepCamera.Get()) { Old->PostProcessSettings.RemoveBlendable(SweepView); }
+        Camera.PostProcessSettings.AddBlendable(SweepView,1.f);
+        SweepCamera=&Camera;
+    }
+    int32 ViewW=0,ViewH=0;
+    GetViewportSize(ViewW,ViewH);
+    const FVector2D Size(FMath::Max(ViewW,1),FMath::Max(ViewH,1));
+    float Radius=0.f,Lift=0.f;
+    FVector2D Centre(.5,.5);
+    if (SweepAge>=0.)
+    {
+        const LDCameraMotion::FSweep Sweep=LDCameraMotion::SweepAt(SweepAge);
+        // The circle opens from the body's place on screen and reaches the farthest corner at the end.
+        if (const APawn* Own=GetPawn())
+        {
+            const ALDCharacter* Body=Cast<ALDCharacter>(Own);
+            FVector2D At;
+            if (ProjectWorldLocationToScreen(Body?Body->PresentedLocation():Own->GetActorLocation(),At,true)) { Centre=At/Size; }
+        }
+        // A radius of 0 greys the whole view, so the circle starts just above it.
+        Radius=FMath::Max(1.f,Sweep.Reach*float(Size.Size()));
+        Lift=Sweep.Lift;
+    }
+    SweepView->SetScalarParameterValue(LDCameraMotion::SweepGreyParameter,Grey);
+    SweepView->SetScalarParameterValue(LDCameraMotion::SweepRadiusParameter,Radius);
+    SweepView->SetScalarParameterValue(LDCameraMotion::SweepFeatherParameter,LDCameraMotion::SweepFeatherPx*float(Size.Y)/1080.f);
+    SweepView->SetScalarParameterValue(LDCameraMotion::SweepLiftParameter,Lift);
+    SweepView->SetVectorParameterValue(LDCameraMotion::SweepCentreParameter,FLinearColor(float(Centre.X),float(Centre.Y),0.f,0.f));
+    SweepView->SetVectorParameterValue(LDCameraMotion::SweepViewportParameter,FLinearColor(float(Size.X),float(Size.Y),0.f,0.f));
+    return true;
 }
 
 void ALDPlayerController::UpdateMusic()

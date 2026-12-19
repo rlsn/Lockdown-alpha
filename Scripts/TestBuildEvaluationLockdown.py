@@ -507,7 +507,7 @@ class PlanTest(AdapterCase):
         def plan(steps, cards=None):
             return {"level_cards": list(cards or LEVEL8_CARDS), "build": steps}
 
-        deliver, opening, blaze, off, wire, points = build[0], build[1], build[2], build[3], build[4], build[6]
+        deliver, opening, blaze, wire, points = build[0], build[1], build[2], build[4], build[6]
         field_cards = [deliver, opening, *[{**step, "at": "field"} for step in build[2:]]]
         self.assertEqual(self.requirements(plan(field_cards))["problems"], [])
         variants = {

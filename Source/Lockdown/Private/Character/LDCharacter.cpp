@@ -78,18 +78,23 @@ ALDCharacter::ALDCharacter(const FObjectInitializer& ObjectInitializer)
     CameraArm->bDoCollisionTest = false;
     Camera->SetupAttachment(CameraArm);
     Camera->FieldOfView = LDCamera::FieldOfView;
-    Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
-    Camera->PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
-    Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-    Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
-    Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
-    Camera->PostProcessSettings.AutoExposureBias = 0.0f;
-    Camera->PostProcessSettings.bOverride_AutoExposureMinBrightness = true;
-    Camera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = true;
-    Camera->PostProcessSettings.AutoExposureMinBrightness = 1.0f;
-    Camera->PostProcessSettings.AutoExposureMaxBrightness = 1.0f;
+    LDCamera::ApplyFixedExposure(Camera->PostProcessSettings);
     Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
     Camera->PostProcessSettings.MotionBlurAmount = 0;
+}
+
+void LDCamera::ApplyFixedExposure(FPostProcessSettings& Settings)
+{
+    Settings.bOverride_AutoExposureMethod = true;
+    Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+    Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+    Settings.AutoExposureApplyPhysicalCameraExposure = false;
+    Settings.bOverride_AutoExposureBias = true;
+    Settings.AutoExposureBias = 0.0f;
+    Settings.bOverride_AutoExposureMinBrightness = true;
+    Settings.bOverride_AutoExposureMaxBrightness = true;
+    Settings.AutoExposureMinBrightness = 1.0f;
+    Settings.AutoExposureMaxBrightness = 1.0f;
 }
 
 bool ALDCharacter::ConfigureDemoMovement(const FLDDemoContentSnapshot& Content, FString& Error)
@@ -110,6 +115,8 @@ bool ALDCharacter::ConfigureDemoMovement(const FLDDemoContentSnapshot& Content, 
     }
     auto* Movement = CastChecked<ULDCharacterMovementComponent>(GetCharacterMovement());
     GetCapsuleComponent()->SetCapsuleSize(Capsule.GetCapsuleRadius(), Capsule.GetCapsuleHalfHeight());
+    // A reshape broadcasts no move: the step's body list (LDBodyNear) reads this capsule live from here on.
+    Movement->NoteBodyMoved();
     Movement->NavAgentProps.AgentRadius = Capsule.GetCapsuleRadius();
     Movement->NavAgentProps.AgentHeight = Capsule.GetCapsuleHalfHeight() * 2;
     Movement->MaxWalkSpeed = float(NativeSpeed);
@@ -443,9 +450,21 @@ void ALDCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     float ArmLength=CameraArm->TargetArmLength*LDCameraMotion::KillArmFactor(PushAge,PushShare);
     const auto* PC=Cast<ALDPlayerController>(GetController());
     if (PC && PC->Navigation) { ArmLength*=PC->Navigation->DeliveryArm(); }
+    // 复活回场: the confirmed respawn drops the camera in from higher up, arriving along the view; off without camera motion.
+    const double RespawnAge=PC && PC->Controls && PC->Controls->bCameraShake ? PC->RespawnViewAge() : -1.;
+    const float RespawnStrength=PC && PC->Controls && PC->Controls->bReduceCombatEffects ? .45f : 1.f;
+    if (RespawnAge>=0.) { ArmLength*=LDCameraMotion::RespawnArmFactor(RespawnAge,RespawnStrength); }
+    // 进场片花: the field settles in as the bumper opens on it; off without camera motion.
+    if (PC && PC->Controls && PC->Controls->bCameraShake && PC->EntryViewAt>=0.) { ArmLength*=LDCameraMotion::EntryArmFactor(FPlatformTime::Seconds()-PC->EntryViewAt); }
     const FTransform Pose=DefaultArmCameraPose(Origin,ArmLength);
     OutResult.Location=Pose.TransformPosition(Camera->GetRelativeLocation());
     OutResult.Rotation=Pose.Rotator();
+    if (const float Lead=RespawnAge>=0. ? LDCameraMotion::RespawnLead(RespawnAge) : 0.f; Lead>0.f)
+    {
+        // It starts a little behind and moves forward along the view's ground direction as it settles.
+        const FVector Ahead=FVector(OutResult.Rotation.Vector().X,OutResult.Rotation.Vector().Y,0.).GetSafeNormal();
+        OutResult.Location-=Ahead*double(LDCameraMotion::RespawnLeadCm*RespawnStrength*Lead);
+    }
 }
 FVector ALDCharacter::PresentedLocation() const
 {

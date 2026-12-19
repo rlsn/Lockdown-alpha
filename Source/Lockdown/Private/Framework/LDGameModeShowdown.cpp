@@ -55,17 +55,7 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     // The streets hold only the final: the field's monsters leave (the rest already cleared recovery packs, airdrops and
     // ground effects, and every field event is over).
     if (!Camps->ClearForFinal(Permit, Error)) { return false; }
-    TurfLastFoot.Reset();
-    TurfLastDelivery.Reset();
-    TurfMarkerCm.Reset();
-    PendingEmblemKnocks.Reset();
-    PendingDeliveryAdvances.Reset();
-    TurfShoves.Reset();
-    TurfPrevBodies.Reset();
-    TurfPrevStepAtMs = -1;
-    PendingMintRewards.Reset();
-    CarrierTrails.Reset();
-    TurfMarkerAtMs = 0;
+    ResetTurfTransients();
     Showdown = {};
     Showdown.bStarted = true;
     Showdown.StartedAtMs = Permit.GetBoundary().AtMs;
@@ -85,6 +75,20 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
         MatchContext.Generation, Showdown.StartedAtMs, OpensAt, Showdown.EndsAtMs, Gates.Num());
     TRACE_BOOKMARK(TEXT("LD showdown"));
     return true;
+}
+
+void ALDGameMode::ResetTurfTransients()
+{
+    TurfLastFoot.Reset();
+    TurfLastDelivery.Reset();
+    TurfMarkerCm.Reset();
+    PendingEmblemKnocks.Reset();
+    PendingDeliveryAdvances.Reset();
+    TurfShoves.Reset();
+    TurfPrevBodies.Reset();
+    TurfPrevStepAtMs = -1;
+    PendingMintRewards.Reset();
+    CarrierTrails.Reset();
 }
 
 int64 ALDGameMode::NextShowdownDueMs() const

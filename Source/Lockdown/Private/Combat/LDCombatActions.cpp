@@ -1131,6 +1131,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Action.Target=Request.Target;
     Action.SourceRevision=Record.SourceRevision;
     Action.RunUp=Terms.RunUp;
+    Action.bPinsGround=Terms.bHeavyCommit;
     // Auto-empower: the host's own release started on a bar holding the threshold; a strike adds its readable windup.
     Action.EmpowerProcessor=AdmitEmpower(*Body,Record,Request.Entry,nullptr,Now);
     Action.bEmpowered=Action.EmpowerProcessor!=ELDEmpowerProcessor::None;
@@ -1219,9 +1220,22 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         Landing.InnerRadiusCm=ImpactGeometry.ImpactInnerCm;
         Landing.ObservedKey=FGuid::NewGuid();
         if (!LDMatchLifecycle::AddDurationMs(Action.ReleaseAtMs,LandingImpact->DelayMs,Landing.ImpactAtMs,Error)) { return false; }
+        // 天女散花: each fanned landing is locked and warned with the aimed one (the spread the held aim previewed).
+        if (const FLDDemoEffectDefinition* LandingFan=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileFan))
+        {
+            TArray<FVector> FanSpots;
+            GroundFanSpots(FootOf(*Actor),*Landed,LandingFan,ReachCm,FanSpots);
+            if (!LandFanSpots(*Actor,FanSpots,nullptr,Error)) { return false; }
+            for (int32 Spot=1; Spot<FanSpots.Num(); ++Spot)
+            {
+                Landing.FanCentresCm.Add(FanSpots[Spot]);
+                Landing.FanKeys.Add(FGuid::NewGuid());
+            }
+        }
     }
     Action.Token=Record.NextToken++;
     Action.StartedAtMs=Now;
+    if (TargetDef->Mode==ELDDemoTargetMode::GroundPoint) { Action.AcceptFootCm=FootOf(*Actor); }
     // A new ability interrupts an unreleased basic windup; FinishAction gives its committed cadence back. An innate D cancels
     // the own unreleased skill windup (CancelWindupForDash: nothing paid, a short recast).
     if (bDashCancel) { CancelWindupForDash(Record,*Body,Now); }
@@ -1505,15 +1519,14 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     int64 EmpowerP2=0;
     if (!LDCombatControl::ConsumeEmpowers(Body.Empowers,Now,Taken,EmpowerP2) || EmpowerP2>MAX_int64-Hit.BaseP2)
     { Error=TEXT("The empowered packages of a basic leave the checked numeric domain."); return false; }
-    // B04: lifesteal heals only the primary hit's own share of the raw package; merged packages (S11, S17, B12, C09) never
-    // feed it. A critical multiplies both parts alike, so the share holds.
+    // B04 (numeric domain only): the primary hit's own share of the raw package must stay checkable beside the merged
+    // packages (S11, S17, B12, C09); 揍人续命 heals from the puncher's max HP and reads no share of the hit.
     if (EmpowerP2>0)
     {
         const auto Part=[](int64 ValueP2, int64 Bp) { return ValueP2<=0 || Bp<=0 ? int64(0) : ValueP2/10000*Bp+ValueP2%10000*Bp/10000; };
         const int64 OwnP2=FMath::Max<int64>(Hit.BaseP2,0)+Part(Hit.SourceADP2,Hit.ADRatioBp)+Part(Hit.SourceAPP2,Hit.APRatioBp);
         if (OwnP2<0 || OwnP2>MAX_int64/10000-EmpowerP2)
         { Error=TEXT("The own share of an empowered basic leaves the checked numeric domain."); return false; }
-        Hit.LifestealShareBp=OwnP2*10000/(OwnP2+EmpowerP2);
     }
     Hit.BaseP2+=EmpowerP2;
     // Spec §6.5: a contender's basic opens its chain; every card its landing triggers (consumed packages, A04/A06/A07/A09/A11,
@@ -1733,6 +1746,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         { return Effect.GetOp()==ELDDemoEffectOp::Knockback || Effect.GetOp()==ELDDemoEffectOp::Pull; });
         Terms.Pull.Reset();
         Terms.PullTerms.Reset();
+    }
+    // Product decision 2026-12 (cast smoothness): only the pressed release moves its caster (build_bolt, build_vanish,
+    // build_leap). A 再来一遍 repeat or a 连珠炮 follow-up releases where its caster stands: it never restarts the dash (its
+    // root motion and its contact), so the walk the dash handed over flows on and a wall ahead never breaks the barrage.
+    if (Action.bAutoRecast && !Action.bWholeEffectShare)
+    {
+        Terms.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp()==ELDDemoEffectOp::Dash || Effect.GetOp()==ELDDemoEffectOp::Leap; });
     }
     const FLDDemoAbilityValues* ValuesDef=&Terms.Values;
     const FLDDemoTargetDefinition& TargetDef=Terms.Target;
@@ -2081,7 +2102,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         {
             Body.SpellbladeCharges=Echoes[0].Effect.Count;
             if (!LDMatchLifecycle::AddDurationMs(Now,Echoes[0].Effect.DurationMs,Body.SpellbladeUntilMs,Error)) { return false; }
-            Body.SpellbladeHost=Source;
             Body.SpellbladeElement=Elem;
         }
     }
@@ -2613,9 +2633,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     else if (TargetDef.Mode==ELDDemoTargetMode::Unit && UnitTarget.Victim.EntityId.IsValid()) { ZonePoint=TargetFoot; }
     else if (TargetDef.Mode==ELDDemoTargetMode::GroundPoint)
     {
-        const FVector Offset(ZonePoint.X-ReleaseFoot.X,ZonePoint.Y-ReleaseFoot.Y,0.);
+        // Clamped from the foot the aim was accepted at, where its preview and its fan opened (a light windup may walk on).
+        const FVector AimFoot=Action.AcceptFootCm.IsSet() ? *Action.AcceptFootCm : ReleaseFoot;
+        const FVector Offset(ZonePoint.X-AimFoot.X,ZonePoint.Y-AimFoot.Y,0.);
         const double Reach=GroundReachCm;
-        ZonePoint=Offset.Size2D()>Reach ? ReleaseFoot+Offset.GetSafeNormal2D()*Reach : FVector(ZonePoint.X,ZonePoint.Y,ReleaseFoot.Z);
+        ZonePoint=Offset.Size2D()>Reach ? AimFoot+Offset.GetSafeNormal2D()*Reach : FVector(ZonePoint.X,ZonePoint.Y,ReleaseFoot.Z);
+        ZonePoint.Z=ReleaseFoot.Z;
     }
     // blink_back: a press of this skill's key while it cools down dashes the caster to what this release left (TryBlinkBack). The
     // row opens before the release's mechanics so each anchor it leaves (a landing, a push) restarts the window from then.
@@ -2624,7 +2647,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Body.BlinkBacks.RemoveAll([&Source](const FLDBodyCombatState::FBlinkBack& Row) { return Row.Skill==Source.DefinitionId; });
         Body.BlinkBacks.Add({Source.DefinitionId,EffectId,Now+Blink->DurationMs,Blink->DurationMs,{}});
     }
-    if (!ReleaseMechanics(Body,Source,Terms,ReleaseFoot,ZonePoint,Action.Direction,EffectId,Action.Token,CastLedger,Error)) { return false; }
+    const FVector* FanOrigin=TargetDef.Mode==ELDDemoTargetMode::GroundPoint && Action.AcceptFootCm.IsSet() ? &Action.AcceptFootCm.GetValue() : nullptr;
+    if (!ReleaseMechanics(Body,Source,Terms,ReleaseFoot,ZonePoint,Action.Direction,EffectId,Action.Token,CastLedger,Error,FanOrigin)) { return false; }
     // Every damage pulse of this release's zone carries its package (its factors ride on the cast ledger).
     for (FLDCombatZone& Zone : Zones)
     {
@@ -3064,7 +3088,12 @@ bool ALDCombatDirector::HoldsCastFacing(const ALDCharacter& Actor) const
 bool ALDCombatDirector::HoldsGround(const ALDCharacter& Actor) const
 {
     const auto* Body=Bodies.Find(const_cast<ALDCharacter*>(&Actor));
-    return Body && (Body->Action.IsSet() || IsActionBlocked(*Body,ELDCombatControlAction::Move));
+    if (!Body) { return false; }
+    // Product decision 2026-12 (cast smoothness): a basic swing and a heavy move's windup pin their caster; a light skill
+    // release winds up on the move like any walk (its facing still held, HoldsCastFacing).
+    const bool bPinned=Body->Action.IsSet()
+        && (Body->Action->Kind!=ELDCombatActionKind::Ability || Body->Action->bPinsGround || Body->Action->bCommitWindup);
+    return bPinned || IsActionBlocked(*Body,ELDCombatControlAction::Move);
 }
 
 double ALDCombatDirector::BodySeparationCapCmPerSec() const

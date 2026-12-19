@@ -1468,7 +1468,7 @@
     "COMBAT.PinImpact": {"unit": "points", "value": 30},
     "COMBAT.PinImpactADRatio": {"unit": "ratio", "value": 0.3},
     "COMBAT.PassivePushKeepFloor": {"unit": "ratio", "value": 0.58},
-    "COMBAT.PreInputCooldownTailSec": {"unit": "s", "value": 0.2},
+    "COMBAT.PreInputCooldownTailSec": {"unit": "s", "value": 0.3},
     "COMBAT.PreInputControlTailSec": {"unit": "s", "value": 0.25},
     "COMBAT.DashCancelRecastSec": {"unit": "s", "value": 1},
     "COMBAT.ConductRatio": {

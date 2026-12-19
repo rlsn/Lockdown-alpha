@@ -10,6 +10,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Templates/PimplPtr.h"
 #include "Audio/LDMusicSelection.h"
+#include "Character/LDCameraMotion.h"
 class FLDDemoContentSnapshot;
 #include "LDPlayerController.generated.h"
 
@@ -17,6 +18,7 @@ struct FInputActionValue;
 class ACameraActor;
 class ULDUIRoot;
 class FLDPlaytestTrace;
+namespace LDDemoTests { class FAimCaptureProbe; }
 
 UCLASS()
 class LOCKDOWN_API ALDPlayerController : public APlayerController
@@ -128,7 +130,6 @@ public:
     // call, so a caller that must key its pending entry first reads PeekGrowthRequestId(Family) before submitting.
     uint64 SubmitBuild(const FLDBuildCommand& Command, ELDGrowthReason& OutLocalReason);
     uint64 PeekGrowthRequestId(ELDGrowthFamily Family) const;
-    void QueryGrowthReceipt(const FLDReceiptQuery& Query);
     // Own accepted projection only; null while the view is invalid.
     const FLDProgressionView* ReadOwnProgression() const;
     FLDOnGrowthSubmit OnGrowthSubmit;
@@ -223,6 +224,13 @@ public:
     // LDOrderRules::TapImprintSeconds: the planned point (LDOrderRules::GroundCastPlan: the click, or the range's rim) and whether
     // the body walks there first; OutShare is how much of the flash has passed (0..1). False once it is over or without one.
     bool ReadTapImprint(FVector& OutPointCm, ELDCombatEntry& OutEntry, bool& bOutApproach, float& OutShare) const;
+    // A self skill fired on its key's press (no aim shown) flashes its area round the feet for SelfImprintSeconds: the entry and
+    // how much of the flash has passed (0..1). False once it is over or without one.
+    static constexpr double SelfImprintSeconds = .3;
+    bool ReadSelfImprint(ELDCombatEntry& OutEntry, float& OutShare) const;
+    // The unit a quick cast of a unit skill strikes now (ExecuteQuickCastAim): within LDModelPicking::QuickCastSnapPx of the
+    // pointer, else (no breakable prop under it) the latest own attack target. The aim preview locks the same one.
+    bool ResolveQuickCastUnit(FGuid& OutHandle, uint32& OutEpoch, bool* bOutRecent=nullptr) const;
     // The armed skill last cancelled without a cast (a right click, S, Back, a menu, a new life) and how many were: the
     // HUD flashes that slot once per cancel.
     uint32 GetArmedCancelSerial() const { return ArmedCancelSerial; }
@@ -386,6 +394,24 @@ private:
     void UpdateDownedView(float DeltaSeconds);
     float DownedMix=0.f;
     TWeakObjectPtr<class UCameraComponent> DownedCamera;
+    // 复活回场: the accepted owner state's Dead -> Alive (LDCameraMotion::FRespawnWatch, never predicted). The grey then leaves
+    // as a circle growing from the own body (SweepView, LDCameraMotion::SweepMaterial; the whole-screen saturation when the
+    // material is missing) and the own camera drops in (ALDCharacter::CalcCamera reads RespawnViewAge).
+    LDCameraMotion::FRespawnWatch RespawnView;
+    // The downed grey the view had when the body stood up again; the sweep carries it out.
+    float SweepGrey=0.f;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> SweepView;
+    bool bSweepTried=false;
+    TWeakObjectPtr<class UCameraComponent> SweepCamera;
+    bool bRespawnBlur=false;
+    // Writes the sweep material's parameters on Camera; false (nothing written) without the material.
+    bool ApplySweep(class UCameraComponent& Camera,float Grey,double SweepAge);
+public:
+    // Seconds since the own body last stood up again (server-confirmed), negative before any in this match.
+    double RespawnViewAge() const { return RespawnView.Age(FPlatformTime::Seconds()); }
+    // 进场片花: when the bumper opened on the field (local seconds, ULDUIRoot); the own camera settles in from it.
+    double EntryViewAt = -1.;
+private:
     // P4-B 候补席: the bodiless bench view follows the followed focus's foot from its relay frame; false without a current
     // frame of a living focus (the waiting camera keeps the last pose).
     UPROPERTY() TObjectPtr<ACameraActor> BenchCamera;
@@ -399,6 +425,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     TWeakObjectPtr<ACameraActor> DevArtCaptureCamera;
     friend class FLDFixedCameraTest;
+    friend class LDDemoTests::FAimCaptureProbe;
 #endif
     // ---- Combat and orders (combat-orders module, Framework/LDPlayerOrders.cpp and LDPlayerInput.cpp) ----
     // Ends every local gesture without touching an accepted order: the armed preview and the held recenter are
@@ -455,10 +482,15 @@ private:
     };
     FTapImprint TapImprint;
     void NoteTapImprint(ELDCombatEntry Entry, const FVector& PointCm);
+    struct FSelfImprint
+    {
+        ELDCombatEntry Entry=ELDCombatEntry::None;
+        double AtSeconds=0.;
+    };
+    FSelfImprint SelfImprint;
     static int32 QuickCastSlotIndex(ELDCombatEntry Entry);
     bool IsQuickCastHolding(ELDCombatEntry Entry, double* OutPressSec=nullptr) const;
     bool HasAnyQuickCastHold() const;
-    bool HasPreviewedQuickCastHold() const;
     // A right click while any Q/W/E key is held (once its aim shows; S and Esc at any time) cancels every held QuickCast press and
     // any unheld manual aim, so no held key fires on its release; true if any QuickCast hold was cancelled.
     // bShownOnly (a right click, which also walks): only holds whose aim already shows (QuickCastHoldPreviewSeconds) cancel.

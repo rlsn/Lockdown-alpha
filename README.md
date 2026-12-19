@@ -5,7 +5,7 @@
 雾港大学城后街的自由混战游戏。产品规则与流程以 [App Spec](docs/APP_SPEC.md) 为准，
 平台基线见 [PlatformLock.json](Config/PlatformLock.json)。
 
-验收状态见[就绪评估](docs/demo/READINESS.md)；待办见 [Issue](https://github.com/rlsn/Lockdown-alpha/issues) 与[看板](https://github.com/users/sinmentis/projects/4)。
+当前验证入口见[验证手册](docs/systems/VERIFICATION.md)；旧版验收范围见 [v0.16.0 就绪记录](docs/demo/READINESS.md)。待办见 [Issue](https://github.com/rlsn/Lockdown-alpha/issues) 与[看板](https://github.com/users/sinmentis/projects/4)。
 
 ## 快速开始
 

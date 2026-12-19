@@ -331,7 +331,6 @@ private:
     FVector LastClickMoveGoalCm=FVector::ZeroVector;
     FLDMoveIdentity LastClickMoveIdentity;
     double LastCursorProbeAt=-1.;
-    FVector2D LastCursorProbePx=FVector2D(-1000.,-1000.);
     bool bCursorGroundBlocked=false;
     // What the last route probe under the pointer was asked, in cells: the pointer's ground point (CursorGroundCellCm) and
     // the body (CursorBodyCellCm) in the same registered world keep its answer, so neither a resting pointer nor a walk

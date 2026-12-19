@@ -12,6 +12,8 @@ struct FLDDemoAbilityValues;
 struct FLDCombatEntityRecord;
 struct FLDCombatActiveTerms;
 struct FLDCombatHit;
+struct FLDBodyCombatState;
+struct FLDCombatBodyRef;
 struct FLDPassiveEffectRef;
 struct FLDDemoPolicies;
 struct FLDDemoContentParameters;
@@ -105,6 +107,10 @@ struct FLDReleaseGeometry
 
 namespace LDCombatSourceRules
 {
+    // One skill-class hit of Source on Target under Ref, with Source's current AD/AP as its source values. EffectId is
+    // taken as given (an invalid one stays invalid); credit goes to a contender source only.
+    LOCKDOWN_API FLDCombatHit AbilityHitOf(const FLDBodyCombatState& Source, const FLDCombatSourceRef& Ref,
+        const FLDCombatBodyRef& Target, const FGuid& EffectId);
     // 越杀越大: the radius multiplier of a body's kill growth in percent (DAILY.GrowPerKill per stack; 1 without stacks).
     LOCKDOWN_API double KillGrowScale(int32 GrowPct);
     // The geometry of a release from its compiled terms (Target and Values already carry the cards and reshapes) grown by

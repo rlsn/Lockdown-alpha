@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Blueprint/UserWidget.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/DateTime.h"
@@ -63,15 +64,35 @@ namespace LDRoomAddress
     LOCKDOWN_API FString Shown(const FString& Endpoint, bool bFull);
 }
 
-// The 进场片花's two leaning slabs, the HUD's stage change in miniature. Over a lobby they close from the left (CloseSec) and
-// travel on (OpenSec), leaving the bumper's picture; when the bumper is released they cross once more inside FadeSec, so the
-// moment it is gone is the one it always had.
+// The 进场片花's leaning bands, the HUD's stage change in miniature (HUD motion batch 3, bold: a dark lead band, the orange band
+// with a light running in it, a white line and the ink fill, each a share behind the one before). Over a lobby they close
+// from the left (CloseSec) and travel on (OpenSec), leaving the bumper's picture; when the bumper is released they cross once
+// more inside FadeSec (0.5 s, PO 2026-12-19), so the moment it is gone is the one it always had.
 namespace LDBumper
 {
-    inline constexpr double CloseSec = .24;
-    inline constexpr double OpenSec = .28;
-    inline constexpr double FadeSec = .3;
-    inline constexpr double ExitCloseSec = .11;
+    inline constexpr double CloseSec = LDMotionTokens::Roll;
+    inline constexpr double OpenSec = .34;
+    inline constexpr double FadeSec = .5;
+    inline constexpr double ExitCloseSec = LDMotionTokens::Enter;
+    // The bands, front to back: their widths (0: the fill), and each one's share of a wipe it starts after the one before.
+    inline constexpr int32 Bands = 4;
+    inline constexpr float BandWidth[Bands] = {160.f, 64.f, 3.f, 0.f};
+    inline constexpr double BandLag = .14;
+    // How far band Index has come (0..1) when the whole wipe is at Share; closing the lead goes first, opening the fill does.
+    inline double BandShare(double Share, int32 Index, bool bOpening)
+    {
+        const int32 Order = bOpening ? Bands - 1 - Index : Index;
+        const double Span = 1. - BandLag * double(Bands - 1);
+        return FMath::Clamp((Share - BandLag * double(Order)) / Span, 0., 1.);
+    }
+    // The picture's slow push while it stands, 1.04 down to 1 over PushSec.
+    inline constexpr double PushSec = 1.5;
+    inline float PictureScale(double SinceOpen)
+    {
+        if (SinceOpen <= 0.) { return 1.04f; }
+        const double U = 1. - FMath::Min(1., SinceOpen / PushSec);
+        return float(FMath::Lerp(1.04, 1., 1. - U * U * U));
+    }
     // Shares of the way across, 0 (not started) .. 1 (through): the screen is covered from Closing 1 until Opening starts.
     struct FWipe
     {
@@ -409,6 +430,11 @@ private:
     double BumperReleasedAt = -1.;
     // The match phase the bumper saw last tick (MAX_uint8 before any), so a start that skips Starting still raises it.
     uint8 BumperSeenPhase = MAX_uint8;
+    // HUD motion batch 3: the seat plates' absolute boxes as the bumper was released (they fly into the HUD's seat strip once
+    // the field shows), whether that entrance was played, and whether the picture's words came in.
+    TArray<TPair<int32, FBox2D>> BumperPlatesFrom;
+    bool bBumperEntered = false;
+    bool bBumperWordsIn = false;
     UPROPERTY() TObjectPtr<UBorder> ConfirmLayer;
     // Indexed by ELDRootConfirm: each confirmation's dialog and its default focus (cancel when the answer ends something).
     UPROPERTY() TArray<TObjectPtr<UWidget>> ConfirmRows;

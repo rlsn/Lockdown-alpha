@@ -456,15 +456,18 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         const FLDBodyCombatState& Body=Pair.Value;
         if (Body.bPendingDeath || !Body.Action.IsSet() || !Body.Action->Landing.IsSet()) { continue; }
         const FLDCombatLandingPreview& Landing=Body.Action->Landing.GetValue();
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Landing.ObservedKey;
-        Fact.SourceEntity=Body.Victim.EntityId;
-        Fact.PositionCm=Landing.CentreCm;
-        Fact.Heading=FVector2D(1,0);
-        Fact.Look=ELDObservedProjectileLook::BookShadow;
-        Fact.RadiusCm=float(Landing.RadiusCm);
-        Fact.InnerRadiusCm=float(Landing.InnerRadiusCm);
-        Fact.WarningRemainingMs=uint32(FMath::Clamp<int64>(Landing.ImpactAtMs-NowMs,0,MAX_uint32));
+        for (int32 Spot=-1; Spot<Landing.FanCentresCm.Num(); ++Spot)
+        {
+            FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
+            Fact.Key=Spot<0 ? Landing.ObservedKey : Landing.FanKeys[Spot];
+            Fact.SourceEntity=Body.Victim.EntityId;
+            Fact.PositionCm=Spot<0 ? Landing.CentreCm : Landing.FanCentresCm[Spot];
+            Fact.Heading=FVector2D(1,0);
+            Fact.Look=ELDObservedProjectileLook::BookShadow;
+            Fact.RadiusCm=float(Landing.RadiusCm);
+            Fact.InnerRadiusCm=float(Landing.InnerRadiusCm);
+            Fact.WarningRemainingMs=uint32(FMath::Clamp<int64>(Landing.ImpactAtMs-NowMs,0,MAX_uint32));
+        }
     }
     for (const FLDCombatZone& Zone : Zones)
     {

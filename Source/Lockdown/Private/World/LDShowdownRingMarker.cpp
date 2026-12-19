@@ -12,6 +12,7 @@
 #include "Region/LDMapRegistry.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDAimDecals.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -31,6 +32,14 @@ ALDShowdownRingMarker::ALDShowdownRingMarker()
     Preview->SetupAttachment(Safe);
     Base = LDGroundRing::Create(*this, TEXT("Base"));
     Base->SetupAttachment(Safe);
+    // The chords keep the circle's geometry and visibility (its rules and checks read them); the art below is what renders.
+    for (UPrimitiveComponent* Chords : {static_cast<UPrimitiveComponent*>(Safe.Get()), static_cast<UPrimitiveComponent*>(Preview.Get()),
+        static_cast<UPrimitiveComponent*>(Base.Get())})
+    {
+        Chords->SetRenderInMainPass(false);
+        Chords->SetRenderInDepthPass(false);
+        Chords->SetCastShadow(false);
+    }
     // The runway is painted on the ground (a decal never collides, blocks navigation or casts a shadow).
     Runway = CreateDefaultSubobject<UDecalComponent>(TEXT("Runway"));
     RunwayUnder = CreateDefaultSubobject<UDecalComponent>(TEXT("RunwayUnder"));
@@ -99,6 +108,7 @@ bool ALDShowdownRingMarker::Build(const FVector& CentreCm, uint32 InGeneration, 
     if (Base) { Base->ClearInstances(); Base->SetVisibility(false); }
     HideRunway();
     HideFixture();
+    SyncArt();
     Error.Reset();
     return true;
 }
@@ -118,13 +128,42 @@ bool ALDShowdownRingMarker::Relay(UInstancedStaticMeshComponent* Ring, double Ra
     return true;
 }
 
+void ALDShowdownRingMarker::SyncArt()
+{
+    // A circle in its tint: the art ring on its radius (Cobalt's clean ring where installed) and a wall standing on it.
+    const auto One = [this](TObjectPtr<UDecalComponent>& Art, TObjectPtr<UStaticMeshComponent>& Wall, bool bShown, double RadiusCm,
+        const FLinearColor& Tint, int32 Sort)
+    {
+        bShown = bShown && FMath::IsFinite(RadiusCm) && RadiusCm > 1.;
+        if (bShown)
+        {
+            UTexture* Cobalt = LDAimDecal::CobaltRingTexture();
+            LDAimDecal::FDecalArt Ring;
+            Ring.Texture = Cobalt ? Cobalt : LDAimDecal::TrackedTexture(TEXT("T_Vfx_Center_Ring02"));
+            Ring.Tile = Cobalt ? .5f : 1.f;
+            Ring.Ink = LDAimDecal::LitInk(Tint.CopyWithNewOpacity(1.f));
+            Ring.Opacity = .95f;
+            Ring.Sort = Sort;
+            bShown = LDAimDecal::LayDecal(*Safe, Art, RadiusCm / (Cobalt ? LDAimDecal::CobaltRingRim : LDAimDecal::RingRimFraction),
+                FVector(0, 0, 4), Ring);
+            LDAimDecal::StandWall(*Safe, Wall, RadiusCm, 70., LDAimDecal::LitInk(Tint.CopyWithNewOpacity(1.f)) * .4f, .8f, .45f, 2.2f);
+        }
+        if (IsValid(Art)) { Art->SetVisibility(bShown); }
+        if (IsValid(Wall)) { Wall->SetVisibility(bShown); }
+    };
+    One(SafeArt, SafeWall, Safe && Safe->IsVisible(), SafeRadius, SafeTint, 3);
+    One(PreviewArt, PreviewWall, Preview && Preview->IsVisible(), PreviewRadius, PreviewColor(), 4);
+}
+
 void ALDShowdownRingMarker::Show(double SafeRadiusCm, bool bPreview, double PreviewRadiusCm)
 {
     SafeRadius = SafeRadiusCm;
+    PreviewRadius = PreviewRadiusCm;
     if (Grammar == LDGroundRing::EGrammar::Runway)
     {
         HideFixture();
         ShowRunway(SafeRadiusCm);
+        SyncArt();
         return;
     }
     HideRunway();
@@ -148,6 +187,7 @@ void ALDShowdownRingMarker::Show(double SafeRadiusCm, bool bPreview, double Prev
     }
     if (Base) { Base->SetVisibility(bBase && LaidBaseCm > 0); }
     ShowFixture(Safe->IsVisible() ? SafeRadiusCm : Preview->IsVisible() ? PreviewRadiusCm : 0.);
+    SyncArt();
 }
 
 void ALDShowdownRingMarker::HideFixture()
@@ -482,6 +522,7 @@ void ALDShowdownRingMarker::ShowSafeTint(const FLinearColor& Tint)
     {
         SafeTint = Tint;
         SafePaint->SetVectorParameterValue(TEXT("Tint"), Tint);
+        SyncArt();
     }
 }
 
