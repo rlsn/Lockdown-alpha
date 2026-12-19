@@ -443,9 +443,21 @@ void ALDCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     float ArmLength=CameraArm->TargetArmLength*LDCameraMotion::KillArmFactor(PushAge,PushShare);
     const auto* PC=Cast<ALDPlayerController>(GetController());
     if (PC && PC->Navigation) { ArmLength*=PC->Navigation->DeliveryArm(); }
+    // 复活回场: the confirmed respawn drops the camera in from higher up, arriving along the view; off without camera motion.
+    const double RespawnAge=PC && PC->Controls && PC->Controls->bCameraShake ? PC->RespawnViewAge() : -1.;
+    const float RespawnStrength=PC && PC->Controls && PC->Controls->bReduceCombatEffects ? .45f : 1.f;
+    if (RespawnAge>=0.) { ArmLength*=LDCameraMotion::RespawnArmFactor(RespawnAge,RespawnStrength); }
+    // 进场片花: the field settles in as the bumper opens on it; off without camera motion.
+    if (PC && PC->Controls && PC->Controls->bCameraShake && PC->EntryViewAt>=0.) { ArmLength*=LDCameraMotion::EntryArmFactor(FPlatformTime::Seconds()-PC->EntryViewAt); }
     const FTransform Pose=DefaultArmCameraPose(Origin,ArmLength);
     OutResult.Location=Pose.TransformPosition(Camera->GetRelativeLocation());
     OutResult.Rotation=Pose.Rotator();
+    if (const float Lead=RespawnAge>=0. ? LDCameraMotion::RespawnLead(RespawnAge) : 0.f; Lead>0.f)
+    {
+        // It starts a little behind and moves forward along the view's ground direction as it settles.
+        const FVector Ahead=FVector(OutResult.Rotation.Vector().X,OutResult.Rotation.Vector().Y,0.).GetSafeNormal();
+        OutResult.Location-=Ahead*double(LDCameraMotion::RespawnLeadCm*RespawnStrength*Lead);
+    }
 }
 FVector ALDCharacter::PresentedLocation() const
 {
