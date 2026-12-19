@@ -403,6 +403,35 @@ double LDWorldLabels::FLabelFold::BurstAge(double Now) const
     return Age>=0.&&Age<FoldBurstSeconds?Age:-1.;
 }
 
+bool LDWorldLabels::TriangleTouchesBox(const FBox& Box,const FVector& A,const FVector& B,const FVector& C)
+{
+    if(!Box.IsValid){return false;}
+    // Akenine-Moller: the box's three axes, the triangle's normal and the nine edge cross products. Everything is tested
+    // about the box centre; a small slack keeps grazing contacts in (a false contact only costs a ray test).
+    constexpr double Slack=.01;
+    const FVector Centre=Box.GetCenter(),Half=Box.GetExtent()+FVector(Slack);
+    const FVector V[3]={A-Centre,B-Centre,C-Centre};
+    const auto Apart=[&V,&Half](const FVector& Axis)
+    {
+        if(Axis.IsNearlyZero(1e-12)){return false;}
+        const double P0=FVector::DotProduct(V[0],Axis),P1=FVector::DotProduct(V[1],Axis),P2=FVector::DotProduct(V[2],Axis);
+        const double Reach=Half.X*FMath::Abs(Axis.X)+Half.Y*FMath::Abs(Axis.Y)+Half.Z*FMath::Abs(Axis.Z);
+        return FMath::Min3(P0,P1,P2)>Reach||FMath::Max3(P0,P1,P2)<-Reach;
+    };
+    for(int32 Axis=0;Axis<3;++Axis)
+    {
+        FVector Unit=FVector::ZeroVector;Unit[Axis]=1.;
+        if(Apart(Unit)){return false;}
+    }
+    const FVector Edges[3]={V[1]-V[0],V[2]-V[1],V[0]-V[2]};
+    if(Apart(FVector::CrossProduct(Edges[0],Edges[1]))){return false;}
+    for(const FVector& Edge:Edges)
+    {
+        if(Apart(FVector(0.,-Edge.Z,Edge.Y))||Apart(FVector(Edge.Z,0.,-Edge.X))||Apart(FVector(-Edge.Y,Edge.X,0.))){return false;}
+    }
+    return true;
+}
+
 TArray<int32> LDWorldLabels::FoldRanks(TConstArrayView<FVector2f> Anchors,TConstArrayView<FVector2f> Focus)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldLabels_FoldRanks);
@@ -905,14 +934,13 @@ namespace
             Flush();
         }
 
-        bool IsGroundPointVisible(const FVector& Point) const
+        bool IsGroundPointVisible(const FVector& Point, TConstArrayView<FGroundOccluder> Near) const
         {
             const FVector Ray = Point - Camera;
-            for (const FGroundOccluder& Occluder : Occluders)
+            for (const FGroundOccluder& Occluder : Near)
             {
                 if (!FMath::LineBoxIntersection(Occluder.Bounds, Camera, Point, Ray)) { continue; }
-                double HitFraction;
-                if (Occluder.Body->TracePresentedModel(Camera, Point, HitFraction) && HitFraction < 1.) { return false; }
+                if (Occluder.Body->BlocksPresentedModel(Camera, Point)) { return false; }
             }
             return true;
         }
@@ -935,6 +963,21 @@ namespace
             }
 
             TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldGroundRingOcclusion);
+            // Only bodies whose bounds meet a triangle of the camera and two neighbouring points can hide any of the arc
+            // (every ray below, refinements included, lies in one): the others neither cut it nor invalidate its cache.
+            TArray<FGroundOccluder, TInlineAllocator<16>> Near;
+            for (const FGroundOccluder& Occluder : Occluders)
+            {
+                for (int32 Index = 1; Index < Points.Num(); ++Index)
+                {
+                    if (LDWorldLabels::TriangleTouchesBox(Occluder.Bounds, Camera, Points[Index - 1], Points[Index])) { Near.Add(Occluder); break; }
+                }
+            }
+            if (Near.IsEmpty())
+            {
+                Path(Points, Color, Thickness, bClipToSight);
+                return;
+            }
             TArray<int64, TInlineAllocator<64>> Key;
             if (RingCache)
             {
@@ -948,7 +991,7 @@ namespace
                 Key.Add(FMath::RoundToInt64(Heading * 1e6));
                 Key.Add(FMath::RoundToInt64(HalfAngle * 1e6));
                 Key.Add(Steps);
-                for (const FGroundOccluder& Occluder : Occluders)
+                for (const FGroundOccluder& Occluder : Near)
                 {
                     Key.Add(int64(UPTRINT(Occluder.Body)));
                     Cell(Occluder.Bounds.Min);
@@ -971,12 +1014,12 @@ namespace
             // A ray ends on the ground stroke, so a body further away cannot cut its nearer arc. Refine
             // crossings in world space to avoid a whole segment popping on and off during locomotion.
             TArray<FVector, TInlineAllocator<97>> VisibleRun;
-            bool bPreviousVisible = IsGroundPointVisible(Points[0]);
+            bool bPreviousVisible = IsGroundPointVisible(Points[0], Near);
             if (bPreviousVisible) { VisibleRun.Add(Points[0]); }
             for (int32 Index = 1; Index < Points.Num(); ++Index)
             {
                 const FVector& Point = Points[Index];
-                const bool bVisible = IsGroundPointVisible(Point);
+                const bool bVisible = IsGroundPointVisible(Point, Near);
                 if (bVisible != bPreviousVisible)
                 {
                     FVector Visible = bVisible ? Point : Points[Index - 1];
@@ -984,7 +1027,7 @@ namespace
                     for (int32 Refine = 0; Refine < 4; ++Refine)
                     {
                         const FVector Between = (Visible + Hidden) * .5;
-                        if (IsGroundPointVisible(Between)) { Visible = Between; }
+                        if (IsGroundPointVisible(Between, Near)) { Visible = Between; }
                         else { Hidden = Between; }
                     }
                     if (bPreviousVisible)

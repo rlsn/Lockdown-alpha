@@ -60,6 +60,9 @@ public:
     bool HoldPose(UAnimSequence* Still, float TimeSeconds, bool bHideBall = false);
     void Animate(const FVector& Velocity, float Delta);
     bool TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const;
+    // Whether the shown model hides End from Start: exactly TracePresentedModel's hit before End (fraction < 1), but it
+    // stops at the first surface found (the ground indicators' occlusion asks only that).
+    bool BlocksPresentedModel(const FVector& Start, const FVector& End) const;
     bool ReadGroundIndicatorOccluder(FBox& OutBounds) const;
     // Upright lenient pick volume of the shown model: its displayed feet to the top of its head, as wide as the root
     // ring footprint. False whenever TracePresentedModel could not select the model (hidden, fallen, no body).
@@ -338,6 +341,8 @@ private:
     mutable TSharedPtr<const LDModelPicking::FSkinnedModel> PickingModel;
     mutable LDModelPicking::FSkinnedPose PickingPose;
     mutable uint64 PickingFrame = MAX_uint64;
+    // Poses the picking model for this frame; the LOD it was posed at, or INDEX_NONE when the model cannot be picked.
+    int32 PosePicking(const FVector& Start, const FVector& End) const;
     // ---- Phase 5A rest dummy stand-in (SetStandIn) ----
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StandIn;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> StandInPaints;

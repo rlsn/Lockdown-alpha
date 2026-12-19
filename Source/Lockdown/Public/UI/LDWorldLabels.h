@@ -44,6 +44,10 @@ namespace LDWorldLabels
     constexpr int32 UnfocusedStatusMax=4;
     // The visible runs of a ground ring cut under bodies, kept between frames: reused while the camera, the ring and every
     // occluder's bounds stay in the same 2 cm cells (the cut only depends on the rays from the camera to the ring).
+    // Whether the triangle A B C meets Box (separating axes, a hair conservative): a ring's cut under bodies only consults
+    // a body whose bounds meet some triangle of the camera and two neighbouring ring points, since every ray it casts lies
+    // in one of them.
+    LOCKDOWN_API bool TriangleTouchesBox(const FBox& Box,const FVector& A,const FVector& B,const FVector& C);
     struct FRingOcclusionCache
     {
         struct FEntry

@@ -1304,40 +1304,56 @@ void ULDHumanoidVisualComponent::ApplyLook(const FLDArtCharacter* Look, const FL
     Layout();
 }
 
-bool ULDHumanoidVisualComponent::TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const
+int32 ULDHumanoidVisualComponent::PosePicking(const FVector& Start, const FVector& End) const
 {
-    OutFraction = 1.;
     if (!Art || !IsVisible() || (GetOwner() && GetOwner()->IsHidden()) || Mesh->bHiddenInGame || FallAt >= 0 || !Mesh->GetSkeletalMeshAsset()
-        || Start.ContainsNaN() || End.ContainsNaN()) { return false; }
+        || Start.ContainsNaN() || End.ContainsNaN()) { return INDEX_NONE; }
     const FBox BroadBounds = Mesh->Bounds.GetBox().ExpandBy(HeightCm);
-    if (!FMath::LineBoxIntersection(BroadBounds, Start, End, End - Start)) { return false; }
+    if (!FMath::LineBoxIntersection(BroadBounds, Start, End, End - Start)) { return INDEX_NONE; }
     const FSkeletalMeshRenderData* RenderData = Mesh->GetSkeletalMeshRenderData();
     const int32 LODIndex = Mesh->GetPredictedLODLevel();
-    if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex)) { return false; }
+    if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex)) { return INDEX_NONE; }
     const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[LODIndex];
     FSkinWeightVertexBuffer* Weights = Mesh->GetSkinWeightBuffer(LODIndex);
     const FSkeletalMeshLODInfo* LODInfo=Mesh->GetSkeletalMeshAsset()->GetLODInfo(LODIndex);
     if (!ensureMsgf(Weights && LODInfo && LODInfo->bAllowCPUAccess,
-        TEXT("Presented model picking needs CPU mesh data; rerun ImportDemoArt.ps1 -Mode Import."))) { return false; }
+        TEXT("Presented model picking needs CPU mesh data; rerun ImportDemoArt.ps1 -Mode Import."))) { return INDEX_NONE; }
     if (PickingFrame != GFrameCounter)
     {
         PickingFrame = MAX_uint64;
         PickingModel = LDModelPicking::SharedSkinnedModel(*Mesh->GetSkeletalMeshAsset(), LODIndex, LOD, *Weights);
         if (!ensureMsgf(PickingModel, TEXT("Presented model picking needs CPU mesh data; rerun ImportDemoArt.ps1 -Mode Import.")))
         {
-            return false;
+            return INDEX_NONE;
         }
         // Unlike GetCPUSkinnedVertices this never flushes the render thread or changes the skinning mode; only the
         // leaves a ray reaches are skinned.
         Mesh->CacheRefToLocalMatrices(PickingPose.RefToLocal);
         if (!ensureMsgf(LDModelPicking::PoseBounds(*PickingModel, PickingPose),
-            TEXT("%s has fewer bone matrices than its picking model needs."), *Mesh->GetSkeletalMeshAsset()->GetName())) { return false; }
+            TEXT("%s has fewer bone matrices than its picking model needs."), *Mesh->GetSkeletalMeshAsset()->GetName())) { return INDEX_NONE; }
         PickingFrame = GFrameCounter;
     }
+    return LODIndex;
+}
+
+bool ULDHumanoidVisualComponent::TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const
+{
+    OutFraction = 1.;
+    const int32 LODIndex = PosePicking(Start, End);
+    if (LODIndex == INDEX_NONE) { return false; }
     const FTransform& Transform = Mesh->GetComponentTransform();
     return LDModelPicking::TraceSkinned(*PickingModel, PickingPose, Transform.InverseTransformPosition(Start),
         Transform.InverseTransformPosition(End), [this, LODIndex](int32 Material) { return Mesh->IsMaterialSectionShown(Material, LODIndex); },
         OutFraction);
+}
+
+bool ULDHumanoidVisualComponent::BlocksPresentedModel(const FVector& Start, const FVector& End) const
+{
+    const int32 LODIndex = PosePicking(Start, End);
+    if (LODIndex == INDEX_NONE) { return false; }
+    const FTransform& Transform = Mesh->GetComponentTransform();
+    return LDModelPicking::BlockedSkinned(*PickingModel, PickingPose, Transform.InverseTransformPosition(Start),
+        Transform.InverseTransformPosition(End), [this, LODIndex](int32 Material) { return Mesh->IsMaterialSectionShown(Material, LODIndex); });
 }
 
 bool ULDHumanoidVisualComponent::ReadGroundIndicatorOccluder(FBox& OutBounds) const

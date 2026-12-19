@@ -399,6 +399,53 @@ bool LDModelPicking::TraceSkinned(const FSkinnedModel& Model, FSkinnedPose& Pose
     return bHit;
 }
 
+bool LDModelPicking::BlockedSkinned(const FSkinnedModel& Model, FSkinnedPose& Pose, const FVector& Start, const FVector& End,
+    TFunctionRef<bool(int32 Material)> Shown)
+{
+    using namespace LDModelPickingDetail;
+    const FVector Direction = End - Start;
+    if (Start.ContainsNaN() || End.ContainsNaN() || Direction.IsNearlyZero() || Pose.LeafBounds.Num() != Model.Leaves.Num())
+    {
+        return false;
+    }
+    double PoseEntry = 0.;
+    if (!SegmentEntry(Pose.Bounds, Start, Direction, PoseEntry)) { return false; }
+    for (int32 Leaf = 0; Leaf < Model.Leaves.Num(); ++Leaf)
+    {
+        double Entry = 0.;
+        if (!SegmentEntry(Pose.LeafBounds[Leaf], Start, Direction, Entry) || !Shown(Model.Leaves[Leaf].Material)) { continue; }
+        const FSkinnedLeaf& Each = Model.Leaves[Leaf];
+        if (Blocked(SkinLeaf(Model, Pose, Leaf), MakeArrayView(Model.Indices).Slice(Each.FirstIndex, Each.NumIndices), Start, End)) { return true; }
+    }
+    return false;
+}
+
+bool LDModelPicking::Blocked(TConstArrayView<FVector3f> Vertices, TConstArrayView<uint32> Indices, const FVector& Start, const FVector& End)
+{
+    if (Start.ContainsNaN() || End.ContainsNaN() || Indices.Num() % 3 != 0) { return false; }
+    const FVector Direction = End - Start;
+    if (Direction.IsNearlyZero()) { return false; }
+    for (int32 Index = 0; Index < Indices.Num(); Index += 3)
+    {
+        const uint32 A = Indices[Index], B = Indices[Index + 1], C = Indices[Index + 2];
+        if (A >= uint32(Vertices.Num()) || B >= uint32(Vertices.Num()) || C >= uint32(Vertices.Num())) { continue; }
+        const FVector V0(Vertices[A]), Edge1 = FVector(Vertices[B]) - V0, Edge2 = FVector(Vertices[C]) - V0;
+        const FVector P = FVector::CrossProduct(Direction, Edge2);
+        const double Determinant = FVector::DotProduct(Edge1, P);
+        if (FMath::Abs(Determinant) <= UE_DOUBLE_SMALL_NUMBER) { continue; }
+        const double Inverse = 1. / Determinant;
+        const FVector T = Start - V0;
+        const double U = FVector::DotProduct(T, P) * Inverse;
+        if (U < -UE_DOUBLE_SMALL_NUMBER || U > 1. + UE_DOUBLE_SMALL_NUMBER) { continue; }
+        const FVector Q = FVector::CrossProduct(T, Edge1);
+        const double V = FVector::DotProduct(Direction, Q) * Inverse;
+        if (V < -UE_DOUBLE_SMALL_NUMBER || U + V > 1. + UE_DOUBLE_SMALL_NUMBER) { continue; }
+        const double Fraction = FVector::DotProduct(Edge2, Q) * Inverse;
+        if (Fraction >= 0. && Fraction < 1.) { return true; }
+    }
+    return false;
+}
+
 bool LDModelPicking::NearVolume(const FVector& Start, const FVector& Direction, double MaxDistance, const FVector& Foot,
     const FVector& Top, double RadiusCm, double AngleTolerance, double& OutAngle, double& OutDistance)
 {
