@@ -432,6 +432,8 @@ private:
     void ReleaseGhost(int32 Index);
     // A pooled copy of Source's current pose painted for Ghosts (shown), or INDEX_NONE when none can be shown.
     int32 TakeGhostSlot(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts);
+    // A new hidden, non-ticking ghost copy and its ghost paint, pooled as the returned slot (not yet free).
+    int32 AddGhostSlot();
     bool LoadLayerAssets();
     // Slot kinds: a hit layer plane, a shield shell sphere, a slice quad, then one per slash mesh.
     enum ESlotKind : uint8 { SlotPlane, SlotShell, SlotQuad, SlotSlash };
@@ -463,8 +465,6 @@ private:
     TArray<FLiveLayer> LiveLayers;
     UPROPERTY() TObjectPtr<UMaterialInterface> GhostMaterial;
     UPROPERTY() TArray<TObjectPtr<UPoseableMeshComponent>> GhostSlots;
-    // Every body mesh that warmed its ghost (WarmGhost): the bodies a stand-in can copy.
-    TArray<TWeakObjectPtr<const USkeletalMeshComponent>> Bodies;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> GhostPaints;
     // The rim shell paint of each ghost slot (FGhosts::bShell), made on first use.
     UPROPERTY() TObjectPtr<UMaterialInterface> BodyGlowMaterial;

@@ -400,6 +400,7 @@ ULDControlSettings* ULDGameInstance::GetLocalControlSettings()
             LocalControlSettings->MinimapOrientation = Loaded.RecoverablePreferences->MinimapOrientation;
             LocalControlSettings->bQuickCast = Loaded.RecoverablePreferences->bQuickCast;
             LocalControlSettings->bAutoAttackAfterCast = Loaded.RecoverablePreferences->bAutoAttackAfterCast;
+            LocalControlSettings->bSelfCastHold = Loaded.RecoverablePreferences->bSelfCastHold;
             LocalControlSettings->GroundOverreach = Loaded.RecoverablePreferences->GroundOverreach;
             LocalControlSettings->bShowNetworkDiagnostics = Loaded.RecoverablePreferences->bShowNetworkDiagnostics;
             LocalControlSettings->bShowFPS = Loaded.RecoverablePreferences->bShowFPS;

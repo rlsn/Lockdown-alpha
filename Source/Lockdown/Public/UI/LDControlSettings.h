@@ -136,7 +136,7 @@ UENUM() enum class ELDMinimapOrientation : uint8 { Camera=0, Facing=1, North=2 }
 enum class ELDPreferenceGroup : uint8
 {
     Audio,      // MasterVolume, MusicVolume, SfxVolume, UiVolume, AmbienceVolume
-    Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast, GroundOverreach
+    Controls,   // Bindings, bQuickCast, bAutoAttackAfterCast, bSelfCastHold, GroundOverreach
     Camera,     // Zoom, bEdgePan, bStartFollowing, CameraPanCmPerSec
     Interface   // TextScale, InterfaceScale, MinimapOrientation, bShowNetworkDiagnostics, bShowFPS, combat effects and camera feedback, bFieldGuide
 };
@@ -145,7 +145,7 @@ class LOCKDOWN_API ULDControlSettings : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentSchema = 33;
+    static constexpr int32 CurrentSchema = 34;
     static constexpr int32 MaxPlayerNameChars = 16;
     // Camera-only pan speed domain in cm/s, defined by the UI settings module (MOVEMENT_INPUT_AND_CAMERA local settings).
     static constexpr float MinCameraPanCmPerSec = 900;
@@ -183,6 +183,9 @@ public:
     // the owning client sends an ordinary attack order at the skill's unit target, or, for a ground/direction skill, at the
     // unit it was attacking before the cast while that unit is still visible. Client intent only; the server validates it.
     UPROPERTY(SaveGame) bool bAutoAttackAfterCast=true;
+    // 自施技能长按预览 (schema 34, the user's decision, MOVEMENT_INPUT_AND_CAMERA ability targets): off by default, a self skill
+    // fires on its key press; on, its key holds the self-range preview and the skill fires on release (the S0 hold).
+    UPROPERTY(SaveGame) bool bSelfCastHold=false;
     // P1-B 地面投掷超射程规则 (拍板项 1, the user's decision): what a ground skill clicked beyond its range does, sent with each
     // ground cast order and read by its aim preview (LDOrderRules::GroundCastPlan). Smart, the default: a wall, mine, tape or
     // stake walks into range and lands on the click, every other ground skill casts at once on the range's rim.
@@ -220,6 +223,7 @@ public:
     bool GetQuickCast() const { return bQuickCast; }
     bool FieldGuideShown() const { return bFieldGuide; }
     bool GetAutoAttackAfterCast() const { return bAutoAttackAfterCast; }
+    bool GetSelfCastHold() const { return bSelfCastHold; }
     ELDGroundOverreach GetGroundOverreach() const { return GroundOverreach; }
     // Player-facing name of an overreach rule (智能分化 / 全部锁最大射程瞬发 / 全部走近精准投放); empty for any other value.
     static FString GroundOverreachLabel(ELDGroundOverreach Value);

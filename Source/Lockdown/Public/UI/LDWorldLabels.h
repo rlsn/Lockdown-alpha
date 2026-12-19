@@ -9,6 +9,8 @@ struct FLDOwnerState;
 struct FLDCombatOwnerView;
 struct FLDDemoContentDefinitions;
 class FLDDemoContentSnapshot;
+class ALDPlayerController;
+namespace LDAimDecal { struct FMark; }
 
 // Overhead labels of currently visible units (APP_SPEC 7). A contender always shows its public roster name in its seat
 // ink, and a camp member its approved display name (only while targeted or under the pointer; the Boss and the dealer
@@ -97,7 +99,6 @@ namespace LDWorldLabels
         bool bShield=false;    // the unit has the public shield status
         float ShieldFraction=0.f;  // the live shield over the maximum HP (quantized, 0..1): the bar's shield segment
         int64 ControlRemainingMs=0;  // the longest public hard control left on the unit; 0 = none
-        FGuid BreakHitId;            // the recent hit when it broke the unit's shield (HitFlags ShieldBroken); else none
     };
     // SC-07 subset for a label: name, level, HP fraction, shield presence and public statuses; never momentum, skills or
     // cooldowns. A remaining time counts from the frame's own authority sample and rounds up to a
@@ -291,6 +292,12 @@ namespace LDWorldLabels
     LOCKDOWN_API bool CastCutOff(bool bWasWindup,double ImpactAtSec,double LastSampledSec,bool bStillCast,double SampledSec);
     constexpr double CastBreakSeconds=LDMotionTokens::Settle;
 
+    // The ground marks the aim decals carry beside the aim preview (docs/systems/VISION_AND_UI.md, aim preview): the local body's
+    // windup area and corridor layers (brightening with the windup), the landings of its own shots in flight, every visible cone
+    // warning (own or not), the own feet's ring and a living Boss's two gold rings. While the aim decals are live the ground and
+    // label passes draw no lines for these (a hand-anchored windup mark stays a line).
+    LOCKDOWN_API void CollectOwnGroundMarks(const ALDPlayerController& PC,const FLDDemoContentDefinitions* Content,TArray<LDAimDecal::FMark>& Out);
+
     // The motion of one status mark over a body: it pops in when its status starts, knocks when its stacks rise, blinks over
     // its last MarkBlinkSeconds and shrinks away where it last stood. A body first seen shows its marks at rest.
     constexpr double MarkPopSeconds=LDMotionTokens::Knock,MarkKnockSeconds=LDMotionTokens::Land,MarkLeaveSeconds=LDMotionTokens::Enter,MarkBlinkSeconds=2.;
@@ -410,6 +417,15 @@ private:
     mutable uint32 OwnLevelMatch=0;
     mutable uint8 OwnLevelSeen=0;
     mutable double OwnLevelAt=-1.;
+    // The own cast bar's last share (-1: none shown), its ink, when it last showed (local seconds), and the authority's latest
+    // skill release it has seen (FLDCombatCueFacts::ReleasedAtMs) for the life it read it in: a new release while the bar was up
+    // flashes it (OwnCastReleasedAt). ForgetUnits and a new life clear them.
+    mutable float OwnCastShare=-1.f;
+    mutable FLinearColor OwnCastInk=FLinearColor::White;
+    mutable double OwnCastReleasedAt=-1.;
+    mutable double OwnCastBarAt=-1.;
+    mutable int64 OwnCastReleaseSeen=0;
+    mutable uint32 OwnCastMatch=0,OwnCastLife=0;
     // B3: the peddler greeting (LDWorldLabels::GreetPeddler).
     mutable bool bPeddlerNear=false;
     mutable double PeddlerGreetAt=-1.;

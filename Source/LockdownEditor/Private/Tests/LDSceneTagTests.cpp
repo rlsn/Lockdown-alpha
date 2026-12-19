@@ -175,3 +175,42 @@ bool FLDNativeMeshSight::RunTest(const FString& Parameters)
     TestTrue(TEXT("Coarse coverage cells find lower ground beneath a roof beside narrow support"),bNear);
     return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSceneTagSharedQuery, "Lockdown.Rules.SceneTags.SharedQuery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSceneTagSharedQuery::RunTest(const FString& Parameters)
+{
+    // The world's shared native query equals a fresh one whenever an actor has joined since it was built: the scene stamp moves
+    // at a spawn (a deferred one before its construction finishes) and holds otherwise.
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, false);
+    if (!TestNotNull(TEXT("A game world"), World)) { return false; }
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    const auto Ignored = [](const FCollisionQueryParams& Query)
+    {
+        TArray<uint32> Parts(Query.GetIgnoredComponents());
+        TArray<uint32> Actors(Query.GetIgnoredSourceObjects());
+        Parts.Sort(); Actors.Sort();
+        return TPair<TArray<uint32>, TArray<uint32>>(MoveTemp(Parts), MoveTemp(Actors));
+    };
+    const auto SameAsFresh = [&]() { return Ignored(LDNativeGround::SharedQuery(*World)) == Ignored(LDNativeGround::Query(*World)); };
+    auto* Floor = World->SpawnActor<AStaticMeshActor>();
+    Floor->GetStaticMeshComponent()->SetStaticMesh(Cube);
+    Floor->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+    TestTrue(TEXT("The first shared query equals a fresh one"), SameAsFresh());
+    const LDNativeGround::FSceneStamp Before = LDNativeGround::SceneStamp(*World);
+    TestTrue(TEXT("The stamp holds while no actor joins"), LDNativeGround::SceneStamp(*World) == Before);
+    AStaticMeshActor* Tagged = World->SpawnActorDeferred<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(FVector(0, 0, 300)));
+    if (!TestNotNull(TEXT("A deferred spawn"), Tagged)) { return false; }
+    TestFalse(TEXT("A deferred spawn moves the stamp before it finishes"), LDNativeGround::SceneStamp(*World) == Before);
+    Tagged->Tags.Add(TEXT("Nocollision"));
+    Tagged->FinishSpawning(FTransform(FVector(0, 0, 300)));
+    Tagged->GetStaticMeshComponent()->SetStaticMesh(Cube);
+    TestTrue(TEXT("A tagged actor spawned since is ignored by the shared query as by a fresh one"),
+        SameAsFresh() && LDNativeGround::SharedQuery(*World).GetIgnoredComponents().Contains(Tagged->GetStaticMeshComponent()->GetUniqueID()));
+    const LDNativeGround::FSceneStamp After = LDNativeGround::SceneStamp(*World);
+    Tagged->Destroy();
+    TestTrue(TEXT("A destroyed actor leaves the stamp (no iteration finds it)"), LDNativeGround::SceneStamp(*World) == After);
+    return true;
+}

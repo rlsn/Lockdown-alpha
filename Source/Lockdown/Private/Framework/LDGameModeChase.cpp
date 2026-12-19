@@ -461,7 +461,6 @@ void ALDGameMode::StepChaseAfterRush(int64 AtMs, bool& bInOutChanged)
         Markers.Add(Emblem.Serial, Ping.MarkerCm);
     }
     TurfMarkerCm = MoveTemp(Markers);
-    TurfMarkerAtMs = AtMs;
 }
 
 void ALDGameMode::StepEscortHeat(int64 AtMs)

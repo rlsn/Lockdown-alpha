@@ -28,9 +28,11 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Framework/LDPlayerController.h"
+#include "Navigation/LDNavigationComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
+#include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -280,6 +282,16 @@ void ULDHumanoidVisualComponent::OnUnregister()
     ClearImpacts();
     if (IsValid(ChargeEffect)) { ChargeEffect->DestroyComponent(); }
     ChargeEffect = nullptr;
+    if (IsValid(WindupEffect)) { WindupEffect->DestroyComponent(); }
+    WindupEffect = nullptr;
+    if (IsValid(PulseEffect)) { PulseEffect->DestroyComponent(); }
+    PulseEffect = nullptr;
+    for (TObjectPtr<UNiagaraComponent>& Hand : HandEffects)
+    {
+        if (IsValid(Hand)) { Hand->DestroyComponent(); }
+        Hand = nullptr;
+    }
+    bHandsCharged = false;
     // The shield loop follows this body but belongs to the audio world: it ends with the body.
     if (ShieldSound.IsValid()) { LDAudioFeel::StopLoop(ShieldSound.Get()); }
     ShieldSound = nullptr;
@@ -309,6 +321,10 @@ void ULDHumanoidVisualComponent::ClearImpacts()
     if (IsValid(DashTrail)) { DashTrail->DeactivateImmediate(); }
     bDashing = false;
     LDHumanoidVisualDetail::Rest(ChargeEffect);
+    LDHumanoidVisualDetail::Rest(WindupEffect);
+    LDHumanoidVisualDetail::Rest(PulseEffect);
+    for (TObjectPtr<UNiagaraComponent>& Hand : HandEffects) { LDHumanoidVisualDetail::Rest(Hand); }
+    bHandsCharged = false;
 }
 
 bool ULDHumanoidVisualComponent::CanShowImpact() const
@@ -503,6 +519,175 @@ void ULDHumanoidVisualComponent::UpdateCharge(float EffectScale)
         ChargeEffectOnset = ActionOnset;
         ChargeEffect->Activate(true);
     }
+}
+
+namespace LDHumanoidWindupDetail
+{
+    // A Cobalt system of the local Fab store (Holy, silent: none of its emitters holds an audio renderer), loaded once; missing
+    // stores are logged once and leave the cast without it.
+    UNiagaraSystem* CobaltSystem(const TCHAR* Package)
+    {
+        static TMap<FName, TWeakObjectPtr<UNiagaraSystem>> Systems;
+        static bool bMissingLogged = false;
+        if (UNiagaraSystem* Cached = Systems.FindRef(FName(Package)).Get()) { return Cached; }
+        const FString Leaf = FPackageName::GetShortName(Package);
+        UNiagaraSystem* System = FPackageName::DoesPackageExist(Package)
+            ? LoadObject<UNiagaraSystem>(nullptr, *FString::Printf(TEXT("%s.%s"), Package, *Leaf)) : nullptr;
+        if (!System)
+        {
+            if (!bMissingLogged)
+            {
+                bMissingLogged = true;
+                UE_LOG(LogTemp, Display, TEXT("LD_WINDUP_FX_LOCAL_ONLY %s is not installed (Fab local store); casts gather no aura."), Package);
+            }
+            return nullptr;
+        }
+        Systems.Add(FName(Package), System);
+        return System;
+    }
+    // The Holy family by the skill's one colour (LDHudNext::OwnSkillInk): Seraph is blue (no element, water, chill), Radiant
+    // gold (fire, electric), Dawn green (rot only: green never shows for a skill without it).
+    const TCHAR* HolyOf(uint8 Element, bool bNova)
+    {
+        static const TCHAR* const Aura[3] = {TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Seraph"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Radiant"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Dawn")};
+        static const TCHAR* const Nova[3] = {TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Holy_Nova_Seraph"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Holy_Nova_Radiant"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Holy_Nova_Dawn")};
+        const int32 Family = Element == 1 || Element == 3 ? 1 : Element == 5 ? 2 : 0;
+        return bNova ? Nova[Family] : Aura[Family];
+    }
+}
+
+void ULDHumanoidVisualComponent::UpdateWindup(float EffectScale)
+{
+    using namespace LDHumanoidWindupDetail;
+    // The windup gathering at the feet (VFX.md §0: real Niagara systems, never a Slate ring), tiered by the public marks (a
+    // heavy move gathers the Radiant aura, wider; a light cast the Dawn aura, smaller). A windup of WindupGatherMinSeconds or more
+    // gathers the aura while it runs and lets it fade out on its own (Deactivate) at its end; a shorter cast pulses a small nova
+    // at its feet on its release instead. The Cobalt packs are Fab Standard, local-only: without the store nothing shows.
+    if (bCampBody || EffectScale <= 0.f || !CanShowImpact() || !FApp::CanEverRender())
+    {
+        LDHumanoidVisualDetail::Rest(WindupEffect);
+        LDHumanoidVisualDetail::Rest(PulseEffect);
+        return;
+    }
+    const double Age = Clock - ActionOnset;
+    const bool bCast = Action == LDBodyMotion::EAction::Cast && LDCastLook::IsCast(ShownCast);
+    const bool bHeavy = bCast && LDCastLook::Marks(ShownCast, LDCastLook::Commit);
+    uint8 Element = LDObservation::MainElementOf(ShownCast.Elements);
+    // The local body's own cast: the skill's one colour from the authority's entry (its public elements may still be withheld).
+    if (const auto* Local = GetWorld() ? Cast<ALDPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
+        Local && Local->GetPawn() == GetOwner() && Local->HUDUI && Local->CombatView.ActionEntry != ELDCombatEntry::None)
+    { Element = Local->HUDUI->OwnEntryElement(Local->CombatView.ActionEntry); }
+    const float Crowd = FMath::Clamp(EffectScale, .5f, 1.f);
+    const auto Make = [this](TObjectPtr<UNiagaraComponent>& Effect, UNiagaraSystem* System)
+    {
+        if (!IsValid(Effect))
+        {
+            Effect = NewObject<UNiagaraComponent>(GetOwner(), NAME_None, RF_Transient);
+            Effect->SetAutoActivate(false);
+            Effect->SetupAttachment(Pivot);
+            Effect->SetAbsolute(false, true, true);
+            Effect->RegisterComponent();
+        }
+        if (Effect->GetAsset() != System) { Effect->SetAsset(System); }
+        // Upright at the feet, whatever the body's lean.
+        Effect->SetRelativeLocation(FVector(0, 0, -HalfHeight + 2.f));
+        Effect->SetWorldRotation(FRotator::ZeroRotator);
+    };
+    if (bCast && ActionImpactSeconds >= WindupGatherMinSeconds && Age >= 0. && Age < ActionImpactSeconds)
+    {
+        UNiagaraSystem* System = CobaltSystem(HolyOf(Element, false));
+        if (!System) { return; }
+        if (!IsValid(WindupEffect) || bWindupHeavy != bHeavy || WindupEffect->GetAsset() != System)
+        {
+            Make(WindupEffect, System);
+            bWindupHeavy = bHeavy;
+            WindupEffectOnset = -1.;
+        }
+        // The aura grows into the release and keeps the crowd budget's scale.
+        const float Scale = (bHeavy ? .85f : .6f) * Crowd * (.8f + .2f * FMath::Clamp(float(Age / FMath::Max(ActionImpactSeconds, .01f)), 0.f, 1.f));
+        WindupEffect->SetRelativeLocation(FVector(0, 0, -HalfHeight + 2.f));
+        WindupEffect->SetWorldRotation(FRotator::ZeroRotator);
+        WindupEffect->SetWorldScale3D(FVector(Scale));
+        if (WindupEffectOnset != ActionOnset)
+        {
+            WindupEffectOnset = ActionOnset;
+            WindupEffect->Activate(true);
+        }
+    }
+    else if (IsValid(WindupEffect) && WindupEffect->IsActive() && !WindupEffect->IsComplete())
+    {
+        // Released, cancelled or replaced: no new particles, the standing ones finish their life.
+        WindupEffect->Deactivate();
+    }
+    // A short cast's release: one nova at the feet, once per cast.
+    if (bCast && ActionImpactSeconds < WindupGatherMinSeconds && ShownAge() >= ActionImpactSeconds && PulseEffectOnset != ActionOnset
+        && ShownAge() - ActionImpactSeconds < .2f)
+    {
+        PulseEffectOnset = ActionOnset;
+        if (UNiagaraSystem* System = CobaltSystem(HolyOf(Element, true)))
+        {
+            Make(PulseEffect, System);
+            bPulseHeavy = bHeavy;
+            PulseEffect->SetWorldScale3D(FVector((bHeavy ? .6f : .45f) * Crowd));
+            PulseEffect->Activate(true);
+        }
+    }
+}
+
+void ULDHumanoidVisualComponent::UpdateHandCharge(bool bAiming, float EffectScale)
+{
+    // Only the local body's held aim and its windup, in the skill's one colour; the owner's tracked ElectricFX orb stands in
+    // without the local store (and is the electric skills' own).
+    static const TCHAR* const OrbPath = TEXT("/Game/ElectricFX/Niagara/Electric/NS_Electric_Orb.NS_Electric_Orb");
+    static const FName HandSockets[2] = {TEXT("hand_r"), TEXT("hand_l")};
+    const APlayerController* Viewer = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    const bool bLocal = Viewer && GetOwner() && Viewer->GetPawn() == GetOwner();
+    const bool bWindup = Action == LDBodyMotion::EAction::Cast && LDCastLook::IsCast(ShownCast) && Clock - ActionOnset < ActionImpactSeconds;
+    const bool bOn = bLocal && (bAiming || bWindup) && EffectScale > 0.f && CanShowImpact() && FApp::CanEverRender() && IsValid(Mesh);
+    if (!bOn)
+    {
+        if (bHandsCharged)
+        {
+            for (UNiagaraComponent* Hand : HandEffects) { if (IsValid(Hand)) { Hand->Deactivate(); } }
+            bHandsCharged = false;
+        }
+        return;
+    }
+    const auto* LocalPC = Cast<ALDPlayerController>(Viewer);
+    const uint8 Element = bWindup && LocalPC && LocalPC->HUDUI && LocalPC->CombatView.ActionEntry != ELDCombatEntry::None
+        ? LocalPC->HUDUI->OwnEntryElement(LocalPC->CombatView.ActionEntry) : bWindup ? LDObservation::MainElementOf(ShownCast.Elements) : AimElement;
+    static TWeakObjectPtr<UNiagaraSystem> Orb;
+    if (!Orb.IsValid()) { Orb = LoadObject<UNiagaraSystem>(nullptr, OrbPath); }
+    const TCHAR* const CobaltHand = Element == 3 ? nullptr : Element == 1
+        ? TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Arcane/NS_CVX_Arcane_Twinkle_Hit_Ruby")
+        : Element == 5 ? TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Nature/NS_CVX_Nature_Thorn_Explosion_Toxic")
+        : TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Arcane/NS_CVX_Arcane_Twinkle_Hit_Ethereal");
+    UNiagaraSystem* const Cobalt = CobaltHand ? LDHumanoidWindupDetail::CobaltSystem(CobaltHand) : nullptr;
+    UNiagaraSystem* const System = Cobalt ? Cobalt : Orb.Get();
+    if (!System) { return; }
+    const float Scale = (Cobalt ? (Element == 5 ? .12f : .3f) : .2f) * FMath::Clamp(EffectScale, .5f, 1.f);
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        TObjectPtr<UNiagaraComponent>& Hand = HandEffects[Side];
+        if (!Mesh->DoesSocketExist(HandSockets[Side])) { continue; }
+        if (!IsValid(Hand))
+        {
+            Hand = NewObject<UNiagaraComponent>(GetOwner(), NAME_None, RF_Transient);
+            Hand->SetAutoActivate(false);
+            Hand->SetupAttachment(Mesh, HandSockets[Side]);
+            Hand->SetUsingAbsoluteScale(true);
+            Hand->RegisterComponent();
+        }
+        if (Hand->GetAsset() != System) { Hand->SetAsset(System); }
+        Hand->SetWorldScale3D(FVector(Scale));
+        // A one-shot twinkle starts again as it ends: the hands keep sparkling while the aim is held.
+        if (!bHandsCharged || !Hand->IsActive() || Hand->IsComplete()) { Hand->Activate(true); }
+    }
+    bHandsCharged = true;
 }
 
 void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
@@ -1780,6 +1965,15 @@ void ULDHumanoidVisualComponent::PlayClip(bool bFalling, float Speed)
         {
             const bool bOverride=bPosed&&State!=ELDArtAnim::Attack&&State!=ELDArtAnim::Cast;
             Animation->SetActionStyle(ComboStep,ShownCast.Delivery);
+            // The local hooper's held skill aim (its world preview shows) readies the upper body; presentation only.
+            const UWorld* AimWorld=GetWorld();
+            const ALDPlayerController* Aimer=AimWorld&&GEngine?Cast<ALDPlayerController>(GEngine->GetFirstLocalPlayerController(AimWorld)):nullptr;
+            ELDCombatEntry AimEntry=ELDCombatEntry::None;
+            const bool bAimHeld=Aimer&&GetOwner()&&Aimer->GetPawn()==GetOwner()&&Aimer->ReadArmedCombatEntry(AimEntry)
+                &&AimEntry!=ELDCombatEntry::None&&Aimer->ShouldShowArmedPreview();
+            const FLDCombatEntryView* AimView=bAimHeld?Aimer->CombatView.Entries.FindByPredicate(
+                [AimEntry](const FLDCombatEntryView& Candidate){return Candidate.Entry==AimEntry;}):nullptr;
+            Animation->SetAimHold(bAimHeld,AimView?uint8(AimView->TargetMode+1):uint8(0));
             Animation->Prepare(Clock,Speed,GetOwner()?GetOwner()->GetActorRotation().Yaw:0.f,Showing,ActionAge,
                 ImpactSeconds,ActionOnset,bOverride?Entry->Sequence.Get():nullptr,Time,
                 Showing==EAction::Cast&&!LDCastLook::IsCast(ShownCast)&&LDHitVfx::IsDashing(Speed,bKnockback,bFalling),CanShowImpact());
@@ -1831,17 +2025,37 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     const AActor* Owner = GetOwner();
     const FRotator ActorRotation = Owner ? Owner->GetActorRotation() : FRotator::ZeroRotator;
     const float TargetYaw = ActorRotation.Yaw;
+    // The local hooper's held skill aim turns the shown body toward the aim (presentation only: the capsule, its facing and
+    // every rule keep theirs); running, it twists at most AimTwistDegrees off the run.
+    {
+        bool bAiming = false;
+        ELDCombatEntry AimEntry = ELDCombatEntry::None;
+        FVector AimAt = FVector::ZeroVector;
+        if (Owner && LocalController && LocalController->GetPawn() == Owner && ShownAction() == LDBodyMotion::EAction::None && FallAt < 0
+            && LocalController->ReadArmedCombatEntry(AimEntry) && AimEntry != ELDCombatEntry::None && LocalController->ShouldShowArmedPreview()
+            && LocalController->Navigation && LocalController->Navigation->AimPoint(Owner->GetActorLocation().Z - HalfHeight, AimAt))
+        {
+            const FVector Toward(AimAt.X - Owner->GetActorLocation().X, AimAt.Y - Owner->GetActorLocation().Y, 0.);
+            if (Toward.SizeSquared2D() > 400.) { AimFacingYaw = float(Toward.Rotation().Yaw); bAiming = true; }
+            AimElement = LocalController->HUDUI ? LocalController->HUDUI->OwnEntryElement(AimEntry) : 0;
+        }
+        AimFacingWeight = FMath::FInterpConstantTo(AimFacingWeight, bAiming ? 1.f : 0.f, FMath::Max(Delta, 0.f), 1.f / .08f);
+    }
+    constexpr float AimTwistDegrees = 70.f;
+    const float AimOff = FMath::FindDeltaAngleDegrees(TargetYaw, AimFacingYaw);
+    const float ShownTargetYaw = TargetYaw + AimFacingWeight
+        * (Velocity.Size2D() >= RunFromCmPerSec ? FMath::Clamp(AimOff, -AimTwistDegrees, AimTwistDegrees) : AimOff);
     if (!bVisualPoseInitialized)
     {
-        VisualYaw = TargetYaw;
+        VisualYaw = ShownTargetYaw;
         PreviousVelocity = Velocity;
         bVisualPoseInitialized = true;
     }
     else if (Delta > SMALL_NUMBER)
     {
         // #335 §3.2: lock toward attack/cast windup facing at 1080 deg/s so rapid turn-attacks never swing sideways.
-        const float TurnDegPerSec = ShownAction() != LDBodyMotion::EAction::None ? 1080.f : 540.f;
-        VisualYaw = FMath::FixedTurn(VisualYaw, TargetYaw, TurnDegPerSec * Delta);
+        const float TurnDegPerSec = ShownAction() != LDBodyMotion::EAction::None || AimFacingWeight > 0.f ? 1080.f : 540.f;
+        VisualYaw = FMath::FixedTurn(VisualYaw, ShownTargetYaw, TurnDegPerSec * Delta);
         const FVector LocalAcceleration = ActorRotation.UnrotateVector((Velocity - PreviousVelocity) / Delta);
         const FQuat VisualFacing = ActorRotation.Quaternion() * Art->MeshTransform.GetRotation()
             * FRotator(0, FRotator::NormalizeAxis(VisualYaw - TargetYaw), 0).Quaternion();
@@ -1877,6 +2091,8 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     PlayClip(bFalling, bRooted || bFalling ? 0.f : float(Velocity.Size2D()));
     UpdateFootsteps(Velocity, Delta, bRooted || bFalling);
     UpdateCharge(EffectScale);
+    UpdateWindup(EffectScale);
+    UpdateHandCharge(AimFacingWeight > 0.f, EffectScale);
     UpdateSlice(EffectScale);
     UpdateStates(bFalling, EffectScale);
     UpdateRelease(EffectScale);
@@ -1884,16 +2100,10 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     UpdateSound();
     UpdateCarried(float(Velocity.Size2D()), EffectScale);
 
-    // The release spark follows the casting hand.
+    // The release spark at the casting hand is the skill's own Niagara burst (UpdateRelease) and the hands' charge; the old
+    // solid sphere stays hidden.
     const FTransform& Space = Pivot->GetComponentTransform();
-    const bool bBurst = ShownAction() == LDBodyMotion::EAction::Cast && Shown.Burst > .02f;
-    Parts[Burst]->SetHiddenInGame(!bBurst);
-    if (bBurst)
-    {
-        const FVector Hand = Space.InverseTransformPosition(Mesh->GetSocketLocation(Art->HandBone));
-        Parts[Burst]->SetRelativeLocation(Hand + FVector(8.f + 22.f * Confirm, 0, 0));
-        Parts[Burst]->SetRelativeScale3D(FVector(.16f * Shown.Burst));
-    }
+    Parts[Burst]->SetHiddenInGame(true);
     if (!PendingImpacts.IsEmpty())
     {
         ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;

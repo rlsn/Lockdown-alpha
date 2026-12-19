@@ -141,6 +141,46 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   P4 A6：本人被这次释放 C-12 锁定（本帧 `FLDWorldView::IncomingLocks` 列出施法者句柄，`LDCastLook::LocksObserver`）时，任何投送形状的距离都按 0 计（`DangerShapeOf` 的 `bLocksObserver`），世界层红框、蓄力声与 Tier 0 警报共用这一来源，4 m 外也满亮、不静音；
   ③ 框整体比普通地面墨线再抬高 `PRESENTATION.ThreatFrameLiftCm` 4 cm，盖过元素地面贴花。框只随施法者可见时的施法外观出现（观察规则不变：看不见施法者的观察者收不到）。
   未做实机截图验证。
+- **瞄准指示贴花**（`ALDAimDecalsActor`，对标 LoL / War3 指示器，全部用真实美术贴图与特效，不用数学画线）：贴花材质 `M_LDAimArt`
+  （`Scripts/ImportAimDecal.ps1` → `MakeAimDecalMaterial.py` 单独生成，不触发其它导入）只做一件事：把一张美术贴图按 HDR 墨色印成延迟贴花，可绕中心转（`RotateSpeed`）
+  或沿 U / V 流动（`TileU`/`PanU`、`TileV`/`PanV`），也可只取 2×2 图集的一格（`CellU`/`CellV`），底色写暗衬；`DiscSoft` 大于 0 时改印一张边缘柔化的深蓝紫暗盘
+  （作用圈下压暗阳光路面）。墨色先提纯色相（弱通道按与最强通道之比的立方压低）再提亮到 4.2，经色调映射后仍是浓郁元素色而非白色。所用贴图：落点与自施作用圈是 `_LevelUpSpawn` 的法阵符文环 `T_Vfx_Ring_Spell_04`（慢转）叠反向转的
+  `T_Vfx_Circle_Gear`（仅主落点），压在暗盘上；射程环 `T_Vfx_Center_Ring02`；锁定环 `T_Vfx_Circle_06`（快转）；方向通道是 Cobalt `T_CVX_BeamFlow` 流光带
+  （无本机包时退回 `T_Vfx_Mark_Arrow03`）叠沿前进方向流动的 `T_Vfx_Mark_Arrow03` 人字、末端是正方形的 `T_Vfx_Mark_Arrow05` 矛头（箭尖正好落在通道终点），都压在略宽的暗衬带上。
+  本机有 Cobalt 包时再加：落点与射程圈的真实半径上印 `T_CVX_P_Rings_2x2` 第一格的干净细环，锁定圈印 `T_CVX_P_Halos_2x2` 左下格的星点双环（均为贴花，随地形起伏，
+  环心与半径按贴图实测对齐），主落点升起缩到 0.28 倍、与技能同色系的 Cobalt 光晕（Seraph / Radiant / Dawn，不引用 Sound）。天女散花两侧副落点不画齿轮与光晕、符文与地环减弱，并先画在主落点之下。
+  离地三层（3A 立体瞄准，PO 2026-12-19）：每个落点与锁定圈边缘立一圈向上流动、向上淡出的能量光墙（`SM_LDAimCylinder` + `M_LDAimWall`，主落点 50 cm、副落点 36 cm、锁定 38 cm）；
+  长按地面投掷技能时从手部高度（脚下 115 cm）向每个落点架一条抛物线流光弧（`SM_LDAimRibbon` 由样条网格弯成，拱高随水平距离 140–260 cm，`T_CVX_BeamFlow` 沿弧流动、两端与两边柔化，副弧 0.7 倍）；
+  每个落点内升起与技能同色系的 Cobalt 光晕微粒（主 0.28 倍、副 0.2 倍）。圆柱与丝带网格和 `M_LDAimWall`（叠加、无光照、双面、可用于样条网格；`Mode` 0 墙 / 1 丝带，`FadePower` 控制向上淡出）
+  由同一脚本生成，圆柱 UV 经脚本校验（U 绕圆周 0–4、V 底 0 顶 1）。锥形（玩家扇形瞄准与所有扇形预警）同样是贴花：暗扇盘、符文与 Cobalt 外弧按半角裁剪（`ConeCos`），两条侧边点亮（`ConeEdge`）。
+  本人脚下站位圈与 Boss 双金圈也改由贴花印出（`EKind::Foot`），不再画屏幕折线。
+  本地角色长按瞄准或前摇期间双手骨骼挂点（`hand_r`/`hand_l`）各挂一个 0.2 倍 `NS_Electric_Orb`（`ULDHumanoidVisualComponent::UpdateHandCharge`），松手后自然熄灭。
+  松键后本人前摇的地面预警（作用圈、直线走廊）与本人飞行中弹体的落点同样画成这些贴花并随前摇进度 / 落地临近增亮（`LDWorldLabels::CollectOwnGroundMarks`），
+  贴花生效时地面层不再为它们画屏幕线框。全部挂在本机独立的可见表现 Actor（不复制、不碰撞、不影响导航、不投影；控制器隐藏所以不能挂在它上面），
+  在 `TG_PostUpdateWork` 同帧更新、只在标记变化时改参数，池化 64 个贴花、8 圈光墙、6 条弧、6 个光晕；材质缺失或贴花不渲染时退回 `LDWorldIndicatorStyle::BandedLines` 屏幕线；
+  实机截图与 8 秒 30 fps 演示：`Scripts/CaptureAimPreview.ps1`（输出 PNG 与 `AimShowcase.mp4`；`-Review` 生成不含 NoAI
+  与 Paragon 等禁止 AI 输入素材的审阅集）。
+- **飞行物、目标与回馈的立体表现**（AAA 去白模，PO 2026-12-19）：普通飞行物不再是横躺的引擎圆柱，而是一颗 0.32 倍 `NS_Electric_Orb` 能量球；`ULDFlightTrailComponent` 的拖尾不再是一串实心球，
+  而是一条按原 `LDFlightTrail::Layout` 长度与粗细拉伸、向后流动的发光丝带（`SM_LDAimRibbon` + `M_LDAimWall` 丝带模式）；飞行物区域轮廓与扇形改由 `M_LDAimArt` 贴花（Cobalt 细环，扇形按半角裁剪）印出，
+  贴花不可用时才退回方块折线。出手时手部的实心小球（`Burst`）不再显示。空投预告的方柱换成天降光柱（`SM_LDAimCylinder` 半径 38 cm、高 900 cm，向下流动、向上淡出），
+  空投圈与决战 / 交章 / 闸门等地面圈换成 Cobalt 细环贴花加 60–70 cm 能量光墙；原方块弦线组件保留布局与可见性规则（规则与检查读取它们），只是不再渲染。
+  本地 3D 冲击特效可用时（`ULDImpactFxSubsystem` 存在且可渲染），升级的屏幕折线圈 / 光柱与普攻命中的放射折线不再绘制，由 Niagara 升级特效与命中火花承担。
+- **本人技能单一颜色**（PO 2026-12-19「基础技能需要consistency，如果带元素属性则可以考虑变色」）：本人一个技能从长按瞄准（地面法阵、抛物线弧、光墙、双手聚能）、快按快印 / 自施瞬闪、
+  松键后的前摇地面预警与头顶吟唱条，到飞行中的落点法阵，全程只用 `LDHudNext::OwnSkillInk(元素)` 一种颜色：无元素为基础奥术青（`LDInk::AimPlain`），火橙红、水深蓝、电亮金、冰淡冰青、
+  腐毒绿；元素取该技能能力自带元素，否则取已装卡牌的主元素（`LDHUD::OwnSkillElement`，前摇与落点经权威 `ActionEntry` 与最近一次本人施法取同一元素），无元素时绝不出现阵营绿。
+  Cobalt 光晕 / 新星按同色选系：无元素、水、冰用蓝色 Seraph，火、电用金色 Radiant，只有腐用绿色 Dawn；双手聚能无元素与水冰用 Cobalt 青色闪光、火用红宝石闪光、电用 `NS_Electric_Orb`、
+  腐用毒刺。他人与野怪的危险预警（如扇形威胁）保持原威胁色，不受本人技能色影响。
+- **技能栏彩绘图标**：本机有 Cobalt 包时，未成配方的自制技能按投送方式与主元素选用 `CobaltVFXStarter/Icons` 的彩绘图标（`LDUIIcons::PaintedSkillIcon`，`fab_cobalt:` 前缀，
+  技能栏与工坊共用 `LDHUD::ShownIconId`）；无本机包时保持原有图标，只记一次 `LD_UI_ICON_LOCAL_ONLY`。
+- **前摇聚能与出手脉冲**（`ULDHumanoidVisualComponent::UpdateWindup`）：前摇至少 0.2 s（`WindupGatherMinSeconds`）的公开施法在施法者脚下播 Cobalt VFX Starter 的 Niagara 光环，
+  按施法者技能的单一颜色选 Holy 光环（无元素 / 水 / 冰 `_Seraph`、火 / 电 `_Radiant`、腐 `_Dawn`；重招 0.85 倍，其余 0.6 倍），随前摇进度从 0.8 倍长到满并乘混战 `EffectScale`（下限 0.5）；出手、取消或被替换时
+  `Deactivate()` 让已有粒子自然消散，不硬切。短于 0.2 s 的即发施法（如 127 ms 自施 Q、150 ms 自施 W）在出手那一帧于脚下播一次同色系的 `NS_CVX_Holy_Holy_Nova_*`（
+  0.45 / 0.6 倍乘同一混战倍率）。该包是 Fab 标准许可，只放本机（`fab-cobalt-vfx-starter`）：这些系统不引用任何 Sound，包内音效不会播放（§0 第 4 条）；
+  缺失时不显示并记一次 `LD_WINDUP_FX_LOCAL_ONLY`。
+- **吟唱读条**（`LDHudNext::PaintCastBar` / `PaintCastRelease` / `PaintCastSnap`，本人头顶与别人头顶共用）：斜切双层金属暗框与四角 L 形卡扣、暗槽、元素 / 读条色三段渐变填充、
+  两条斜向扫光带（重招更快）、25/50/75% 暗刻线、顶部玻璃高光线与呼吸脉冲的亮前沿刀锋；墨色为施法读条色向主元素色偏 65%（`CastBarInk`）。重招按公开 `Commit` 标记判定（与别人头顶一致）；
+  本人读条从服务器的真实起手时刻（`FLDCombatCueFacts::ActingStartedAtMs`）起算、110 ms 以上就显示，读条显示中服务器确实释放了这次技能（`ReleasedAtMs` 变化且不是普攻）才白闪 0.24 s，
+  换命或离开世界清零；被冲刺取消时沿斜缝裂成两截旋转下坠，裂缝先白闪并飞出三颗火花。均为 Slate 手绘 UI（非世界特效）。
 - **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，
   再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
   材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。

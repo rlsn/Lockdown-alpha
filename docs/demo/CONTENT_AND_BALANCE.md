@@ -112,7 +112,7 @@
 
 ## 2026-12-16 Phase 2E 第 1 部分：卡牌系统层（总方案已批准）
 
-- 预输入尾端：`COMBAT.PreInputCooldownTailSec` 0.2 s、`COMBAT.PreInputControlTailSec` 0.25 s。冷却按「下一次可用」算（多次充能取第一格回来；最短复用已在 `ReadyAtMs` 里）；
+- 预输入尾端：`COMBAT.PreInputCooldownTailSec` 0.3 s（2026-12-18 流畅性决策由 0.2 s 放宽）、`COMBAT.PreInputControlTailSec` 0.25 s。冷却按「下一次可用」算（多次充能取第一格回来；最短复用已在 `ReadyAtMs` 里）；
   硬控按施法门（定身只拦位移技）判断。仍受 450 ms 预输入保留时长约束，所以两个阈值都必须小于 0.45 s（`DemoContent.py` 校验）。
 - 同名双卡 `CARDS.DuplicateCopyShare` 0.65：同一位置（同一技能或本体）上同名牌的第 2 张起，按 65% 计算强度数值（基值、系数与比例、推拉冲距离、眩晕与减速时长）；
   已配成配方要求的那几张按整张算。层数、半径、间隔、角度、速度、门槛、形状倍率（`reshape`/`flight`）和成本（`craft_cost`、`hp_cost`、`control_guard` 的保留比例）不打折。

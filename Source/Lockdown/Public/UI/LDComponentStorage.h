@@ -39,6 +39,7 @@ public:
 private:
     FLDProgressionView Latest;
     LDHUD::FStorageView LatestModel;
+    bool bModelBuilt=false;
     LDHUD::FBuildGateView Gate;
     const FLDDemoContentDefinitions* LatestContent=nullptr;
     // The owned cards of the last view, so a newly received card plays its cue once; a new match only takes its first view.

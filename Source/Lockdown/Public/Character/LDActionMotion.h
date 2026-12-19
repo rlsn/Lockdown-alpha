@@ -54,9 +54,18 @@ namespace LDActionMotion
     LOCKDOWN_API FShape ShapeOf(EFamily Family, float AgeSeconds, float ImpactSeconds);
     // A delivery with a motion of its own (clips retargeted onto the hooper by Scripts/ImportSkillAnimations.py): a QN_ clip
     // (Quaternius CC0, tracked) or an MX_ clip (Mixamo, local-only: a build without it keeps the family motion), its start, the strike frame the release is
-    // warped onto (as for the family clips) and its end in seconds, and the striking hand. It plays on the whole body and
+    // warped onto (as for the family clips) and its end in seconds, and the striking hand. It plays on the whole body standing
+    // (upper body on the move, OwnBlendOf) and
     // the ball is hidden while it plays (the clip carries no ball). Null for a delivery that keeps its family motion (a
     // ground landing). Delivery as in FamilyOf.
     struct FOwnMotion { uint8 Delivery; const TCHAR* Clip; float Start, Release, End; bool bLeftHand; };
     LOCKDOWN_API const FOwnMotion* OwnMotionOf(uint8 Delivery);
+    // The preferred windup of a cast: a Paragon clip retargeted to the hooper (PG_*, local-only Fab Standard,
+    // Scripts/ImportParagonAnimations.py), ground landings included. A machine without the local store keeps OwnMotionOf.
+    LOCKDOWN_API const FOwnMotion* ParagonMotionOf(uint8 Delivery);
+    // The local player's held-aim stance for a delivery (PG_*, local-only); null for no delivery.
+    LOCKDOWN_API const TCHAR* ParagonAimClipOf(uint8 Delivery);
+    // How much of the body an own motion drives: the whole body standing; a moving body keeps its legs running under it
+    // (product decision 2026-12, cast smoothness: a light skill winds up on the move, so its clip must not freeze the legs).
+    LOCKDOWN_API FBlend OwnBlendOf(bool bMoving);
 }

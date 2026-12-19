@@ -87,6 +87,9 @@ namespace LDHUD
     {
     public:
         bool ShouldRebuild(const FReadModelKey& Key) const;
+        // Whether a sample the gate rebuilds has no reason to but the last build being live: the same inputs and clock
+        // bucket, and no settle build owed.
+        bool OnlyLive(const FReadModelKey& Key) const;
         void Rebuilt(const FReadModelKey& Key,bool bLive);
     private:
         FReadModelKey Last;
@@ -515,7 +518,6 @@ namespace LDHUD
     struct FDamageShareRow
     {
         FString Name;
-        FString ValueText;
         FString PercentText;
         FString IconId;
         FString Glyph;
@@ -1142,7 +1144,6 @@ namespace LDHUD
         FString IconId;
         FString Glyph;
         FString PerPoint;
-        FString PerPointRich;
         int32 Points=0;
         bool bKnown=false;
     };
@@ -1323,7 +1324,6 @@ namespace LDHUD
     constexpr int32 StorageColumnCount=5;
     // The board's left-to-right order: Q, W, E, 冲刺, 本体.
     LOCKDOWN_API EStorageColumn BoardColumn(int32 Position);
-    LOCKDOWN_API int32 BoardPosition(EStorageColumn Column);
     // The column's short label: Q, W, E, D, 本体.
     LOCKDOWN_API FString ColumnLabel(EStorageColumn Column);
     // The column of a learned active's server slot 0..2.
@@ -1394,13 +1394,6 @@ namespace LDHUD
     // exclusive card it replaces is no refusal.
     LOCKDOWN_API TArray<FCardDrop> ColumnReplaceDrops(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,
         const FLDDemoContentDefinitions* Content);
-    // The learned skills and owned cards sharing a vocabulary key with the card (spec §6.3), for the popup's 联动 line and
-    // the workshop's link lines.
-    struct FCardConnections
-    {
-        TArray<FName> Actives,Cards;
-    };
-    LOCKDOWN_API FCardConnections CardConnections(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
     // The drop of Drops a pointer over Column (and over the installed Host there, or None) selects: the host's own drop when
     // it takes one, else the column's own; null when neither does.
     LOCKDOWN_API const FCardDrop* FindDrop(const TArray<FCardDrop>& Drops,EStorageColumn Column,FName Host);
@@ -1663,8 +1656,16 @@ namespace LDHUD
         uint8 Element=0;
         // A completed recipe gives the base icon.
         bool bRecipe=false;
+        // A crafted skill without a recipe: its painted icon in the local store (LDUIIcons::PaintedSkillIcon), shown instead of the
+        // base where installed (ShownIconId).
+        FString PaintedIconId;
     };
+    // The icon a skill face shows: its painted one where the local store has it, else its base.
+    LOCKDOWN_API FString ShownIconId(const FComposedIcon& Icon);
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
+    // The element an own Q/W/E skill casts with (0..5, LDHudNext::OwnSkillInk): its ability's own, else the main element its
+    // installed cards bring (LDCastLook::ElementsOf, as its cast composes it); 0 for none.
+    LOCKDOWN_API uint8 OwnSkillElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // The named recipe the own cards on a Q/W/E skill complete (the one ComposedIcon pictures); null when none or unknown.
     LOCKDOWN_API const FLDDemoRecipeDefinition* SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery
@@ -2255,11 +2256,9 @@ namespace LDHUD
         // The camp markers as last observed: their segment and the High / Elite phases.
         uint8 MarkerSegment=0;
         ELDFieldMarkerPhase MarkerPhases[2]={ELDFieldMarkerPhase::None,ELDFieldMarkerPhase::None};
-        // D3: the own commission as last observed: its segment, phase, camps, finished Mid camps and void slots.
+        // D3: the own commission as last observed: its segment, phase and void slots.
         uint8 CommissionSegment=0;
         ELDCommissionPhase CommissionPhase=ELDCommissionPhase::None;
-        TArray<FName> CommissionCamps;
-        int32 CommissionMidDone=0;
         int32 CommissionVoid=0;
         // Whether the Elite route was already void (so a later loss names the Mid route's clearer).
         bool bCommissionEliteVoid=false;

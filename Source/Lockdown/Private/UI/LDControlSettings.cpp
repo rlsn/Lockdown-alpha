@@ -72,6 +72,8 @@ namespace
     constexpr uint32 ScalelessSchema = 31;
     // Schema 32 predates the 野外指引 switch (it starts on) and the hold-to-enlarge minimap key.
     constexpr uint32 GuidelessSchema = 32;
+    // Schema 33 has the current key list but predates the 自施技能长按预览 switch (it starts off: a self skill fires on press).
+    constexpr uint32 SelfHoldlessSchema = 33;
     constexpr float LegacyMinZoom = 1100.f;
     constexpr float LegacyMaxZoom = 1700.f;
     constexpr float NearZoomMax = 1900.f;
@@ -513,6 +515,7 @@ void ULDControlSettings::CopyPreferences(const ULDControlSettings& Other)
     MinimapOrientation = Other.MinimapOrientation;
     bQuickCast = Other.bQuickCast;
     bAutoAttackAfterCast = Other.bAutoAttackAfterCast;
+    bSelfCastHold = Other.bSelfCastHold;
     GroundOverreach = Other.GroundOverreach;
     bShowNetworkDiagnostics = Other.bShowNetworkDiagnostics;
     bShowFPS = Other.bShowFPS;
@@ -716,6 +719,7 @@ void ULDControlSettings::ResetPreferenceGroup(ELDPreferenceGroup Group)
     case ELDPreferenceGroup::Controls:
         bQuickCast = CurrentDefaults->bQuickCast;
         bAutoAttackAfterCast = CurrentDefaults->bAutoAttackAfterCast;
+        bSelfCastHold = CurrentDefaults->bSelfCastHold;
         GroundOverreach = CurrentDefaults->GroundOverreach;
         ResetBindings();
         break;
@@ -782,7 +786,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
             || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
             || SavedSchema == OverreachlessSchema || SavedSchema == PinlessSchema || SavedSchema == ScalelessSchema
-            || SavedSchema == GuidelessSchema);
+            || SavedSchema == GuidelessSchema || SavedSchema == SelfHoldlessSchema);
     if (Magic == LegacySaveGameMagic || (Magic == LocalSettingsMagic && SavedSchema != CurrentSchema && !RetiredRegistry && !Migrating))
     { return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, nullptr, TEXT("不支持此本地设置格式。请在设置中使用恢复操作明确替换。") }; }
     if (Magic != LocalSettingsMagic || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
@@ -796,6 +800,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     uint8 Network = 0, FPS = 0, AutoAttack = Settings->bAutoAttackAfterCast ? 1 : 0;
     uint8 ReduceEffects = Settings->bReduceCombatEffects ? 1 : 0, CameraShake = Settings->bCameraShake ? 1 : 0;
     uint8 Colorblind = Settings->bColorblindMode ? 1 : 0, FieldGuide = Settings->bFieldGuide ? 1 : 0;
+    uint8 SelfHold = Settings->bSelfCastHold ? 1 : 0;
     uint8 Overreach = uint8(Settings->GroundOverreach);
     int32 Count = 0;
     FString SavedName;
@@ -819,6 +824,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     if (SavedSchema > OverreachlessSchema) { Reader << Overreach; }
     if (SavedSchema > ScalelessSchema) { Reader << Settings->InterfaceScale; }
     if (SavedSchema > GuidelessSchema) { Reader << FieldGuide; }
+    if (SavedSchema > SelfHoldlessSchema) { Reader << SelfHold; }
     // Schema 31: the local build pin (name, source, then each card id and its slot), between the preferences and the keys.
     int32 PinCount = 0;
     bool bPinShape = true;
@@ -840,7 +846,8 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     if (!bPinShape)
     { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("已保存的构筑路标格式错误。文件未被替换。") }; }
     if (Reader.IsError() || Edge > 1 || Follow > 1 || Quick > 1 || Network > 1 || FPS > 1 || AutoAttack > 1
-        || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || FieldGuide > 1 || Overreach >= uint8(ELDGroundOverreach::Count)
+        || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || FieldGuide > 1 || SelfHold > 1
+        || Overreach >= uint8(ELDGroundOverreach::Count)
         || Count < 0 || Count > MaxBindingCount)
     { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, TEXT("本地设置内容格式错误。文件未被替换。") }; }
     if (SavedName.Len() != FCString::Strlen(*SavedName))
@@ -855,6 +862,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     Settings->bCameraShake = CameraShake != 0;
     Settings->bColorblindMode = Colorblind != 0;
     Settings->bFieldGuide = FieldGuide != 0;
+    Settings->bSelfCastHold = SelfHold != 0;
     Settings->GroundOverreach = ELDGroundOverreach(Overreach);
     Settings->PlayerName = SavedName;
     // Kept as stored: an unsupported value is rejected by the preference validation below, like an out-of-range zoom.
@@ -1000,12 +1008,13 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema <= PinlessSchema) { MigrationNotes += TEXT("构筑路标尚未设置。"); }
         if (SavedSchema <= ScalelessSchema) { MigrationNotes += TEXT("界面大小使用默认值 100%。"); }
         if (SavedSchema <= GuidelessSchema) { MigrationNotes += TEXT("野外指引默认开启。"); }
+        if (SavedSchema <= SelfHoldlessSchema) { MigrationNotes += TEXT("自施技能默认按下即发（可在设置中开启长按预览）。"); }
         if (SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
             || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema
             || SavedSchema == OverreachlessSchema || SavedSchema == PinlessSchema || SavedSchema == ScalelessSchema
-            || SavedSchema == GuidelessSchema)
+            || SavedSchema == GuidelessSchema || SavedSchema == SelfHoldlessSchema)
         {
             const FString Preserved = SavedSchema >= WorkshoplessSchema
                 ? TEXT("已从旧版本设置迁移：全部偏好与按键已保留，下次保存时写入新格式。")
@@ -1057,12 +1066,13 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
     // Deliberate field whitelist: UObject/SaveGame serialization would also write unrelated properties.
     // Current schema order: edge, follow, text scale, zoom, player name, master volume, camera pan speed, minimap orientation,
     // quick cast, diagnostics, auto attack after cast, music volume, combat effects reduction, camera shake, colorblind mode,
-    // SFX, interface and ambience volumes, the ground-overreach rule (schema 30), the interface size (schema 32), the field guide (schema 33), the local build pin (schema 31), bindings.
+    // SFX, interface and ambience volumes, the ground-overreach rule (schema 30), the interface size (schema 32), the field guide (schema 33),
+    // the self-cast hold (schema 34), the local build pin (schema 31), bindings.
     FBufferArchive Payload;
     uint8 Edge = bEdgePan ? 1 : 0, Follow = bStartFollowing ? 1 : 0, SavedOrientation = uint8(MinimapOrientation), SavedQuick = bQuickCast ? 1 : 0;
     uint8 Network = bShowNetworkDiagnostics ? 1 : 0, FPS = bShowFPS ? 1 : 0, AutoAttack = bAutoAttackAfterCast ? 1 : 0;
     uint8 ReduceEffects = bReduceCombatEffects ? 1 : 0, CameraShake = bCameraShake ? 1 : 0, Colorblind = bColorblindMode ? 1 : 0;
-    uint8 SavedFieldGuide = bFieldGuide ? 1 : 0;
+    uint8 SavedFieldGuide = bFieldGuide ? 1 : 0, SavedSelfHold = bSelfCastHold ? 1 : 0;
     uint8 SavedOverreach = uint8(GroundOverreach);
     float SavedInterfaceScale = InterfaceScale;
     float SavedTextScale = TextScale, SavedZoom = Zoom, SavedVolume = MasterVolume, SavedPanSpeed = CameraPanCmPerSec, SavedMusic = MusicVolume;
@@ -1071,7 +1081,7 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
     int32 Count = Definitions().Num();
     Payload << Edge << Follow << SavedTextScale << SavedZoom << SavedName << SavedVolume << SavedPanSpeed << SavedOrientation
         << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << SavedAmbience
-        << SavedOverreach << SavedInterfaceScale << SavedFieldGuide;
+        << SavedOverreach << SavedInterfaceScale << SavedFieldGuide << SavedSelfHold;
     FString SavedPinName = BuildPin.Name, SavedPinSource = BuildPin.Source;
     int32 SavedPinCount = BuildPin.Cards.Num();
     Payload << SavedPinName << SavedPinSource << SavedPinCount;

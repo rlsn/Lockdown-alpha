@@ -18,6 +18,7 @@
 #include "Development/LDProgressionRules.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
+#include "EngineUtils.h"
 #include "Character/LDFlightTrailComponent.h"
 #include "Character/LDNativeMotionTypes.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -29,6 +30,7 @@
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
 #include "Combat/LDGroundLanding.h"
+#include "Combat/LDGroundFan.h"
 #include "World/LDWorldQueryTypes.h"
 #include "World/LDSpawnPlacement.h"
 #include "World/LDArenaFenceMarker.h"
@@ -289,8 +291,9 @@ struct FLDBuildPrimitivesAccess
     { return Driver.KickOwnBag(Bag, Foot, NowMs, Error); }
     static bool OwnBagNearest(const ALDCombatDirector& Driver, const FGuid& Owner, const FGuid& Key, const FVector& From, FVector& Out)
     { return Driver.OwnBagNearest(Owner, Key, From, Out); }
-    static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out)
-    { ALDCombatDirector::GroundFanSpots(From, Point, Fan, Out); }
+    static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out,
+        double RangeCm = 0.)
+    { ALDCombatDirector::GroundFanSpots(From, Point, Fan, RangeCm, Out); }
     static bool LandFanSpots(const ALDCombatDirector& Driver, const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>& Yaws,
         FString& Error)
     { return Driver.LandFanSpots(Caster, Spots, &Yaws, Error); }
@@ -7879,6 +7882,18 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
         Last = Path[Index];
     }
     bGood &= TestTrue(TEXT("every leg of it clear of the wall's body"), bClear);
+    // The world's creation list is shared between walks, each wall's state read at the walk: its collision switched off
+    // drops it from the next walk of the same step, and switched on again it stands there again.
+    {
+        ALDCombatBagBlocker* Live = const_cast<ALDCombatBagBlocker*>(Blocker);
+        Live->SetActorEnableCollision(false);
+        TArray<FVector> Open = {Start, Goal};
+        bGood &= TestFalse(TEXT("A wall without collision is walked through at once"), LDPathSteering::RouteAroundCreations(Open, 1, F.Actor(Walker)));
+        Live->SetActorEnableCollision(true);
+        TArray<FVector> Closed = {Start, Goal};
+        bGood &= TestTrue(TEXT("and with its collision back it is gone round again"),
+            LDPathSteering::RouteAroundCreations(Closed, 1, F.Actor(Walker)) && Closed == Path);
+    }
 
     // A second wall just past the nearer end closes that way round: the detour takes the far end, clear of both walls.
     {
@@ -8499,6 +8514,24 @@ bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("A ground fan lands three times: the aim first, then 15° each way"), Spots.Num() == 3
             && Spots[0].Equals(FVector(400, 0, 0), .01) && (Spots[1].Equals(Side, .01) || Spots[2].Equals(Side, .01))
             && FMath::IsNearlyEqual(FMath::Abs(Spots[1].Y), FMath::Abs(Spots[2].Y), .01) && Spots[1].Y * Spots[2].Y < 0.);
+        // 天女散花 opens with the throw (LDGroundFan): 75° of a 650 reach spreads 18° point-blank, its whole 75° at full
+        // reach and linearly between; a fan narrower than 18° never widens.
+        Fan.AngleDegrees = {75, 1};
+        const auto HalfSpread = [&](double ThrowCm)
+        {
+            FAccess::GroundFanSpots(FVector::ZeroVector, FVector(ThrowCm, 0, 0), &Fan, Spots, 650.);
+            return Spots.Num() == 3 ? FMath::RadiansToDegrees(FMath::Abs(FMath::Atan2(Spots[1].Y, Spots[1].X))) : -1.;
+        };
+        bGood &= TestTrue(TEXT("A full-reach ground fan opens its whole angle"), FMath::IsNearlyEqual(HalfSpread(650.), 37.5, .01)
+            && Spots[0].Equals(FVector(650, 0, 0), .01));
+        bGood &= TestTrue(TEXT("A ground fan past its reach stays at its whole angle"), FMath::IsNearlyEqual(HalfSpread(900.), 37.5, .01));
+        bGood &= TestTrue(TEXT("A half-reach ground fan opens halfway from 18°"), FMath::IsNearlyEqual(HalfSpread(325.), (18. + 75.) * .25, .01));
+        bGood &= TestTrue(TEXT("A point-blank ground fan stays tight"), FMath::IsNearlyEqual(HalfSpread(1.), (18. + 57. / 650.) * .5, .01));
+        bGood &= TestTrue(TEXT("The shared spread: 18° near, the whole angle far, a narrow fan kept"),
+            FMath::IsNearlyEqual(LDGroundFan::SpreadDegrees(75., 0., 650.), 18., 1e-6)
+            && FMath::IsNearlyEqual(LDGroundFan::SpreadDegrees(75., 650., 650.), 75., 1e-6)
+            && FMath::IsNearlyEqual(LDGroundFan::SpreadDegrees(12., 0., 650.), 12., 1e-6)
+            && FMath::IsNearlyEqual(LDGroundFan::SpreadDegrees(75., 100., 0.), 75., 1e-6));
     }
     // Card texts: a stake beside a wall of its own release stands at its caster, so the line runs from the caster to the wall.
     {
@@ -12164,8 +12197,8 @@ bool FLDCombatPreInputTailsTest::RunTest(const FString&)
     FFixture F;
     if (!F.Init(*this)) { return false; }
     const FLDDemoGrammarParameters& G = F.Catalog->Get().Parameters.Grammar;
-    bool bGood = TestTrue(TEXT("The tails are data: 0.2 s of cooldown, 0.25 s of hard control"),
-        G.PreInputCooldownTailMs == 200 && G.PreInputControlTailMs == 250);
+    bool bGood = TestTrue(TEXT("The tails are data: 0.3 s of cooldown (2026-12-18 smoothness decision), 0.25 s of hard control"),
+        G.PreInputCooldownTailMs == 300 && G.PreInputControlTailMs == 250);
     using LDCombatPreInput::HoldsForTail;
     bGood &= TestTrue(TEXT("A cooldown with at most 0.2 s left holds; more, or none, holds nothing"),
         HoldsForTail(200, 0, 200, 250) && HoldsForTail(1, 0, 200, 250) && !HoldsForTail(201, 0, 200, 250) && !HoldsForTail(0, 0, 200, 250));
@@ -12191,8 +12224,8 @@ bool FLDCombatPreInputTailsTest::RunTest(const FString&)
         Record.Tracks[0].ReadyAtMs = ReadyAtMs;
         return F.Driver->PreInputTailHolds(Entity, ELDCombatEntry::Dash);
     };
-    bGood &= TestTrue(TEXT("A D press 0.15 s before its cooldown ends waits; 0.3 s before is refused as before; a ready one goes now"),
-        Holds(10150) && !Holds(10300) && !Holds(10000));
+    bGood &= TestTrue(TEXT("A D press 0.15 s or 0.3 s before its cooldown ends waits; 0.4 s before is refused as before; a ready one goes now"),
+        Holds(10150) && Holds(10300) && !Holds(10400) && !Holds(10000));
     Record.Tracks[0].ReadyAtMs = 10150;
     bGood &= TestTrue(TEXT("The tail press is buffered (no refusal receipt is told for it)"), F.Driver->ShouldBufferPreInput(Entity, ELDCombatEntry::Dash));
     Record.Tracks[0].ReadyAtMs = 0;
@@ -13693,6 +13726,58 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     return bGood;
 }
 
+// Product decision 2026-12 (cast smoothness): only the pressed release moves its caster. A 连珠炮 follow-up or a 再来一遍
+// repeat of a dashing skill releases where its caster stands: it restarts no dash and a wall ahead never refuses it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2ERecastStillTest, "Lockdown.Rules.Combat.Cards2E.RecastStill",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCards2ERecastStillTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    const TCHAR* const Host = TEXT("craft_q_directional");
+    FFixture F;
+    // A real dash runs only on an authority body in the Demo world.
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    FString CapsuleError;
+    // The approved capsule, walking on the field's floor, as a spawned contender stands.
+    if (!TestTrue(TEXT("The body takes the approved capsule: ") + CapsuleError, F.Actor(Holder).ConfigureDemoMovement(*F.Catalog, CapsuleError)))
+    { return false; }
+    F.Place(Holder, 0, 0);
+    {
+        UCharacterMovementComponent* Move = F.Actor(Holder).GetCharacterMovement();
+        Move->SetComponentTickEnabled(false);
+        Move->FindFloor(F.Actor(Holder).GetActorLocation(), Move->CurrentFloor, false);
+        Move->SetMovementMode(MOVE_Walking);
+    }
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_bolt"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    F.Now(1000);
+    if (!ReleaseOnQ(*this, F, Holder, Host)) { return false; }
+    FLDBodyCombatState& Body = F.Body(Holder);
+    bool bGood = TestTrue(TEXT("The pressed release dashes its caster"), Body.VoluntaryDash.IsSet() && Body.DashUntilMs > 1000);
+    for (const uint8 Shot : {uint8(1), uint8(0)})
+    {
+        Body.VoluntaryDash.Reset();
+        Body.DashContact.Reset();
+        Body.DashUntilMs = 0;
+        FLDCombatAction Repeat;
+        Repeat.Kind = ELDCombatActionKind::Ability;
+        Repeat.Entry = ELDCombatEntry::Q;
+        Repeat.Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+        Repeat.Direction = FVector::ForwardVector;
+        Repeat.bAutoRecast = true;
+        Repeat.BarrageShot = Shot;
+        Repeat.AutoRecastScaleBp = Shot > 0 ? 4000 : 6000;
+        ELDCombatReject Reject = ELDCombatReject::None;
+        FString Error;
+        if (!TestTrue(TEXT("The follow-up releases: ") + Error, FAccess::ReleaseAbility(*F.Driver, F.Actor(Holder), Body, Repeat, Reject, Error)))
+        { return false; }
+        bGood &= TestTrue(Shot > 0 ? TEXT("A 连珠炮 follow-up fires in place, no second dash")
+            : TEXT("A 再来一遍 repeat fires in place, no second dash"),
+            Reject == ELDCombatReject::None && !Body.VoluntaryDash.IsSet() && Body.DashUntilMs == 0);
+    }
+    return bGood;
+}
+
 // 补一脚 滞空托举: a push of the host slides 0.25 s longer (its knockback window too); another skill's push does not.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCards2EJuggleLiftTest, "Lockdown.Rules.Combat.Cards2E.JuggleLift",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -14135,5 +14220,92 @@ bool FLDPropOverloadOnWetTest::RunTest(const FString&)
     TestFalse(TEXT("The wet never conducts the burst's shock"), Pending.ContainsByPredicate(
         [](const FLDCombatHit& Hit) { return Hit.ReactionKind == ELDCombatReaction::Conduct; }));
     return !HasAnyErrors();
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBodyNearListTest, "Lockdown.Rules.DemoPathSteering.BodyNearList",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDBodyNearListTest::RunTest(const FString& Parameters)
+{
+    // The step's body list (LDBodyNear) answers exactly as a scan of every listed capsule where it stands now: after bodies of
+    // the same step move, teleport, change shape or are destroyed, on two levels, and at the edge of reach. A body spawned in
+    // the step joins the next one.
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    FRandomStream Random(1729);
+    TArray<FLDCombatBodyRef> Refs;
+    for (int32 Index = 0; Index < 48; ++Index) { Refs.Add(F.AddBody(ELDVictimKind::CampMember)); }
+    for (const FLDCombatBodyRef& Ref : Refs)
+    {
+        UCapsuleComponent* Capsule = F.Actor(Ref).GetCapsuleComponent();
+        Capsule->SetCapsuleSize(float(Random.FRandRange(20., 60.)), float(Random.FRandRange(60., 100.)));
+        F.Actor(Ref).SetActorLocation(FVector(Random.FRandRange(-1200., 1200.), Random.FRandRange(-1200., 1200.), Random.RandHelper(3) == 0 ? 520. : 100.));
+    }
+    // Pairs at the edge of reach: just inside and just outside (own radius + 1 + 5 cm margin + the other's radius).
+    for (int32 Pair = 0; Pair < 4; ++Pair)
+    {
+        ALDCharacter& A = F.Actor(Refs[Pair * 2]);
+        ALDCharacter& B = F.Actor(Refs[Pair * 2 + 1]);
+        const double Reach = A.GetCapsuleComponent()->GetScaledCapsuleRadius() + 6. + B.GetCapsuleComponent()->GetScaledCapsuleRadius();
+        const FVector At(3000. + Pair * 600., 0., 100.);
+        A.SetActorLocation(At);
+        B.SetActorLocation(At + FVector(Reach + (Pair % 2 == 0 ? -.25 : .25), 0., 0.));
+    }
+    TArray<TWeakObjectPtr<const UCapsuleComponent>> Listed;
+    const auto List = [&]()
+    {
+        Listed.Reset();
+        for (TActorIterator<ALDCharacter> It(F.World); It; ++It) { Listed.Add(It->GetCapsuleComponent()); }
+    };
+    // The scan LDBodyNear replaced: every listed capsule, read where it stands now.
+    const auto Scan = [&](const ALDCharacter& Self)
+    {
+        const UCapsuleComponent* Own = Self.GetCapsuleComponent();
+        const FVector Centre = Own->GetComponentLocation();
+        const double Radius = Own->GetScaledCapsuleRadius() + 6., Half = Own->GetScaledCapsuleHalfHeight() + 5.;
+        for (const TWeakObjectPtr<const UCapsuleComponent>& Weak : Listed)
+        {
+            const UCapsuleComponent* Other = Weak.Get();
+            if (!Other || Other == Own) { continue; }
+            const FVector At = Other->GetComponentLocation();
+            const double Reach = Radius + Other->GetScaledCapsuleRadius();
+            if (FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight() && FVector::DistSquared2D(At, Centre) < Reach * Reach)
+            { return true; }
+        }
+        return false;
+    };
+    const auto Compare = [&](const TCHAR* What, uint64 Step)
+    {
+        int32 Differ = 0, Near = 0, Queried = 0;
+        for (TActorIterator<ALDCharacter> It(F.World); It; ++It)
+        {
+            const bool bNear = LDBodyNear::AnyBodyNear(*It->GetCharacterMovement(), Step);
+            Differ += bNear != Scan(**It);
+            Near += bNear;
+            ++Queried;
+        }
+        TestEqual(FString::Printf(TEXT("%s (%d of %d near)"), What, Near, Queried), Differ, 0);
+        return Near;
+    };
+    List();
+    const int32 FirstNear = Compare(TEXT("The step's first answers match the scan"), 7);
+    TestTrue(TEXT("The fixture has bodies near and bodies alone"), FirstNear > 0 && FirstNear < Refs.Num());
+    // The same step: bodies walk into others' reach and out of it, one teleports across the world, one is reshaped and one
+    // is destroyed.
+    for (int32 Index = 8; Index < 20; ++Index)
+    {
+        ALDCharacter& Body = F.Actor(Refs[Index]);
+        const ALDCharacter& Other = F.Actor(Refs[(Index * 7) % Refs.Num()]);
+        Body.SetActorLocation(Index % 2 == 0 ? Other.GetActorLocation() + FVector(30., 20., 0.) : FVector(-5000. - Index * 400., 0., 100.));
+    }
+    F.Actor(Refs[20]).TeleportTo(F.Actor(Refs[21]).GetActorLocation() + FVector(0., 40., 0.), FRotator::ZeroRotator);
+    FString Error;
+    TestTrue(TEXT("A body is reshaped to the approved capsule: ") + Error, F.Actor(Refs[22]).ConfigureDemoMovement(*F.Catalog, Error));
+    F.Actor(Refs[23]).Destroy();
+    const FLDCombatBodyRef Late = F.AddBody(ELDVictimKind::CampMember);
+    F.Actor(Late).SetActorLocation(F.Actor(Refs[24]).GetActorLocation() + FVector(10., 0., 0.));
+    Compare(TEXT("Later in the step, moved, teleported, reshaped and destroyed bodies are read where they stand"), 7);
+    List();
+    Compare(TEXT("The next step lists the body spawned in the last"), 8);
+    return true;
 }
 #endif

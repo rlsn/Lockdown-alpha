@@ -94,6 +94,8 @@ constexpr uint32 NearZoomFixtureSchema = 12;
     constexpr uint32 ScalelessFixtureSchema = 31;
     // Schema 32 predates the 野外指引 switch and the big-map key.
     constexpr uint32 GuidelessFixtureSchema = 32;
+    // Schema 33 predates the 自施技能长按预览 switch.
+    constexpr uint32 SelfHoldlessFixtureSchema = 33;
 
     TArray<uint8> FixtureBytes(const ULDControlSettings& Values, uint32 Schema = ULDControlSettings::CurrentSchema, uint8 Edge = 1, bool Extra = false)
     {
@@ -131,6 +133,7 @@ constexpr uint32 NearZoomFixtureSchema = 12;
         if (Schema > OverreachlessFixtureSchema) { uint8 Overreach = uint8(Values.GroundOverreach); Payload << Overreach; }
         if (Schema > ScalelessFixtureSchema) { float Scale = Values.InterfaceScale; Payload << Scale; }
         if (Schema > GuidelessFixtureSchema) { uint8 Guide = Values.bFieldGuide ? 1 : 0; Payload << Guide; }
+        if (Schema > SelfHoldlessFixtureSchema) { uint8 SelfHold = Values.bSelfCastHold ? 1 : 0; Payload << SelfHold; }
         if (Schema > PinlessFixtureSchema)
         {
             FString PinName = Values.BuildPin.Name, PinSource = Values.BuildPin.Source;
@@ -1718,6 +1721,57 @@ bool FLDLocalSettingsAutoAttackAfterCastTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 自施技能长按预览 (schema 34): a saved local control preference, off by default; a schema 33 file migrates with it off.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsSelfCastHoldTest, "Lockdown.Rules.LocalSettingsSelfCastHold",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDLocalSettingsSelfCastHoldTest::RunTest(const FString& Parameters)
+{
+    FLocalSettingsFixture Fixture(*this, TEXT("Write explicit self-cast hold fixture"));
+    FString Error;
+    auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
+    TestFalse(TEXT("The self-cast hold is off by default"), Applied->GetSelfCastHold() || GetDefault<ULDControlSettings>()->bSelfCastHold);
+    auto* Draft = Applied->CreateDraft();
+    Draft->bSelfCastHold = true;
+    TestTrue(TEXT("Applying a draft turns it on"), Applied->ApplyLocalSettings(*Draft, Error) && Applied->GetSelfCastHold());
+    TestTrue(TEXT("The choice is saved and verified from disk"), Applied->SaveLocalSettings().IsSaved());
+    const auto Loaded = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("A current-schema round trip restores the on choice"),
+        Loaded.Status == ELDLocalSettingsLoadStatus::Loaded && Loaded.Settings && Loaded.Settings->GetSelfCastHold());
+
+    auto* Values = NewObject<ULDControlSettings>();
+    Values->ResetBindings();
+    Values->PlayerName = TEXT("王小明");
+    Values->bAutoAttackAfterCast = false;
+    Values->bSelfCastHold = true;
+    const auto Before = FixtureBytes(*Values, SelfHoldlessFixtureSchema, 0);
+    const auto Migrated = Fixture.WriteLoad(Before);
+    TestTrue(TEXT("A schema 33 file migrates with the hold off and its other preferences kept"),
+        Migrated.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated.Settings && !Migrated.Settings->GetSelfCastHold()
+        && !Migrated.Settings->GetAutoAttackAfterCast() && Migrated.Settings->PlayerName.Equals(TEXT("王小明"), ESearchCase::CaseSensitive)
+        && Migrated.Settings->IsDirty() && Migrated.Message.Contains(TEXT("自施技能默认按下即发")));
+
+    // A stored flag other than 0 or 1 is malformed, never read as on.
+    Values->bSelfCastHold = false;
+    TArray<uint8> Bad = FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0);
+    Values->bSelfCastHold = true;
+    const TArray<uint8> Good = FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0);
+    int32 FlagAt = INDEX_NONE;
+    for (int32 Index = 12; Index < Good.Num() && Index < Bad.Num(); ++Index) { if (Good[Index] != Bad[Index]) { FlagAt = Index; break; } }
+    if (TestTrue(TEXT("The self-cast hold byte is located in the fixture"), FlagAt != INDEX_NONE))
+    {
+        Bad[FlagAt] = 2;
+        const uint32 Checksum = FCrc::MemCrc32(Bad.GetData() + 12, Bad.Num() - 12);
+        FMemory::Memcpy(Bad.GetData() + 8, &Checksum, sizeof(Checksum));
+        Fixture.Write(Bad);
+        TestTrue(TEXT("A malformed self-cast hold flag is corrupt"), ULDControlSettings::LoadLocalSettings(Fixture.Storage).Status == ELDLocalSettingsLoadStatus::Corrupt);
+    }
+
+    auto* Reset = Applied->CreateDraft();
+    Reset->ResetPreferenceGroup(ELDPreferenceGroup::Controls);
+    TestFalse(TEXT("Restoring the controls group turns it back off"), Reset->bSelfCastHold);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalSettingsDashMigrationTest, "Lockdown.Rules.LocalSettingsDashMigration",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLocalSettingsDashMigrationTest::RunTest(const FString& Parameters)
@@ -2246,7 +2300,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 33);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 34);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

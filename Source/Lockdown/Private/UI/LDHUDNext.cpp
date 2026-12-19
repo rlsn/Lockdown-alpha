@@ -5,6 +5,7 @@
 #include "Character/LDCharacter.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDHitFeel.h"
+#include "Character/LDHitVfx.h"
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDMilestones.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -294,7 +295,11 @@ bool LDHudNext::FDashCancelWatch::Observe(const FLDCombatOwnerView& View,double 
     if(!bWinding){Last.Winding=ELDCombatEntry::None;Last.Token=View.ActionToken;Last.StartedMs=Last.ReleaseMs=0;}
     else if(Last.Winding!=View.ActionEntry||Last.Token!=View.ActionToken)
     {
-        Last.Winding=View.ActionEntry;Last.Token=View.ActionToken;Last.StartedMs=View.AsOfMs;Last.ReleaseMs=View.ActionReleaseAtMs;
+        // The windup's own start on the authority clock (the acting cue of this same action), not the view that first showed it.
+        const bool bCueStart=View.Cues.bActing&&!View.Cues.bActingBasic&&View.Cues.ActingStartedAtMs>0
+            &&View.Cues.ActingReleaseAtMs==View.ActionReleaseAtMs&&View.Cues.ActingStartedAtMs<=View.AsOfMs;
+        Last.Winding=View.ActionEntry;Last.Token=View.ActionToken;Last.StartedMs=bCueStart?View.Cues.ActingStartedAtMs:View.AsOfMs;
+        Last.ReleaseMs=View.ActionReleaseAtMs;
     }
     else{Last.ReleaseMs=View.ActionReleaseAtMs;}
     const FLDCombatEntryView* Winding=bWinding?EntryOf(View.ActionEntry):nullptr;
@@ -311,21 +316,155 @@ void LDHudNext::PaintCastSnap(const LDUIPaint::FContext& P,int32 Layer,const FBo
     if(Age<0.||Age>=CastSnapSeconds){return;}
     const double T=Age/CastSnapSeconds;
     const FVector2D Size=Bar.GetSize();
+    // A slanted seam a little left of centre: the two halves are trapezoids that share it.
+    const double SeamX=Bar.Min.X+Size.X*.46,Lean=FMath::Min(Size.Y*.9,5.);
+    const FVector2D SeamTop(SeamX+Lean,Bar.Min.Y),SeamBottom(SeamX-Lean,Bar.Max.Y);
+    const TArray<FVector2D> Halves[2]={
+        {Bar.Min,SeamTop,SeamBottom,FVector2D(Bar.Min.X,Bar.Max.Y)},
+        {SeamTop,FVector2D(Bar.Max.X,Bar.Min.Y),Bar.Max,SeamBottom}};
+    const float Fade=float(1.-T*T);
+    for(int32 Side=0;Side<2;++Side)
+    {
+        const double Way=Side==0?-1.:1.;
+        FVector2D Pivot=FVector2D::ZeroVector;
+        for(const FVector2D& Corner:Halves[Side]){Pivot+=Corner*.25;}
+        const FVector2D Shift(Way*(6.+18.*T),(Side==0?28.:38.)*T*T);
+        const double Turn=FMath::DegreesToRadians((Side==0?-20.:28.)*T);
+        const FVector2D X(FMath::Cos(Turn),FMath::Sin(Turn)),Y(-X.Y,X.X);
+        const auto Moved=[&](double Grow)
+        {
+            TArray<FVector2D> Out;
+            for(const FVector2D& Corner:Halves[Side])
+            {
+                FVector2D Local=Corner-Pivot;
+                Local+=Local.GetSafeNormal()*Grow;
+                Out.Add(Pivot+Shift+X*Local.X+Y*Local.Y);
+            }
+            return Out;
+        };
+        P.Polygon(Layer,Moved(1.6),LDUIPaint::FFill::Solid(LDBroadcast::Ink.CopyWithNewOpacity(Fade)));
+        P.Polygon(Layer+1,Moved(0.),LDUIPaint::FFill::Linear(180.f,{{0.f,FMath::Lerp(LDBroadcast::LiveRed,FLinearColor::White,.3f).CopyWithNewOpacity(Fade)},
+            {1.f,(LDBroadcast::LiveRed*.62f).CopyWithNewOpacity(Fade)}}));
+    }
+    // The seam flares white for the first third and throws three sparks.
+    if(T<.34)
+    {
+        const float Flare=float(1.-T/.34);
+        P.Line(Layer+2,SeamTop+FVector2D(0.,-2.),SeamBottom+FVector2D(0.,2.),FLinearColor::White.CopyWithNewOpacity(Flare),2.f);
+        P.Halo(Layer+1,LDUIPaint::EShape::Rounded,FBox2D(SeamBottom-FVector2D(1.,Size.Y+2.),SeamTop+FVector2D(1.,Size.Y+2.)),1.f,
+            LDBroadcast::LiveRed.CopyWithNewOpacity(.55f*Flare),5.f);
+    }
+    const FVector2D SeamMid=(SeamTop+SeamBottom)*.5;
+    for(const FVector2D Way:{FVector2D(-.8,-1.),FVector2D(.9,-.7),FVector2D(.2,1.)})
+    {
+        const FVector2D At=SeamMid+Way*(30.*T)+FVector2D(0.,20.*T*T);
+        const FVector2D Tail=At-Way.GetSafeNormal()*(3.+4.*(1.-T));
+        P.Line(Layer+2,Tail,At,FLinearColor::White.CopyWithNewOpacity(Fade),1.5f,LDBroadcast::LiveRed.CopyWithNewOpacity(0.f));
+    }
+}
+void LDHudNext::PaintCastBar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,float Share,const FLinearColor& Ink,double Now,bool bHeavy)
+{
+    const FVector2D Size=Bar.GetSize();
+    if(Size.X<8.||Size.Y<2.){return;}
+    const float Wound=FMath::Clamp(Share,0.f,1.f);
+    const FLinearColor Lit=FMath::Lerp(Ink,FLinearColor::White,.38f).CopyWithNewOpacity(1.f);
+    const FLinearColor Deep=FLinearColor(Ink.R*.32f,Ink.G*.32f,Ink.B*.36f,1.f);
+    // Two-tone metal: a sunlit outer rim over a dark well, then the track's own soft top light.
+    P.Shape(Layer,LDUIPaint::EShape::Octagon,LDUIPaint::Grow(Bar,2.f),0.f,LDUIPaint::FFill::Linear(180.f,{{0.f,FLinearColor(.30f,.32f,.36f,.96f)},
+        {.45f,FLinearColor(.09f,.10f,.12f,.96f)},{1.f,FLinearColor(.02f,.02f,.03f,.96f)}}));
+    P.Shape(Layer+1,LDUIPaint::EShape::Octagon,LDUIPaint::Grow(Bar,.8f),0.f,LDUIPaint::FFill::Solid(FLinearColor(.012f,.014f,.02f,.95f)));
+    P.Shape(Layer+1,LDUIPaint::EShape::Octagon,Bar,0.f,LDUIPaint::FFill::Linear(180.f,{{0.f,FLinearColor(.09f,.10f,.13f,.92f)},{1.f,FLinearColor(.03f,.035f,.05f,.92f)}}));
+    const double Edge=Size.X*Wound;
+    if(Edge>1.)
+    {
+        const FBox2D Filled(Bar.Min,FVector2D(Bar.Min.X+Edge,Bar.Max.Y));
+        // The fill grades along its own length: dark at the start, the ink through its body, lit toward the front.
+        P.Shape(Layer+2,LDUIPaint::EShape::Octagon,Filled,0.f,LDUIPaint::FFill::Linear(90.f,{{0.f,Deep},{.62f,Ink.CopyWithNewOpacity(1.f)},{1.f,Lit}}));
+        // A quiet lower shade keeps the inside low-contrast and gives the bar depth.
+        P.Line(Layer+3,FVector2D(Bar.Min.X+1.,Bar.Max.Y-.75),FVector2D(Bar.Min.X+Edge-1.,Bar.Max.Y-.75),FLinearColor(0.f,0.f,0.f,.32f),1.f);
+        // Two slanted sheen bands sweep the fill toward its front, clipped to it.
+        const double Lean=Size.Y*.8;
+        for(const double Lag:{0.,.38})
+        {
+            const double Cycle=FMath::Fmod(Now*(bHeavy?1.35:.95)+Lag,1.);
+            const double Width=Lag==0.?7.:3.;
+            const double Left=Bar.Min.X-Width-Lean+Cycle*(Edge+Width+2.*Lean);
+            const auto Clip=[&](double X){return FMath::Clamp(X,Bar.Min.X+.5,Bar.Min.X+Edge-.5);};
+            TArray<FVector2D> Band{
+                FVector2D(Clip(Left+Lean),Bar.Min.Y+.5),FVector2D(Clip(Left+Lean+Width),Bar.Min.Y+.5),
+                FVector2D(Clip(Left+Width),Bar.Max.Y-.5),FVector2D(Clip(Left),Bar.Max.Y-.5)};
+            if(Band[1].X-Band[0].X>.5||Band[2].X-Band[3].X>.5)
+            {
+                P.Polygon(Layer+3,Band,LDUIPaint::FFill::Linear(90.f,{{0.f,FLinearColor::White.CopyWithNewOpacity(0.f)},
+                    {.5f,FLinearColor::White.CopyWithNewOpacity(Lag==0.?.30f:.18f)},{1.f,FLinearColor::White.CopyWithNewOpacity(0.f)}}));
+            }
+        }
+    }
+    // Engraved quarter notches: a dark cut with a faint lit lip, brighter once the fill passed them.
+    for(const double Quarter:{.25,.5,.75})
+    {
+        const double X=FMath::RoundToDouble(Bar.Min.X+Size.X*Quarter);
+        const bool bPassed=Edge>=X-Bar.Min.X;
+        P.Line(Layer+4,FVector2D(X,Bar.Min.Y+.5),FVector2D(X,Bar.Max.Y-.5),FLinearColor(0.f,0.f,0.f,bPassed?.5f:.7f),1.f);
+        P.Line(Layer+4,FVector2D(X+1.,Bar.Min.Y+1.),FVector2D(X+1.,Bar.Max.Y-1.),FLinearColor::White.CopyWithNewOpacity(bPassed?.22f:.07f),.8f);
+    }
+    // A glass top edge across the whole bar, brighter over the fill.
+    P.Line(Layer+4,FVector2D(Bar.Min.X+1.5,Bar.Min.Y+.6),FVector2D(Bar.Max.X-1.5,Bar.Min.Y+.6),
+        FLinearColor::White.CopyWithNewOpacity(.10f+.16f*Wound),.8f,FLinearColor::White.CopyWithNewOpacity(.04f));
+    // Precision corner clips: lit L marks on the frame's four corners, the leading pair brightening as it nears release.
+    const float ClipAlpha=.55f+.35f*Wound;
+    const double Arm=FMath::Min(5.,Size.X*.08);
     for(const double Way:{-1.,1.})
     {
-        const FVector2D Half(Size.X*.25,Size.Y*.5);
-        const FVector2D Centre=Bar.GetCenter()+FVector2D(Way*(Size.X*.25+16.*T),34.*T*T);
-        const double Turn=FMath::DegreesToRadians(24.*Way*T);
-        const FVector2D X(FMath::Cos(Turn),FMath::Sin(Turn)),Y(-X.Y,X.X);
-        const auto Piece=[&](double Grow)
-        {
-            const FVector2D A=X*(Half.X+Grow),B=Y*(Half.Y+Grow);
-            return TArray<FVector2D>{Centre-A-B,Centre+A-B,Centre+A+B,Centre-A+B};
-        };
-        const float Fade=float(1.-T*T);
-        P.Polygon(Layer,Piece(1.5),LDUIPaint::FFill::Solid(LDBroadcast::Ink.CopyWithNewOpacity(Fade)));
-        P.Polygon(Layer+1,Piece(0.),LDUIPaint::FFill::Solid(LDBroadcast::LiveRed.CopyWithNewOpacity(Fade)));
+        const double X=Way<0.?Bar.Min.X-1.5:Bar.Max.X+1.5;
+        const FLinearColor ClipInk=(Way<0.?Lit:FMath::Lerp(Lit,FLinearColor::White,Wound*.6f)).CopyWithNewOpacity(Way<0.?ClipAlpha:ClipAlpha*(.6f+.4f*Wound));
+        P.Stroke(Layer+5,{FVector2D(X-Way*Arm,Bar.Min.Y-1.5),FVector2D(X,Bar.Min.Y-1.5),FVector2D(X,Bar.Min.Y+Size.Y*.45)},ClipInk,1.2f);
+        P.Stroke(Layer+5,{FVector2D(X-Way*Arm,Bar.Max.Y+1.5),FVector2D(X,Bar.Max.Y+1.5),FVector2D(X,Bar.Max.Y-Size.Y*.45)},ClipInk,1.2f);
     }
+    // The breathing blade front: a soft glow, a lit blade a little taller than the bar and its white core.
+    if(Edge>2.)
+    {
+        const float Rate=bHeavy?3.6f:2.4f;
+        const float Breath=.5f+.5f*FMath::Sin(float(Now*UE_DOUBLE_TWO_PI*Rate));
+        const double FrontX=Bar.Min.X+Edge;
+        const FBox2D Blade(FVector2D(FrontX-2.,Bar.Min.Y-1.5),FVector2D(FrontX+.5,Bar.Max.Y+1.5));
+        P.Halo(Layer+4,LDUIPaint::EShape::Rounded,Blade,1.f,Lit.CopyWithNewOpacity(.25f+.3f*Breath+.35f*Wound*Wound+(bHeavy?.1f:0.f)),3.f+2.f*Breath);
+        P.Shape(Layer+5,LDUIPaint::EShape::Rounded,Blade,1.f,LDUIPaint::FFill::Linear(180.f,{{0.f,FLinearColor::White},{.5f,Lit},{1.f,FLinearColor::White}}));
+        P.Line(Layer+6,FVector2D(FrontX-.75,Bar.Min.Y-1.),FVector2D(FrontX-.75,Bar.Max.Y+1.),FLinearColor::White,1.f);
+    }
+}
+void LDHudNext::PaintCastRelease(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,double Age,const FLinearColor& Ink)
+{
+    if(Age<0.||Age>=CastReleaseSeconds){return;}
+    const double T=Age/CastReleaseSeconds;
+    const float Flash=float((1.-T)*(1.-T));
+    const FBox2D Frame=LDUIPaint::Grow(Bar,2.f*float(T));
+    P.Shape(Layer,LDUIPaint::EShape::Octagon,Frame,0.f,LDUIPaint::FFill::Linear(90.f,{
+        {0.f,FMath::Lerp(Ink,FLinearColor::White,.5f).CopyWithNewOpacity(.55f*Flash)},{1.f,FLinearColor::White.CopyWithNewOpacity(.95f*Flash)}}));
+    P.Edge(Layer+1,LDUIPaint::EShape::Octagon,LDUIPaint::Grow(Bar,2.f),0.f,FLinearColor::White.CopyWithNewOpacity(Flash),1.2f);
+    P.Halo(Layer,LDUIPaint::EShape::Rounded,Bar,2.f,FMath::Lerp(Ink,FLinearColor::White,.4f).CopyWithNewOpacity(.6f*Flash),2.f+4.f*float(T));
+}
+FLinearColor LDHudNext::CastBarInk(const FLDObservedCastView& Cast)
+{
+    const FLinearColor Read=LDHUDStyle::CastRead;
+    const uint8 Main=LDObservation::MainElementOf(Cast.Elements);
+    return Main!=0?FMath::Lerp(Read,LDHitVfx::ElementTint(Main),.65f).CopyWithNewOpacity(1.f):Read;
+}
+FLinearColor LDHudNext::OwnSkillInk(uint8 Element)
+{
+    switch(Element)
+    {
+    case 1: return LDInk::AimFire.CopyWithNewOpacity(1.f);
+    case 2: return LDInk::AimWater.CopyWithNewOpacity(1.f);
+    case 3: return LDInk::AimShock.CopyWithNewOpacity(1.f);
+    case 4: return LDInk::AimChill.CopyWithNewOpacity(1.f);
+    case 5: return LDInk::AimRot.CopyWithNewOpacity(1.f);
+    default: return LDInk::AimPlain.CopyWithNewOpacity(1.f);
+    }
+}
+FLinearColor LDHudNext::OwnSkillInkOfPacked(uint8 Packed)
+{
+    return OwnSkillInk(LDObservation::MainElementOf(Packed));
 }
 int64 LDHudNext::HeartBeat(double Now,double Period)
 {

@@ -396,6 +396,8 @@ bool FLDActionMotionFamiliesTest::RunTest(const FString& Parameters)
         }
     }
     TestEqual(TEXT("The targeted, flight and self deliveries have a motion of their own"),Own,3);
+    TestTrue(TEXT("An own motion drives the whole body standing and keeps a moving body's legs running"),
+        LDActionMotion::OwnBlendOf(false).Full==1.f&&LDActionMotion::OwnBlendOf(true).Full==0.f&&LDActionMotion::OwnBlendOf(true).Upper==1.f);
     return true;
 }
 

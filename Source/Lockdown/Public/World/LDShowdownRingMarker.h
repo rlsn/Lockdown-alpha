@@ -76,6 +76,14 @@ private:
     UPROPERTY() TObjectPtr<class UNiagaraComponent> PreviewGlow;
     // P3-C: the contested gold double track; the boost pad's runway: the teal chevron decal, its gold under-stroke and the air flow.
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Base;
+    // The circles' look (AAA rings, PO 2026-12-19): the chord rings above keep the layout and every visibility rule but no
+    // longer render; each shown circle is an art decal ring on the ground and a flowing energy wall on its edge.
+    UPROPERTY() TObjectPtr<UDecalComponent> SafeArt;
+    UPROPERTY() TObjectPtr<UDecalComponent> PreviewArt;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> SafeWall;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> PreviewWall;
+    double PreviewRadius = 0;
+    void SyncArt();
     UPROPERTY() TObjectPtr<UDecalComponent> Runway;
     UPROPERTY() TObjectPtr<UDecalComponent> RunwayUnder;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BasePaint;

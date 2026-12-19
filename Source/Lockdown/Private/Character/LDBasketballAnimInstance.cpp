@@ -129,14 +129,20 @@ void ULDBasketballAnimInstance::NativeUninitializeAnimation()
 UAnimSequence* ULDBasketballAnimInstance::OwnClipOf(const TCHAR* Clip)
 {
     const FName Key(Clip);
+#if WITH_DEV_AUTOMATION_TESTS
+    if(bDevSkipLocalOnlyClips&&(FString(Clip).StartsWith(TEXT("MX_"))||FString(Clip).StartsWith(TEXT("PG_")))){return nullptr;}
+#endif
     if(const TObjectPtr<UAnimSequence>* Found=OwnClips.Find(Key)){return *Found;}
-    // QN_ clips are tracked; MX_ clips are Mixamo, local-only (not redistributable), so a checkout without the local store
-    // keeps the family motion for that skill and says so once.
-    const bool bLocalOnly=FString(Clip).StartsWith(TEXT("MX_"));
-    const FString Folder=bLocalOnly?TEXT("/Game/ThirdParty/Fab/Mixamo/Hooper"):TEXT("/Game/Lockdown/Art/Characters/hooper/Quaternius/Hooper");
+    // QN_ clips are tracked; MX_ clips are Mixamo and PG_ clips Paragon (Fab Standard), both local-only (not
+    // redistributable), so a checkout without the local store keeps the fallback motion for that skill and says so once.
+    const bool bMixamo=FString(Clip).StartsWith(TEXT("MX_"));
+    const bool bParagon=FString(Clip).StartsWith(TEXT("PG_"));
+    const bool bLocalOnly=bMixamo||bParagon;
+    const FString Folder=bParagon?TEXT("/Game/ThirdParty/Fab/_Adapted/Paragon"):bMixamo?TEXT("/Game/ThirdParty/Fab/Mixamo/Hooper")
+        :TEXT("/Game/Lockdown/Art/Characters/hooper/Quaternius/Hooper");
     const FString Path=FString::Printf(TEXT("%s/%s.%s"),*Folder,Clip,Clip);
     UAnimSequence* Loaded=bLocalOnly&&!FPackageName::DoesPackageExist(Folder/Clip)?nullptr:LoadObject<UAnimSequence>(nullptr,*Path);
-    if(!Loaded&&bLocalOnly){UE_LOG(LogTemp,Display,TEXT("LD_SKILL_MOTION_LOCAL_ONLY %s is not installed (Mixamo store); the skill keeps its family motion."),Clip);}
+    if(!Loaded&&bLocalOnly){UE_LOG(LogTemp,Display,TEXT("LD_SKILL_MOTION_LOCAL_ONLY %s is not installed (Fab local store); the skill keeps its fallback motion."),Clip);}
     else{ensureMsgf(Loaded,TEXT("Skill motion %s is missing; rerun Scripts/ImportSkillAnimations.py"),Clip);}
     OwnClips.Add(Key,Loaded);
     return Loaded;
@@ -152,14 +158,15 @@ void ULDBasketballAnimInstance::Prepare(double Clock,float Speed,float FacingYaw
         // A held still: the clip is the whole base pose at its time; no action, turn or run layer is mixed in.
         BaseSequence=HeldSequence;BaseTime=HeldTime;PreviousSequence=nullptr;BaseBlend=1;
         FullWeight=UpperWeight=ArmWeight=ActionWeight=RunDribbleWeight=0;ActionSequence=nullptr;
-        bNormalizeTurn=false;bThrowing=false;bWasReleased=false;TurnAt=-1;bBallVisible=bShowBall&&!bHeldHideBall;
+        bNormalizeTurn=false;bThrowing=false;bWasReleased=false;bActionReleased=false;TurnAt=-1;bBallVisible=bShowBall&&!bHeldHideBall;
         LastAction=LDBodyMotion::EAction::None;
         if(Ball&&!bBallVisible){Ball->SetHiddenInGame(true);}
         return;
     }
-    // A released ball can finish its local follow-through after the authority cue ends. A cancelled windup cannot
-    // invent a release; prediction's existing retract pose remains in control until it reaches rest.
-    if(Action==LDBodyMotion::EAction::None&&LastAction!=LDBodyMotion::EAction::None&&bWasReleased
+    // A released action can finish its local follow-through after the authority cue ends (the ball's throw, or a skill clip's
+    // own swing that carries no ball). A cancelled windup cannot invent a release; prediction's existing retract pose remains
+    // in control until it reaches rest. Any new action, dash or override takes over at once.
+    if(Action==LDBodyMotion::EAction::None&&LastAction!=LDBodyMotion::EAction::None&&(bWasReleased||bActionReleased)
         &&CurrentAge+Delta<CurrentDuration&&!Override&&!bDash)
     {Action=LastAction;Age=CurrentAge+Delta;Impact=CurrentImpact;Identity=LastActionIdentity;}
     IdleAge=Speed<15?IdleAge+Delta:0;
@@ -188,13 +195,20 @@ void ULDBasketballAnimInstance::Prepare(double Clock,float Speed,float FacingYaw
     {
         const LDActionMotion::EFamily Family=LDActionMotion::FamilyOf(Action==LDBodyMotion::EAction::Attack,StyleStep,StyleDelivery);
         // A skill with a motion of its own plays its clip on the whole body, warped onto the release like the family clips;
-        // the clip carries no ball, so the ball is hidden until the action ends.
-        const LDActionMotion::FOwnMotion* Own=Action==LDBodyMotion::EAction::Cast?LDActionMotion::OwnMotionOf(StyleDelivery):nullptr;
-        UAnimSequence* OwnClip=Own?OwnClipOf(Own->Clip):nullptr;
+        // the clip carries no ball, so the ball is hidden until the action ends. The Paragon windup comes first when the
+        // local store has it.
+        const LDActionMotion::FOwnMotion* Own=nullptr;
+        UAnimSequence* OwnClip=nullptr;
+        if(Action==LDBodyMotion::EAction::Cast)
+        {
+            Own=LDActionMotion::ParagonMotionOf(StyleDelivery);
+            OwnClip=Own?OwnClipOf(Own->Clip):nullptr;
+            if(!OwnClip){Own=LDActionMotion::OwnMotionOf(StyleDelivery);OwnClip=Own?OwnClipOf(Own->Clip):nullptr;}
+        }
         if(OwnClip&&(Action!=LastAction||FMath::Abs(Identity-LastActionIdentity)>LDBodyMotion::SameInstanceSeconds))
         {
             Active.Animation=OwnClip;Active.Start=Own->Start;Active.Release=Own->Release;Active.End=Own->End;Active.bLeftHand=Own->bLeftHand;
-            bWasReleased=false;LastActionIdentity=Identity;TurnAt=-1;
+            bWasReleased=false;bActionReleased=false;LastActionIdentity=Identity;TurnAt=-1;
         }
         else if(Action!=LastAction||FMath::Abs(Identity-LastActionIdentity)>LDBodyMotion::SameInstanceSeconds)
         {
@@ -216,20 +230,22 @@ void ULDBasketballAnimInstance::Prepare(double Clock,float Speed,float FacingYaw
                 if(bShape&&(Choices[I].bLeftHand==Left||&Choices==&Motion->Turns)){Candidates.Add(I);}
             }
             Active=Choices[Candidates.IsEmpty()?0:Candidates[Variation++%Candidates.Num()]];
-            bWasReleased=false;LastActionIdentity=Identity;TurnAt=-1;
+            bWasReleased=false;bActionReleased=false;LastActionIdentity=Identity;TurnAt=-1;
         }
         CurrentAge=Age;CurrentImpact=FMath::Max(Impact,.001f);CurrentDuration=LDBasketballMotion::Duration(Active,CurrentImpact);
+        // The swing passed its release on the presentation clock: its follow-through is owed whatever the ball does.
+        if(Age>=CurrentImpact){bActionReleased=true;}
         ActionSequence=Active.Animation;ActionTime=LDBasketballMotion::SampleTime(Active,Age,CurrentImpact);bLeft=Active.bLeftHand;
         const float BlendIn=FMath::Min(.035f,CurrentImpact*.25f),BlendOut=FMath::Min(.14f,CurrentDuration*.28f);
         ActionWeight=FMath::Min(FMath::SmoothStep(0.f,BlendIn,FMath::Max(Age,0.f)),FMath::SmoothStep(0.f,BlendOut,CurrentDuration-Age));
         LDActionMotion::FBlend Blend=LDActionMotion::BlendOf(Family,Speed>60);
-        if(OwnClip){Blend.Full=1.f;Blend.Upper=0.f;Blend.Arm=0.f;bBallVisible=false;}
+        if(OwnClip){Blend=LDActionMotion::OwnBlendOf(Speed>60);bBallVisible=false;}
         FullWeight=ActionWeight*Blend.Full;UpperWeight=ActionWeight*Blend.Upper;ArmWeight=ActionWeight*Blend.Arm;
         bThrowing=Age>=0&&Age<CurrentDuration;
     }
     else
     {
-        bWasReleased=false;
+        bWasReleased=false;bActionReleased=false;
         if(Speed>80&&FMath::Abs(TurnDelta)>105&&Clock>NextTurnAt)
         {
             Active=Motion->Turns[TurnDelta<0&&Motion->Turns.Num()>1?1:0];
@@ -243,10 +259,23 @@ void ULDBasketballAnimInstance::Prepare(double Clock,float Speed,float FacingYaw
             bNormalizeTurn=true;
         }
         else{TurnAt=-1;}
+        // A held skill aim: the Paragon aiming stance of the armed delivery on the upper body (local store), eased in quickly and
+        // out so a tap never pops; the dribble's run layer gives way to it. Without the store the body keeps its idle.
+        AimWeight=FMath::FInterpConstantTo(AimWeight,bAimHold?1.f:0.f,Delta,1.f/AimBlendSeconds);
+        const TCHAR* AimClip=LDActionMotion::ParagonAimClipOf(AimDelivery);
+        if(!ActionSequence&&AimWeight>0&&AimClip)
+        {
+            if(UAnimSequence* Aim=OwnClipOf(AimClip))
+            {
+                AimTime=Advance(Aim,AimTime,Delta);ActionSequence=Aim;ActionTime=AimTime;
+                UpperWeight=AimWeight*AimUpperWeight;bLeft=false;
+            }
+        }
     }
+    if(Action!=LDBodyMotion::EAction::None||Override||bDash){AimWeight=0;}
     const auto* Run=Motion->Run[0].Animation.Get();
     const float RunWeight=(BaseSequence==Run ? BaseBlend : 0.f)+(PreviousSequence==Run ? 1.f-BaseBlend : 0.f);
-    RunDribbleWeight=(!Override&&!bDash&&Action==LDBodyMotion::EAction::None) ? RunWeight*(1.f-FullWeight) : 0.f;
+    RunDribbleWeight=(!Override&&!bDash&&Action==LDBodyMotion::EAction::None) ? RunWeight*(1.f-FullWeight)*(1.f-AimWeight) : 0.f;
     LastAction=Action;
     if(Ball&&!bBallVisible){Ball->SetHiddenInGame(true);}
 }

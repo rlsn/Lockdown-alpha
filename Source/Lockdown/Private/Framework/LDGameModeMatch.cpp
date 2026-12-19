@@ -316,7 +316,8 @@ FLDAIRegistrationResult ALDGameMode::RegisterAIContender(AController& Controller
     FLDContenderRecord Record;
     Record.Session = Id;
     Record.Kind = ELDContenderKind::OpponentAI;
-    Record.Name = FString::Printf(TEXT("%s %d"), IsVFXTestMode() ? TEXT("假人") : TEXT("AI 对手"), RosterSlot + 1);
+    // The name the lobby showed for this slot (the same ids, the same humans).
+    Record.Name = OpponentAINames(LockedAISlots)[RosterSlot];
     Record.State.Match = MatchContext.Generation;
     RosterOrder.Add(Id);
     Lives.Add(Id);

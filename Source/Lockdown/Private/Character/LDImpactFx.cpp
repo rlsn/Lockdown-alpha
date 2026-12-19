@@ -615,24 +615,7 @@ int32 ULDImpactFxSubsystem::TakeGhostSlot(const USkeletalMeshComponent& Source, 
     if (LiveGhosts.Num() >= MaxGhosts) { ReleaseGhost(0); }
     int32 Slot = INDEX_NONE;
     if (!FreeGhosts.IsEmpty()) { Slot = FreeGhosts.Pop(EAllowShrinking::No); }
-    else
-    {
-        auto* Copy = NewObject<UPoseableMeshComponent>(LayerHost, NAME_None, RF_Transient);
-        Copy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Copy->SetGenerateOverlapEvents(false);
-        Copy->SetCanEverAffectNavigation(false);
-        Copy->SetCastShadow(false);
-        Copy->bReceivesDecals = false;
-        Copy->SetUsingAbsoluteLocation(true);
-        Copy->SetUsingAbsoluteRotation(true);
-        Copy->SetUsingAbsoluteScale(true);
-        Copy->SetHiddenInGame(true);
-        Copy->RegisterComponent();
-        // A pooled copy ticks only while it is shown; registration activated its tick.
-        Copy->SetComponentTickEnabled(false);
-        Slot = GhostSlots.Add(Copy);
-        GhostPaints.Add(UMaterialInstanceDynamic::Create(GhostMaterial, this));
-    }
+    else { Slot = AddGhostSlot(); }
     UPoseableMeshComponent* Copy = GhostSlots[Slot];
     UMaterialInstanceDynamic* Paint = PaintOf(Slot, Ghosts.bShell);
     if (!IsValid(Copy) || !Paint) { return INDEX_NONE; }
@@ -1291,10 +1274,19 @@ void ULDImpactFxSubsystem::WarmGhost(const USkeletalMeshComponent& Source)
 {
     EnsureLoaded();
     const UObject* Asset = Source.GetSkinnedAsset();
-    Bodies.AddUnique(&Source);
     if (!FApp::CanEverRender() || !Asset || WarmedMeshes.Contains(Asset) || !LoadLayerAssets() || GhostSlots.Num() >= MaxGhosts) { return; }
     WarmedMeshes.Add(Asset);
     // One hidden copy with the ghost material: its PSOs precache at registration, and the slot serves the first dash.
+    const int32 Slot = AddGhostSlot();
+    UPoseableMeshComponent* Copy = GhostSlots[Slot];
+    UMaterialInstanceDynamic* Paint = GhostPaints[Slot];
+    Copy->SetSkinnedAssetAndUpdate(Source.GetSkinnedAsset());
+    for (int32 Index = 0; Index < Copy->GetNumMaterials(); ++Index) { Copy->SetMaterial(Index, Paint); }
+    FreeGhosts.Add(Slot);
+}
+
+int32 ULDImpactFxSubsystem::AddGhostSlot()
+{
     auto* Copy = NewObject<UPoseableMeshComponent>(LayerHost, NAME_None, RF_Transient);
     Copy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Copy->SetGenerateOverlapEvents(false);
@@ -1306,12 +1298,11 @@ void ULDImpactFxSubsystem::WarmGhost(const USkeletalMeshComponent& Source)
     Copy->SetUsingAbsoluteScale(true);
     Copy->SetHiddenInGame(true);
     Copy->RegisterComponent();
+    // A pooled copy ticks only while it is shown; registration activated its tick.
     Copy->SetComponentTickEnabled(false);
-    UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(GhostMaterial, this);
-    Copy->SetSkinnedAssetAndUpdate(Source.GetSkinnedAsset());
-    for (int32 Index = 0; Index < Copy->GetNumMaterials(); ++Index) { Copy->SetMaterial(Index, Paint); }
-    FreeGhosts.Add(GhostSlots.Add(Copy));
-    GhostPaints.Add(Paint);
+    const int32 Slot = GhostSlots.Add(Copy);
+    GhostPaints.Add(UMaterialInstanceDynamic::Create(GhostMaterial, this));
+    return Slot;
 }
 
 UStaticMesh* ULDImpactFxSubsystem::PropMesh(LDSliceVfx::EMesh Mesh)

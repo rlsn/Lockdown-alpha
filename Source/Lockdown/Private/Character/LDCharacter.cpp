@@ -78,18 +78,23 @@ ALDCharacter::ALDCharacter(const FObjectInitializer& ObjectInitializer)
     CameraArm->bDoCollisionTest = false;
     Camera->SetupAttachment(CameraArm);
     Camera->FieldOfView = LDCamera::FieldOfView;
-    Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
-    Camera->PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
-    Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-    Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
-    Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
-    Camera->PostProcessSettings.AutoExposureBias = 0.0f;
-    Camera->PostProcessSettings.bOverride_AutoExposureMinBrightness = true;
-    Camera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = true;
-    Camera->PostProcessSettings.AutoExposureMinBrightness = 1.0f;
-    Camera->PostProcessSettings.AutoExposureMaxBrightness = 1.0f;
+    LDCamera::ApplyFixedExposure(Camera->PostProcessSettings);
     Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
     Camera->PostProcessSettings.MotionBlurAmount = 0;
+}
+
+void LDCamera::ApplyFixedExposure(FPostProcessSettings& Settings)
+{
+    Settings.bOverride_AutoExposureMethod = true;
+    Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+    Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+    Settings.AutoExposureApplyPhysicalCameraExposure = false;
+    Settings.bOverride_AutoExposureBias = true;
+    Settings.AutoExposureBias = 0.0f;
+    Settings.bOverride_AutoExposureMinBrightness = true;
+    Settings.bOverride_AutoExposureMaxBrightness = true;
+    Settings.AutoExposureMinBrightness = 1.0f;
+    Settings.AutoExposureMaxBrightness = 1.0f;
 }
 
 bool ALDCharacter::ConfigureDemoMovement(const FLDDemoContentSnapshot& Content, FString& Error)
@@ -110,6 +115,8 @@ bool ALDCharacter::ConfigureDemoMovement(const FLDDemoContentSnapshot& Content, 
     }
     auto* Movement = CastChecked<ULDCharacterMovementComponent>(GetCharacterMovement());
     GetCapsuleComponent()->SetCapsuleSize(Capsule.GetCapsuleRadius(), Capsule.GetCapsuleHalfHeight());
+    // A reshape broadcasts no move: the step's body list (LDBodyNear) reads this capsule live from here on.
+    Movement->NoteBodyMoved();
     Movement->NavAgentProps.AgentRadius = Capsule.GetCapsuleRadius();
     Movement->NavAgentProps.AgentHeight = Capsule.GetCapsuleHalfHeight() * 2;
     Movement->MaxWalkSpeed = float(NativeSpeed);

@@ -25,6 +25,8 @@ class UDataTable;
 class UImage;
 class UProgressBar;
 class ULDPaintLayer;
+class ALDAimDecalsActor;
+namespace LDAimDecal { struct FMark; }
 class USizeBox;
 class UOverlay;
 class ULDCommandButton;
@@ -41,6 +43,7 @@ class ULDDevTestPanel;
 struct FLDDevTestResult;
 class FLDDemoContentSnapshot;
 struct FLDDemoContentDefinitions;
+struct FLDCombatOwnerView;
 class UTexture2D;
 
 // One own status as painted over the own overhead bars (ULDWorldLabels): its tone rim, glyph (shown without an imported
@@ -211,6 +214,12 @@ public:
     void SampleReadModel();
     // Always rebuilds (probes that change what the HUD shows and read it back at once).
     void RefreshReadModel();
+#if WITH_DEV_AUTOMATION_TESTS
+    // DEV captures: pins the scoreboard open as its button does, and reads back whether the combat presentation left the
+    // screen (no scoreboard or blur shade, no status row or status mark); Why names what stayed.
+    void DevPinScoreboard(bool bPinned);
+    bool DevCombatPresentationClear(FString& Why) const;
+#endif
     bool ToggleArtPerformance();
 #if WITH_DEV_AUTOMATION_TESTS
     TConstArrayView<LDHUD::FEventLine> VisibleEventFeed() const;
@@ -221,6 +230,20 @@ public:
     bool PointerOverUI(bool bAllowMinimapHover=false) const;
     // Called by the hit-test-invisible world layer, below the HUD's panels.
     void PaintWorldPreviews(const FGeometry& Geometry,FSlateWindowElementList& Elements,int32 Layer) const;
+    // This frame's aim decals (the same preview geometry the screen lines take), for ALDAimDecalsActor's tick before the scene draws.
+    void CollectAimMarks(TArray<LDAimDecal::FMark>& Out) const;
+    // The aim decals are laid and render: the ground passes leave their marks to them.
+    bool AimDecalsLive() const;
+    // The element (0..5) an own Q/W/E casts with (LDHUD::OwnSkillElement): its one colour everywhere (LDHudNext::OwnSkillInk).
+    uint8 OwnEntryElement(ELDCombatEntry Entry) const;
+    // The element of the own skill cast last (its ActionEntry while it ran): an own landing or flight whose public view carries
+    // no elements takes it, so a skill keeps its colour from its aim to its landing.
+    uint8 RecentOwnCastElement() const;
+    mutable uint8 LastOwnCastElement=0;
+#if WITH_DEV_AUTOMATION_TESTS
+    // Review captures: marks laid with this frame's (a monster's cone warning shown on demand).
+    TArray<LDAimDecal::FMark> DevAimMarks;
+#endif
     TArray<FSlateRect> WorldLabelReservedAreas(const FGeometry& PaintGeometry) const;
     // The own status marks over the own overhead bars, empty while the band is hidden. Brush(Index) is the mark's picture,
     // null without an imported icon (the glyph stands in). The world layer reports the absolute rects it painted them at.
@@ -283,6 +306,17 @@ private:
     // #225 DEV probe reads the rendered HUD rows.
     friend class FLDDemoOpponentProbe;
     bool bFrozenForTeardown=false;
+    // The aim preview's ground decals: a local carrier actor of their own (a controller is hidden, so its decals never render),
+    // spawned by NativeTick and stamped in its own tick from CollectAimMarks.
+    TWeakObjectPtr<ALDAimDecalsActor> AimDecals;
+    void ReleaseAimDecals();
+    // The world preview pass: with Elements it paints the screen lines (and, while the decals do not render, their marks as
+    // lines); with Marks it only collects the decal marks. Both take the same geometry from the same state.
+    void WorldPreviews(const FGeometry* Geometry,FSlateWindowElementList* Elements,int32 Layer,TArray<LDAimDecal::FMark>* Marks) const;
+    // The combat presentation leaves the screen with play (Results, Lobby, a closed band): the scoreboard and its blur shade, the
+    // status row over the band and its siblings, and every list they paint from.
+    void LeaveCombatPresentation();
+    friend class FLDHUDLeaveCombatPresentationTest;
     UPROPERTY() TObjectPtr<UBorder> NetSpikePanel;
     UPROPERTY() TObjectPtr<UTextBlock> NetSpikeText;
     double NetSpikeTickAt=-1., NetSpikeBadSince=-1., NetSpikeGoodSince=-1.;
@@ -720,7 +754,7 @@ private:
     // The final field's top-centre broadcast spine (LDHUD::TurfBar, P3-A: one 36 px line), painted by PaintMoments; the live
     // hotspot's name and countdown to its next trigger at its right end (empty without one).
     LDHUD::FTurfBarView TurfBarView;
-    // The field's one goal on the same spine and ground arrow (RefreshFieldGuide): the nearest open contest point, else the
+    // The field's one goal on the same spine (RefreshFieldGuide): the nearest open contest point, else the
     // nearest camp the own build beats. Shown only in a field segment with the field guide on.
     LDHUD::FTurfBarView GuideBarView;
     const LDHUD::FTurfBarView& SpineView() const {return TurfBarView.bShown?TurfBarView:GuideBarView;}
@@ -863,9 +897,15 @@ private:
     {
         FVector Foot=FVector::ZeroVector,Aim=FVector::ZeroVector,At=FVector::ZeroVector;
         double ReachCm=-1.;
+        // The registered map holds no standable ground back along this cast: a fanned landing the authority drops (LandFanSpots).
+        bool bNoGround=false;
     };
     mutable FLandingMemo AimLanding,LineLanding,TapLanding;
+    // 天女散花: the fanned landings after the aimed one, for the held aim and the quick tap's mark.
+    mutable TArray<FLandingMemo,TInlineAllocator<4>> FanAimLandings,FanTapLandings;
     FVector LegalLandingOf(FLandingMemo& Memo,const class ALDCharacter& Self,const FVector& Foot,const FVector& Aim,double ReachCm) const;
+    void FanLandingsOf(TArray<FLandingMemo,TInlineAllocator<4>>& Memos,const class ALDCharacter& Self,const FVector& Foot,const FVector& Landing,
+        const struct FLDCombatEntryView& Source,TArray<FVector,TInlineAllocator<4>>& Out) const;
     TWeakObjectPtr<class UAudioComponent> RimLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
@@ -1030,10 +1070,6 @@ private:
     FBox2D ExplainBox=FBox2D(ForceInit);
     // The TurfBar as last painted (absolute), so world labels keep off it; cleared whenever the bar is not shown.
     mutable FBox2D TurfBarAbsolute=FBox2D(ForceInit);
-    // The basic attack's range ring shows only while an attackable unit is within 1.2x the range (combat HUD review §8); it
-    // fades over RangeRingFade from when that last changed (local real time).
-    mutable bool bRangeRingNear=false;
-    mutable double RangeRingChangedAt=-1.;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
     // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
@@ -1197,6 +1233,37 @@ private:
     void PlayAudioCues(const TArray<ELDAudioCue>& Cues);
     // ---- Read model gate (SampleReadModel) ----
     void RebuildReadModel(class ALDPlayerController& PC,const class ALDGameState& GS);
+    void RebuildReadModelSections(class ALDPlayerController& PC,const class ALDGameState& GS);
+    // The action slots' pass of a build (their cooldowns, flashes, presses, shakes and charges, the combo pips and the own
+    // body's knocks): the part of the HUD that moves with time on most samples. It runs in every full build and alone on a
+    // sample whose only reason to rebuild is that this pass was live (SampleReadModel).
+    struct FSlotPassScope
+    {
+        const FLDOwnerState* Owner=nullptr;
+        const FLDCombatOwnerView* OwnCombat=nullptr;
+        const FLDProgressionView* Progression=nullptr;
+        const FLDDemoContentDefinitions* Content=nullptr;
+        bool bOwnMatch=false,bPlaying=false,bAlive=false,bClock=false,bInputSuppressed=false,bDetailsHeld=false,bOwnHit=false;
+        int64 NowMs=0;
+        double UiNow=0.;
+    };
+    // What the full build's hover popup reads of the pass: the hovered slot and its live tooltip.
+    struct FSlotPassOut
+    {
+        FVector2D Pointer=FVector2D(-1,-1);
+        bool bExpandFormula=false;
+        int32 DetailIndex=INDEX_NONE;
+        LDHUD::FActionDetailView DetailView;
+        LDHUD::FLiveSkillTooltip LiveSkillDetail;
+        bool bHasLiveSkillDetail=false;
+    };
+    FSlotPassScope SlotPassScopeOf(class ALDPlayerController& PC,const class ALDGameState& GS,bool bOwnHit) const;
+    void PresentActionSlots(class ALDPlayerController& PC,const FSlotPassScope& Scope,FSlotPassOut& Out);
+    // The last full build's split of its live mark: the slot pass's own, everything else's, and whether a slot was hovered
+    // (its popup is built by the full build only).
+    bool bReadModelSlotsLive=false;
+    bool bReadModelOtherLive=false;
+    bool bReadModelSlotHovered=false;
     // UI-01 (mock B3): after each build, the in-match menu card lets the centre layers step aside (LDHUD::MenuCover).
     void ApplyMenuCover(const class ALDPlayerController& PC);
     // Set while the in-match menu card covers the centre layers; the painted centre moments read it.

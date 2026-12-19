@@ -76,6 +76,8 @@ class LOCKDOWN_API ALDGameMode : public AGameModeBase, public ILDLifeAuthority
 public:
     ALDGameMode();
     virtual bool IsVFXTestMode() const { return false; }
+    // The opponent AI names of Slots against the humans in this room (LDMatchLifecycle::ResolveOpponentAINames).
+    TArray<FString> OpponentAINames(TConstArrayView<FGuid> Slots) const;
     virtual void InitGame(const FString& MapName,const FString& Options,FString& ErrorMessage) override;
     virtual void StartPlay() override;
     virtual void RestartPlayer(AController* NewPlayer) override;
@@ -651,7 +653,6 @@ friend struct FLDChaseAccess;
     TMap<FGuid, FVector> TurfLastFoot;
     // The public carrier markers (emblem serial -> foot), refreshed every LDTurfRush::MarkerRefreshMs.
     TMap<uint64, FVector> TurfMarkerCm;
-    int64 TurfMarkerAtMs = 0;
     // 掏兜: carriers a full pickpocket stack (from Source) knocked down at an instant, settled by the next StepTurfRush.
     struct FLDEmblemKnock { FGuid Carrier; int64 AtMs = 0; FGuid Source; };
     TArray<FLDEmblemKnock> PendingEmblemKnocks;
@@ -884,6 +885,9 @@ friend struct FLDChaseAccess;
     bool ChaseOnSideRoute(const FVector& FootCm) const;
     // Showdown entry: the pads and the routes of the registered final (no pad is fine: 加速带 off).
     void BeginChase(const TArray<FLDTurfGate>& Gates);
+    // Clears the per-match turf transients (feet, deliveries, markers, knocks, shoves, mint rewards, trails); TurfRush itself
+    // is left to the caller, so a final that already began keeps its rush.
+    void ResetTurfTransients();
     // Capture, before the rush steps: the 画地为牢 holds on the gates (FLDTurfBodySample::bZoneHeld) and the 加速带 pads.
     bool StepChaseBeforeRush(const FLDGameplayWritePermit& Permit, int64 AtMs, TArray<FLDTurfBodySample>& Bodies, FString& Error);
     // After the rush stepped: the carriers' overheat (its faster emblem life) and their sonar pings (the public markers).

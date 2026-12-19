@@ -1,4 +1,5 @@
 #include "UI/LDWorldLabels.h"
+#include "UI/LDAimDecals.h"
 #include "UI/LDUIInks.h"
 #include "UI/LDWorkshop.h"
 #include "UI/LDWorldProject.h"
@@ -197,7 +198,6 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
         Label.ShieldFraction=float(Unit.ShieldBar)/float(LDObservation::ShieldBarFull);
     }
     Label.Handle=Unit.Handle;
-    if((Unit.HitFlags&LDObservation::ShieldBroken)!=0&&Unit.RecentHitId.IsValid()){Label.BreakHitId=Unit.RecentHitId;}
     // The same parts as the target card's status line (LDHUD::ObservedCard), so both read alike.
     for(const FLDObservedStatus& Status:Unit.Statuses)
     {
@@ -870,23 +870,17 @@ namespace
         LDCastLook::FDangerTerms Danger;
         FVector ObserverFoot = FVector::ZeroVector;
         bool bObserver = false;
+        // The aim decals carry the own ground warnings (LDWorldLabels::CollectOwnGroundMarks): no outline for them here.
+        bool bOwnDecals = false;
 
         void Path(TArrayView<const FVector> Points, const FLinearColor& Color, float Thickness, bool bClipToSight = false) const
         {
-            const FLinearColor LineInk = LDWorldIndicatorStyle::Ink(Color);
             TArray<FVector2f> Run;
             if (Points.Num() > 2) { Run.Reserve(Points.Num()); }
             const FVector2D Min(-6., -6.), Max = Geometry.GetLocalSize() + FVector2D(6., 6.);
             const auto Flush = [&]()
             {
-                if (Run.Num() > 1)
-                {
-                    const FLinearColor Edge(.025f, .032f, .047f, Color.A * .66f);
-                    FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Run, ESlateDrawEffect::None, Edge, true,
-                        (Thickness + 1.55f) * LDWorldIndicatorStyle::StrokeScale);
-                    FSlateDrawElement::MakeLines(Elements, Layer + 1, Geometry.ToPaintGeometry(), Run, ESlateDrawEffect::None, LineInk, true,
-                        Thickness * LDWorldIndicatorStyle::StrokeScale);
-                }
+                LDWorldIndicatorStyle::BandedLines(Elements, Layer, Geometry.ToPaintGeometry(), Run, Color, Thickness);
                 Run.Reset();
             };
             // A segment's end is the next one's start: each point is projected once.
@@ -1115,11 +1109,13 @@ namespace
         const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
         // S6: a windup long enough to read gets a bright caliper closing on the outer frame; they meet at the release.
         const LDHudNext::FCaliper Caliper = LDHudNext::CaliperOf(bHeavy, Tell.WindupSeconds, Tell.Progress);
+        const bool bDecals = bOwn && Ink.bOwnDecals;
         const auto CaliperInk = [&](const FLinearColor& Color)
         { return FMath::Lerp(Color, FLinearColor::White, .45f + .55f * Caliper.Flash).CopyWithNewOpacity(FMath::Min(1.f, Opacity + .2f)); };
         for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(Tell.Cast, LDSliceVfx::ECastPhase::Telegraph, bOwn))
         {
             const FLinearColor Color = (bHeavy ? Danger.Ink : LDSliceVfx::CastInkOf(Layer.Ink, Tell.Cast, LDSliceVfx::FLook())).CopyWithNewOpacity(Opacity);
+            if (bDecals && (Layer.bAlong || Layer.Anchor != LDSliceVfx::ECastAnchor::Hand)) { continue; }
             if (Layer.bAlong)
             {
                 const double Reach = Tell.Cast.ReachCm;
@@ -1192,6 +1188,7 @@ namespace
             Color = FMath::Lerp(Color, LDInk::GroundFlash, float(.18 + .46 * (1. - TimeLeft)));
         }
         const bool bClipToSight = !Effect.bOwn;
+        if (Ink.bOwnDecals && (Effect.bOwn || Effect.Look == ELook::ConeWarning)) { return; }
         const float Thickness = Remaining > 0. ? 2.3f : 1.75f;
         if (Effect.Look == ELook::LineWarning || Effect.Look == ELook::Road || Effect.Look == ELook::CordonTape)
         {
@@ -1264,7 +1261,7 @@ namespace
         }
 
         Ink.Occluders = Occluders;
-        if (OwnBody && OwnBody->Body && OwnBody->Body->CanShowImpact())
+        if (OwnBody && OwnBody->Body && OwnBody->Body->CanShowImpact() && !Ink.bOwnDecals)
         {
             FVector Feet = OwnBody->PresentedLocation() - FVector(0, 0, OwnBody->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
             FVector Floor;
@@ -1285,6 +1282,109 @@ namespace
             }
             for (const ALDPointerFeedback::FRing& Mark : Rings) { Ink.Ring(Mark); }
         }
+    }
+}
+
+void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FLDDemoContentDefinitions* Content,TArray<LDAimDecal::FMark>& Out)
+{
+    const FLDOwnerState& Own=PC.OwnerState;
+    if(Own.LifePhase!=ELDLifePhase::Alive){return;}
+    // The windup: the same layers PaintWindup outlines, brightening as the release nears.
+    const ALDCharacter* OwnBody=Cast<ALDCharacter>(PC.GetPawn());
+    // The own feet's standing ring (the roster's ink washed), as PaintGroundIndicators drew it.
+    if(OwnBody&&OwnBody->Body&&OwnBody->Body->CanShowImpact())
+    {
+        FVector Feet=OwnBody->PresentedLocation()-FVector(0,0,OwnBody->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+        FVector Floor;
+        if(LDCreationGround::GroundNear(*OwnBody->GetWorld(),Feet,Floor)){Feet.Z=Floor.Z;}
+        LDAimDecal::FMark Mark;Mark.Kind=LDAimDecal::EKind::Foot;Mark.At=Feet;Mark.RadiusCm=62.f;Mark.Strength=.5f;
+        Mark.Ink=FMath::Lerp(ULDHumanoidVisualComponent::ContenderTint(OwnBody->PresentationKey),LDInk::RosterWash,.28f).CopyWithNewOpacity(.85f);
+        Out.Add(Mark);
+    }
+    ULDHumanoidVisualComponent::FGroundWindup Tell;
+    if(OwnBody&&OwnBody->Body&&OwnBody->Body->ReadGroundWindup(Tell)&&Tell.ComboStep==0)
+    {
+        // The own skill being cast (the authority's ActionEntry) gives its one colour; the public cast's elements otherwise.
+        const uint8 CastElement=PC.HUDUI&&PC.CombatView.ActionEntry!=ELDCombatEntry::None?PC.HUDUI->OwnEntryElement(PC.CombatView.ActionEntry)
+            :LDObservation::MainElementOf(Tell.Cast.Elements);
+        const FVector Feet=Tell.Feet+FVector(0,0,3);
+        const float Progress=FMath::Clamp(Tell.Progress,0.f,1.f);
+        for(const LDSliceVfx::FCastLayer& Layer:LDSliceVfx::CastLayers(Tell.Cast,LDSliceVfx::ECastPhase::Telegraph,true))
+        {
+            if((!Layer.bAlong&&Layer.Anchor==LDSliceVfx::ECastAnchor::Hand)||Layer.Width<=1.){continue;}
+            LDAimDecal::FMark Mark;
+            // The skill's one colour, as its aim showed it (never the faction's or a layer's own ink).
+            Mark.Ink=LDHudNext::OwnSkillInk(CastElement).CopyWithNewOpacity(.75f+.25f*Progress);
+            Mark.Pulse=.6f*Progress;
+            Mark.At=Feet;
+            Mark.RadiusCm=float(Layer.Width);
+            if(Layer.bAlong)
+            {
+                if(Tell.Cast.ReachCm<=1.f){continue;}
+                Mark.Kind=LDAimDecal::EKind::Corridor;
+                Mark.Along=Tell.Forward;
+                Mark.LengthCm=Tell.Cast.ReachCm;
+            }
+            Out.Add(Mark);
+        }
+    }
+    // The own shots in flight: each landing (or line) the ground pass would outline, brightening toward its touchdown.
+    const ALDWorldViewRelay* Relay=PC.LocalView();
+    const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
+    const FLDWorldView* Frame=Read.Frame&&Read.Status==ELDObservedViewStatus::Current&&Read.Frame->MatchGeneration==Own.Match&&Read.Frame->ObserverLife==Own.Life?Read.Frame:nullptr;
+    if(!Frame){return;}
+    // A living Boss stands in its slow dark-gold pulse (B3): a steady inner ring and a swelling, fading outer one.
+    for(const FLDObservedUnitView& Unit:Frame->Units)
+    {
+        const FLDDemoMonsterDefinition* Monster=Content&&!Unit.bPeddler&&!Unit.bRestDummy?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
+            {return M.NativeId==Unit.CreatureId;}):nullptr;
+        const bool bBoss=(Monster&&Monster->Tier==ELDDemoCampTier::Boss)||(Unit.Kind!=ELDObservedUnitKind::Contender&&Unit.CreatureId==uint8(ELDDemoMonsterId::MonsterDean));
+        if(!bBoss||Unit.Health.CurrentP2==0){continue;}
+        const FVector2f Pulse=LDWorldLabels::BossPulse(FPlatformTime::Seconds());
+        const FLinearColor DarkGold(.62f,.44f,.10f,1.f);
+        LDAimDecal::FMark Mark;Mark.Kind=LDAimDecal::EKind::Foot;Mark.At=FVector(Unit.FeetCm)+FVector(0,0,3);
+        Mark.RadiusCm=float(LDWorldLabels::BossRingCm);Mark.Ink=DarkGold.CopyWithNewOpacity(.75f);
+        Out.Add(Mark);
+        Mark.RadiusCm=float(LDWorldLabels::BossRingCm+LDWorldLabels::BossRingSwellCm*Pulse.X);Mark.Ink=DarkGold.CopyWithNewOpacity(Pulse.Y);Mark.Strength=.5f;
+        Out.Add(Mark);
+    }
+    using ELook=ELDObservedProjectileLook;
+    for(const FLDObservedProjectileView& Projectile:Frame->Projectiles)
+    {
+        FLDObservedProjectileView Effect;
+        double Remaining;
+        FLinearColor Color;
+        if(!Relay->ReadGroundIndicator(Projectile.Handle,Effect,Remaining,Color)||Effect.RadiusCm<=1.f){continue;}
+        const bool bCone=Effect.Look==ELook::ConeWarning;
+        if(!Effect.bOwn&&!bCone){continue;}
+        const double TimeLeft=FMath::Clamp(Remaining,0.,1.);
+        LDAimDecal::FMark Mark;
+        // An own landing is the skill's one colour from its elements (never the own-effect green blend); a cone warning keeps
+        // its threat ink.
+        const uint8 OwnElement=LDObservation::MainElementOf(Effect.Elements)!=0?LDObservation::MainElementOf(Effect.Elements)
+            :PC.HUDUI?PC.HUDUI->RecentOwnCastElement():uint8(0);
+        Mark.Ink=(Effect.bOwn&&!bCone?LDHudNext::OwnSkillInk(OwnElement):Color).CopyWithNewOpacity(Remaining>0.?.92f:.8f);
+        Mark.Pulse=Remaining>0.?float(.5*(1.-TimeLeft)):0.f;
+        Mark.RadiusCm=Effect.RadiusCm;
+        const FVector Centre=FVector(Effect.PositionCm);
+        if(bCone)
+        {
+            const double Heading=FMath::DegreesToRadians(double(Effect.Heading)*360./65536.);
+            Mark.Kind=LDAimDecal::EKind::Cone;Mark.At=Centre;Mark.Along=FVector(FMath::Cos(Heading),FMath::Sin(Heading),0.);
+            Mark.HalfAngleDeg=Effect.AngleDegrees*.5f;
+        }
+        else if(Effect.Look==ELook::LineWarning||Effect.Look==ELook::Road||Effect.Look==ELook::CordonTape)
+        {
+            const double Heading=FMath::DegreesToRadians(double(Effect.Heading)*360./65536.);
+            const FVector Forward(FMath::Cos(Heading),FMath::Sin(Heading),0.);
+            if(Effect.LengthCm<=1.f){continue;}
+            Mark.Kind=LDAimDecal::EKind::Corridor;
+            Mark.At=Effect.Look==ELook::LineWarning?Centre:Centre-Forward*(Effect.LengthCm*.5);
+            Mark.Along=Forward;
+            Mark.LengthCm=Effect.LengthCm;
+        }
+        else{Mark.At=Centre;}
+        Out.Add(Mark);
     }
 }
 
@@ -1309,6 +1409,7 @@ void ULDWorldLabels::ForgetUnits() const
     UnitSeenAt.Reset();
     UnitFolds.Reset();
     TargetShown.Invalidate();
+    OwnCastShare=-1.f;OwnCastReleasedAt=-1.;OwnCastBarAt=-1.;
 }
 
 int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
@@ -1355,6 +1456,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         GroundInk.ObserverFoot = MarkerBody->GetActorLocation();
         GroundInk.bObserver = true;
     }
+    GroundInk.bOwnDecals = PC->HUDUI && PC->HUDUI->AimDecalsLive();
     PaintGroundIndicators(GroundInk, *PC, MarkerBody);
     auto Culled=[&Size](float X,float Y)
     {
@@ -1941,15 +2043,47 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FBox2D ReadBar(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+ContenderBarWidth,ReadTop+CastReadHeight));
                 const float Wound=bHasServerMs?Windup.Windup(NowServerMs):-1.f;
                 const double SnapAge=Windup.At>=0.?UiNow-Windup.At:-1.;
+                // A new life (or match) starts with no bar, no flash and the authority's release as already seen.
+                const FLDCombatCueFacts& OwnCues=Combat.Cues;
+                if(OwnCastMatch!=Own.Match||OwnCastLife!=Own.Life)
+                {
+                    OwnCastMatch=Own.Match;OwnCastLife=Own.Life;
+                    OwnCastShare=-1.f;OwnCastReleasedAt=-1.;OwnCastBarAt=-1.;OwnCastReleaseSeen=OwnCues.ReleasedAtMs;
+                }
+                // The bar takes the running cast's element ink and heavy breath (its public Commit mark) from the own body's
+                // public windup look, as another body's bar reads them.
+                FLinearColor OwnInk=LDHUDStyle::CastRead;
+                bool bOwnHeavy=false;
+                if(const ULDHumanoidVisualComponent* OwnLook=OwnCharacter?OwnCharacter->FindComponentByClass<ULDHumanoidVisualComponent>():nullptr)
+                {
+                    ULDHumanoidVisualComponent::FGroundWindup Tell;
+                    if(OwnLook->ReadGroundWindup(Tell)){OwnInk=LDHudNext::OwnSkillInk(PC->HUDUI&&PC->CombatView.ActionEntry!=ELDCombatEntry::None
+                ?PC->HUDUI->OwnEntryElement(PC->CombatView.ActionEntry):LDObservation::MainElementOf(Tell.Cast.Elements));bOwnHeavy=LDCastLook::Marks(Tell.Cast,LDCastLook::Commit);}
+                }
+                // The authority released a skill (not a basic) while the bar was up a moment ago: it flashes once. A dash cancel
+                // releases nothing, so its snap never flashes.
+                const bool bNewRelease=OwnCues.ReleasedAtMs!=OwnCastReleaseSeen;
+                OwnCastReleaseSeen=OwnCues.ReleasedAtMs;
+                if(bNewRelease&&OwnCues.ReleasedAtMs>0&&!OwnCues.bReleasedBasic&&OwnCastBarAt>=0.&&UiNow-OwnCastBarAt<.35)
+                {OwnCastReleasedAt=UiNow;OwnCastBarAt=-1.;}
                 if(Wound>=0.f)
                 {
-                    Box(1,FVector2f(BarLeft-1.5f,float(ReadTop)-1.5f),FVector2f(ContenderBarWidth+3.f,CastReadHeight+3.f),WorldOuterRim);
-                    Box(2,FVector2f(BarLeft,float(ReadTop)),FVector2f(ContenderBarWidth,CastReadHeight),LDHUDStyle::BarTrack);
-                    Box(3,FVector2f(BarLeft,float(ReadTop)),FVector2f(ContenderBarWidth*Wound,CastReadHeight),LDHUDStyle::CastRead);
-                    if(const float Edge=ContenderBarWidth*Wound;Edge>2.f){Box(5,FVector2f(BarLeft+Edge-2.f,float(ReadTop)-1.5f),FVector2f(2.5f,CastReadHeight+3.f),FLinearColor::White);}
-                    ReachBottom=FMath::Max(ReachBottom,float(ReadBar.Max.Y)+1.5f);
+                    // Hand-built like the broadcast plates (LDHudNext::PaintCastBar, VFX.md §1).
+                    LDHudNext::PaintCastBar(Fx(),Base+1,ReadBar,Wound,OwnInk,UiNow,bOwnHeavy);
+                    OwnCastShare=Wound;OwnCastInk=OwnInk;OwnCastBarAt=UiNow;
+                    ReachBottom=FMath::Max(ReachBottom,float(ReadBar.Max.Y)+2.f);
                 }
-                else if(SnapAge>=0.&&SnapAge<LDHudNext::CastSnapSeconds){LDHudNext::PaintCastSnap(Fx(),Base+3,ReadBar,SnapAge);}
+                else if(SnapAge>=0.&&SnapAge<LDHudNext::CastSnapSeconds)
+                {LDHudNext::PaintCastSnap(Fx(),Base+3,ReadBar,SnapAge);OwnCastShare=-1.f;OwnCastBarAt=-1.;OwnCastReleasedAt=-1.;}
+                else
+                {
+                    OwnCastShare=-1.f;
+                    if(OwnCastReleasedAt>=0.&&UiNow-OwnCastReleasedAt<LDHudNext::CastReleaseSeconds)
+                    {
+                        LDHudNext::PaintCastRelease(Fx(),Base+3,ReadBar,UiNow-OwnCastReleasedAt,OwnCastInk);
+                        ReachBottom=FMath::Max(ReachBottom,float(ReadBar.Max.Y)+2.f);
+                    }
+                }
             }
             float BestCCFrac=0.f;FString BestCCName;
             for(const FLDCombatStatusView& St:Combat.Statuses)
@@ -2143,6 +2277,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         // A cast in its windup: the read bar's share (-1: none) and the cast's name under it.
         float CastFrac=-1.f;
         FString CastName;
+        // The cast's bar ink (LDHudNext::CastBarInk) and whether it is a heavy (Commit) windup.
+        FLinearColor CastInk=LDHUDStyle::CastRead;
+        bool bCastHeavy=false;
         // 免疫 / 抵抗 tag beside the bar (LDObservation::EBodyEvent; 0 none).
         uint8 BodyEvent=0;
         float CCFrac=0.f;
@@ -2264,6 +2401,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 if(AgeMs<double(Unit.ActionCueImpactDelayMs))
                 {
                     Entry.CastFrac=float(FMath::Clamp(AgeMs/double(Unit.ActionCueImpactDelayMs),0.,1.));
+                    Entry.CastInk=LDHudNext::CastBarInk(Unit.ActionCast);Entry.bCastHeavy=LDCastLook::Marks(Unit.ActionCast,LDCastLook::Commit);
                 }
             }
             // A windup cut off before its release (LDWorldLabels::CastCutOff) breaks its bar where it stood.
@@ -2343,7 +2481,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FVector UnitFeet=Centre-FVector(0.,0.,88.);
                 const double UnitHeightCm=bContender?176.:WorldLabelHeadroomCm(Label)+48.;
                 const double UnitRadiusCm=bContender?38.:44.;
-                if(bBossLabel&&Unit.Health.CurrentP2!=0)
+                if(bBossLabel&&Unit.Health.CurrentP2!=0&&!(PC->HUDUI&&PC->HUDUI->AimDecalsLive()))
                 {
                     // B3: the living Boss stands in a slow dark-gold pulse: a steady inner band and a swelling, fading outer one.
                     const FVector2f Pulse=LDWorldLabels::BossPulse(UiNow);
@@ -2805,41 +2943,20 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {
                 // The cast's read bar under the bars, its name centred under it (replaces the cast-name float).
                 const float ReadTop=BarTop+TotalInnerH+1.5f+CastReadGap;
-                Box(1,FVector2f(BarLeft-1.5f,ReadTop-1.5f),FVector2f(Dim.X+3.f,CastReadHeight+3.f),WorldOuterRim);
-                Box(2,FVector2f(BarLeft,ReadTop),FVector2f(Dim.X,CastReadHeight),LDHUDStyle::BarTrack);
-                Box(3,FVector2f(BarLeft,ReadTop),FVector2f(Dim.X*Entry.CastFrac,CastReadHeight),LDHUDStyle::CastRead);
-                if(const float Filled=Dim.X*Entry.CastFrac;Filled>2.f)
-                {
-                    // The fill's leading edge is lit.
-                    LDFx::Band(Fx(),Base+4,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Filled,ReadTop+CastReadHeight)),1.f,16.f,LDInk::Light(.9f),false);
-                    Box(5,FVector2f(BarLeft+Filled-2.f,ReadTop-1.5f),FVector2f(2.5f,CastReadHeight+3.f),FLinearColor::White);
-                }
+                LDHudNext::PaintCastBar(Fx(),Base+1,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Dim.X,ReadTop+CastReadHeight)),
+                    Entry.CastFrac,Entry.CastInk,UiNow,Entry.bCastHeavy);
                 const FVector2f NameExt=LDRingPaint::MeasureKept(Entry.CastName,CastFont);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(NameExt,FSlateLayoutTransform(FVector2f(CentreX-NameExt.X*.5f,ReadTop+CastReadHeight+1.5f))),
                     Entry.CastName,CastFont,ESlateDrawEffect::None,Faded(LDHUDStyle::CastRead));
             }
             else if(Entry.BrokenAge>=0.f)
             {
-                // Cut off: the bar turns live red where it stood, cracks in two and its halves fall away.
+                // Cut off: the bar breaks along a slanted seam, its halves redden and fall away (LDHudNext::PaintCastSnap).
                 const float Fall=FMath::Clamp(Entry.BrokenAge/float(LDWorldLabels::CastBreakSeconds),0.f,1.f),Sink=Fall*Fall;
+                const float ReadTop=BarTop+TotalInnerH+1.5f+CastReadGap;
+                LDHudNext::PaintCastSnap(Fx(),Base+1,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Dim.X,ReadTop+CastReadHeight)),
+                    double(Fall)*LDHudNext::CastSnapSeconds*.999);
                 const TGuardValue<float> FadeGuard(LabelFade,LabelFade*(1.f-Sink));
-                const float ReadTop=BarTop+TotalInnerH+1.5f+CastReadGap,Filled=Dim.X*FMath::Clamp(Entry.BrokenFrac,0.f,1.f);
-                const float Seam=FMath::Clamp(Filled*.6f,Dim.X*.2f,Dim.X*.7f),Apart=1.5f+5.f*Fall;
-                const auto Piece=[&](float From,float To,float Shift,float Drop)
-                {
-                    const FVector2f PieceAt(BarLeft+From+Shift,ReadTop+Drop);
-                    Box(1,PieceAt-FVector2f(1.5f,1.5f),FVector2f(To-From+3.f,CastReadHeight+3.f),WorldOuterRim);
-                    Box(2,PieceAt,FVector2f(To-From,CastReadHeight),LDHUDStyle::BarTrack);
-                    if(Filled>From){Box(3,PieceAt,FVector2f(FMath::Min(To,Filled)-From,CastReadHeight),LDBroadcast::LiveRed);}
-                };
-                Piece(0.f,Seam,-Apart,9.f*Sink);
-                Piece(Seam,Dim.X,Apart,15.f*Sink);
-                if(Fall<.5f)
-                {
-                    const FVector2f SeamAt(BarLeft+Seam,ReadTop);
-                    const TArray<FVector2f> Crack{SeamAt+FVector2f(2.f,-5.f),SeamAt+FVector2f(-2.f,1.f),SeamAt+FVector2f(2.f,4.f),SeamAt+FVector2f(-2.f,CastReadHeight+5.f)};
-                    FSlateDrawElement::MakeLines(E,Base+5,G.ToPaintGeometry(),Crack,ESlateDrawEffect::None,Faded(FLinearColor::White),true,2.f);
-                }
                 const FVector2f NameExt=LDRingPaint::MeasureKept(Entry.CastName,CastFont);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(NameExt,FSlateLayoutTransform(FVector2f(CentreX-NameExt.X*.5f,ReadTop+CastReadHeight+1.5f+9.f*Sink))),
                     Entry.CastName,CastFont,ESlateDrawEffect::None,Faded(LDBroadcast::LiveRed));

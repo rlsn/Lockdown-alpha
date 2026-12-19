@@ -513,6 +513,10 @@ struct FLDCombatEntryView
     UPROPERTY() float AreaRadiusCm=0.f;
     UPROPERTY() float ZoneRadiusCm=0.f;
     UPROPERTY() float ProjectileRadiusCm=0.f;
+    // 天女散花 on a ground release: its landings (projectile_fan's count, 0 without a fan) and the fan's whole angle; the held
+    // aim previews each landing by the authority's own spread (LDGroundFan::Spots).
+    UPROPERTY() uint8 GroundFanCount=0;
+    UPROPERTY() float GroundFanAngleDegrees=0.f;
     UPROPERTY() int64 MomentumCostP2=0;
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).

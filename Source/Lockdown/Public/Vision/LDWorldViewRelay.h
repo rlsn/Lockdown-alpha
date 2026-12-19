@@ -16,6 +16,7 @@ class ALDPlayerController;
 class ALDRecoveryOrbMarker;
 class UTexture2D;
 class UMaterialInstanceDynamic;
+class UDecalComponent;
 class FLDDemoContentSnapshot;
 struct FLDLocalGroundFog;
 struct FLDCreationFootprint;
@@ -352,6 +353,12 @@ private:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Skirt;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Fence;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SkirtTint;
+    // A plain flight's energy orb (the owner's NS_Electric_Orb) instead of a chalk cylinder, and a look's outline as art decals
+    // (its rim, its inner ring or its cone) instead of cube chords (AAA look, PO 2026-12-19).
+    UPROPERTY() TObjectPtr<class UNiagaraComponent> CoreOrb;
+    UPROPERTY() TObjectPtr<UDecalComponent> OutlineArt;
+    UPROPERTY() TObjectPtr<UDecalComponent> InnerArt;
+    void ShowCoreOrb(bool bShow);
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FenceTint;
     bool bFenceShown=false;
     float FenceRadius=-1.f;
