@@ -625,12 +625,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
             AddSection(Tree,Content,TEXT("施法"));
-            // Quick cast (on by default): < 0.18s tap casts immediately toward the pointer; >= 0.18s hold shows preview and casts on release.
-            AddRow(Tree,Content,TEXT("快速施法"),TEXT("短按不足 0.18 秒立即施放；按住显示预览，松开施放"),
+            // Quick cast (on by default): a tap under ALDPlayerController::QuickCastHoldPreviewSeconds casts on release toward the pointer;
+            // a longer hold shows the preview and casts on release.
+            AddRow(Tree,Content,TEXT("快速施法"),FString::Printf(TEXT("短按不足 %.2f 秒松开即施放；按住显示预览，松开施放"),ALDPlayerController::QuickCastHoldPreviewSeconds),
                 MakeSwitch(TEXT("ToggleQuickCast"),[this](){ChangePreference([](auto& S){S.bQuickCast=!S.bQuickCast;});}));
             // Auto attack after cast (on by default): a completed Q/W cast order continues with an ordinary attack order.
             AddRow(Tree,Content,TEXT("施法后自动攻击"),TEXT("对单位技能打其目标；地面/方向技能打施法前的目标"),
                 MakeSwitch(TEXT("ToggleAutoAttackAfterCast"),[this](){ChangePreference([](auto& S){S.bAutoAttackAfterCast=!S.bAutoAttackAfterCast;});}));
+            // 自施技能长按预览 (off by default): off, a self skill fires on its key press; on, holding shows its range and release fires.
+            AddRow(Tree,Content,TEXT("自施技能长按预览"),TEXT("关闭时自施技能按下即发；开启后按住显示范围，松开施放"),
+                MakeSwitch(TEXT("ToggleSelfCastHold"),[this](){ChangePreference([](auto& S){S.bSelfCastHold=!S.bSelfCastHold;});}));
             // P1-B 地面投掷超射程规则: what a ground skill clicked beyond its range does; the aim preview shows the same rule.
             auto* Overreach=Tree->ConstructWidget<UHorizontalBox>();
             for(const FOverreachOption& Option:OverreachOptions)
@@ -880,6 +884,7 @@ void ULDControlsPanel::PopulatePreferences()
     const auto& Applied=*PC->Controls;
     SetSwitch(TEXT("ToggleQuickCast"),Applied.GetQuickCast());
     SetSwitch(TEXT("ToggleAutoAttackAfterCast"),Applied.GetAutoAttackAfterCast());
+    SetSwitch(TEXT("ToggleSelfCastHold"),Applied.GetSelfCastHold());
     SetSwitch(TEXT("ToggleEdgePan"),Applied.bEdgePan);
     SetSwitch(TEXT("ToggleStartFollow"),Applied.bStartFollowing);
     SetSwitch(TEXT("ToggleNetworkDiagnostics"),Applied.bShowNetworkDiagnostics);
@@ -1095,8 +1100,8 @@ void ULDControlsPanel::AskReset()
         Scope=FString::Printf(TEXT("总音量 %d%%、音乐 %d%%、音效 %d%%、界面 %d%%、环境 %d%%。"),FMath::RoundToInt(100*Defaults->MasterVolume),FMath::RoundToInt(100*Defaults->MusicVolume),
             FMath::RoundToInt(100*Defaults->SfxVolume),FMath::RoundToInt(100*Defaults->UiVolume),FMath::RoundToInt(100*Defaults->AmbienceVolume));break;
     case ECategory::Controls:
-        Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s，地面技能超射程 %s。"),OnOff(Defaults->bQuickCast),
-            OnOff(Defaults->bAutoAttackAfterCast),*ULDControlSettings::GroundOverreachLabel(Defaults->GroundOverreach));break;
+        Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s，自施技能长按预览 %s，地面技能超射程 %s。"),OnOff(Defaults->bQuickCast),
+            OnOff(Defaults->bAutoAttackAfterCast),OnOff(Defaults->bSelfCastHold),*ULDControlSettings::GroundOverreachLabel(Defaults->GroundOverreach));break;
     case ECategory::Camera:
         Scope=FString::Printf(TEXT("镜头距离 %.1f 米、边缘平移 %s、开局镜头跟随 %s、镜头平移速度 %.1f 米/秒。"),
             Defaults->Zoom/100.f,OnOff(Defaults->bEdgePan),OnOff(Defaults->bStartFollowing),Defaults->CameraPanCmPerSec/100.f);break;

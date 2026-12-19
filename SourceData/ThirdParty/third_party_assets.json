@@ -846,6 +846,147 @@
       ]
     },
     {
+      "id": "fab-paragon-gideon",
+      "name": "Paragon: Gideon",
+      "author": "Epic Games",
+      "domains": [
+        "animation"
+      ],
+      "source": {
+        "kind": "fab",
+        "url": "https://www.fab.com/",
+        "acquired": "2026-12-18"
+      },
+      "license": {
+        "name": "Fab Standard",
+        "agreement": "Fab EULA (current at claim)"
+      },
+      "rights": {
+        "acquisition_cost": "free",
+        "commercial_use": "yes",
+        "ai_input": "forbidden (Fab ToS 3.3(i): inputs; clips chosen and processed by name with deterministic scripts only)",
+        "ai_training": "forbidden",
+        "public_source_redistribution": "no (Fab EULA 5a)",
+        "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
+      },
+      "storage": "local-only",
+      "engine_versions": "5.8",
+      "original_path": "Content/ThirdParty/Fab/Paragon/Source/ParagonGideon",
+      "adapted_paths": [
+        "Content/ThirdParty/Fab/_Adapted/Paragon"
+      ],
+      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Gideon_<clip> (ground aim hold). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent.",
+      "files": [
+        "Animations/Cosmic_Rift_Targeting.uasset"
+      ],
+      "status": "installed"
+    },
+    {
+      "id": "fab-paragon-dekker",
+      "name": "Paragon: Dekker",
+      "author": "Epic Games",
+      "domains": [
+        "animation"
+      ],
+      "source": {
+        "kind": "fab",
+        "url": "https://www.fab.com/",
+        "acquired": "2026-12-18"
+      },
+      "license": {
+        "name": "Fab Standard",
+        "agreement": "Fab EULA (current at claim)"
+      },
+      "rights": {
+        "acquisition_cost": "free",
+        "commercial_use": "yes",
+        "ai_input": "forbidden (Fab ToS 3.3(i): inputs; clips chosen and processed by name with deterministic scripts only)",
+        "ai_training": "forbidden",
+        "public_source_redistribution": "no (Fab EULA 5a)",
+        "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
+      },
+      "storage": "local-only",
+      "engine_versions": "5.8",
+      "original_path": "Content/ThirdParty/Fab/Paragon/Source/ParagonDekker",
+      "adapted_paths": [
+        "Content/ThirdParty/Fab/_Adapted/Paragon"
+      ],
+      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Dekker_<clip> (direction aim hold and ranged windup). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent.",
+      "files": [
+        "Animations/Ability_Q_V2_Targeting_Loop.uasset",
+        "Animations/Ability_Q_V2.uasset"
+      ],
+      "status": "installed"
+    },
+    {
+      "id": "fab-paragon-crunch",
+      "name": "Paragon: Crunch",
+      "author": "Epic Games",
+      "domains": [
+        "animation"
+      ],
+      "source": {
+        "kind": "fab",
+        "url": "https://www.fab.com/",
+        "acquired": "2026-12-18"
+      },
+      "license": {
+        "name": "Fab Standard",
+        "agreement": "Fab EULA (current at claim)"
+      },
+      "rights": {
+        "acquisition_cost": "free",
+        "commercial_use": "yes",
+        "ai_input": "forbidden (Fab ToS 3.3(i): inputs; clips chosen and processed by name with deterministic scripts only)",
+        "ai_training": "forbidden",
+        "public_source_redistribution": "no (Fab EULA 5a)",
+        "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
+      },
+      "storage": "local-only",
+      "engine_versions": "5.8",
+      "original_path": "Content/ThirdParty/Fab/Paragon/Source/ParagonCrunch",
+      "adapted_paths": [
+        "Content/ThirdParty/Fab/_Adapted/Paragon"
+      ],
+      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Crunch_<clip> (self cast and close heavy windup). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent.",
+      "files": [
+        "Animations/Cast.uasset",
+        "Animations/Ability_GutPunch.uasset"
+      ],
+      "status": "installed"
+    },
+    {
+      "id": "fab-cobalt-vfx-starter",
+      "name": "FREE Cobalt VFX Starter: 12 Stylized Spell Effects, SFX & Icons",
+      "author": "Cobalt (see listing)",
+      "domains": [
+        "vfx"
+      ],
+      "source": {
+        "kind": "fab",
+        "url": "https://www.fab.com/",
+        "acquired": "2026-12-18"
+      },
+      "license": {
+        "name": "Fab Standard",
+        "agreement": "Fab EULA (current at claim)"
+      },
+      "rights": {
+        "acquisition_cost": "free",
+        "commercial_use": "yes",
+        "ai_input": "allowed per the listing (user-reported 2026-12-18); systems bound by path only",
+        "ai_training": "forbidden",
+        "public_source_redistribution": "no (Fab EULA 5a: no sharing or resale of the source files)",
+        "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
+      },
+      "storage": "local-only",
+      "engine_versions": "5.8",
+      "original_path": "Content/ThirdParty/Fab/CobaltVFXStarter",
+      "adapted_paths": [],
+      "modifications": "Moved unchanged to /Game/ThirdParty/Fab/CobaltVFXStarter. Windup gathers and short-cast release novas (ULDHumanoidVisualComponent::UpdateWindup) bind NS_CVX_Holy_Healing_Aura_* and NS_CVX_Holy_Holy_Nova_* by the skill's one colour (Seraph blue: no element, water, chill; Radiant gold: fire, electric; Dawn green: rot only) by soft path; the local hands' charge binds NS_CVX_Arcane_Twinkle_Hit_Ethereal / _Ruby and NS_CVX_Nature_Thorn_Explosion_Toxic the same way; those systems reference no Sound assets, so the pack's bundled SFX never play (VFX.md section 0 rule 4); absent, casts show no gather or nova and log LD_WINDUP_FX_LOCAL_ONLY once. The aim indicator (ALDAimDecalsActor) binds T_CVX_BeamFlow (corridor flow), one cell of T_CVX_P_Rings_2x2 and of T_CVX_P_Halos_2x2 (decal rings on the hit radius) and the Dawn aura by soft path, each optional (tracked _LevelUpSpawn textures stand in); the airdrop, showdown circles and flight outlines take the same ring cell. Crafted skill faces (skill bar, workshop) bind Icons/ICO_* by soft path (LDUIIcons::PaintedSkillIcon: ground Void_Black_Hole_Eclipse / Fire_Meteor_Classic / Water_Tsunami_Moonlit / Lightning_Lightning_Strike_Storm / Water_Tsunami_Lagoon / Nature_Thorn_Explosion_Toxic, self Holy_Holy_Nova_Radiant and element variants, flights Arcane_Arcane_Missiles_Arcane / Fire_Fireball_Classic / Lightning_Chain_Lightning_Storm and variants, targeted Earth_Boulder_Amethyst and variants); absent, the tracked icons stay.",
+      "status": "installed"
+    },
+    {
       "id": "sketchfab-monsters",
       "name": "Sketchfab street monsters (Biker, Gangster Dealer Musculo, Street Gangster, Thugs, Employee, Bodyguard)",
       "author": "artrobot, EntropyNine, PropShop, DJMaesen, dotflare, Teabrew (see SketchfabMonsters/LICENSE.txt)",

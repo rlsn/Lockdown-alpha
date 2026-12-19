@@ -6,6 +6,7 @@
 class UTexture2D;
 struct FLDDemoContentParameters;
 struct FLDDemoEffectDefinition;
+struct FLDObservedCastView;
 enum class ELDDemoElement : uint8;
 
 // The combat HUD's second set of answers (ui-next-20): the own control's big mark, the incoming heavy cast at the screen's
@@ -135,8 +136,9 @@ namespace LDHudNext
         float Share=0.f;
         // True in the view that shows it.
         bool Observe(const FLDCombatOwnerView& View,double Seconds);
-        // The running own skill windup's share at NowMs; negative without one or for one too short to read.
-        static constexpr int64 MinShownMs=200;
+        // The running own skill windup's share at NowMs; negative without one or for one too short to read (a 127 ms self Q
+        // still shows).
+        static constexpr int64 MinShownMs=110;
         float Windup(int64 NowMs) const;
     private:
         struct FSeen
@@ -148,9 +150,26 @@ namespace LDHudNext
             bool bKnown=false;
         } Last;
     };
-    inline constexpr double CancelWordSeconds=1.,CancelFlashSeconds=.32,CastSnapSeconds=.42;
-    // A head cast bar broken in two: its halves redden, fall apart and turn as they fade.
+    inline constexpr double CancelWordSeconds=1.,CancelFlashSeconds=.32,CastSnapSeconds=.42,CastReleaseSeconds=.24;
+    // A head cast bar broken in two along a slanted seam: its halves redden, fall apart and turn as they fade, sparks
+    // leaving the seam.
     LOCKDOWN_API void PaintCastSnap(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,double Age);
+    // A head cast bar in its windup (Share 0..1), hand-built like the broadcast plates (VFX.md §1): a chamfered two-tone
+    // metal frame with lit corner clips, engraved quarter notches, a fill graded from a dark to a lit Ink, a slanted sheen
+    // sweeping it, a glass top edge and a breathing blade front. bHeavy (a Commit windup) breathes faster and brighter.
+    // Everything stays within 2px of Bar.
+    LOCKDOWN_API void PaintCastBar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,float Share,const FLinearColor& Ink,double Now,bool bHeavy);
+    // The full bar's release: a white flash fading out of the frame over CastReleaseSeconds.
+    LOCKDOWN_API void PaintCastRelease(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,double Age,const FLinearColor& Ink);
+    // A cast's bar ink from its public composition: its main element's broadcast tint softened toward the cast read.
+    LOCKDOWN_API FLinearColor CastBarInk(const FLDObservedCastView& Cast);
+    // The own skill's one colour (PO 2026-12-19 "基础技能需要consistency"): every stage of the local player's own skill takes it,
+    // the held aim (rings, arcs, walls), a tap or self imprint, the windup's ground warning, the own flight's landing, the own
+    // cast bar and the hands' and feet's Cobalt effects. Element 0..5 (ELDDemoElement / ELDDemoSkillElement: none, fire, water,
+    // electric, chill, rot): its element's aim ink, else the plain aim cyan; never the faction green. Opaque (callers fade it).
+    LOCKDOWN_API FLinearColor OwnSkillInk(uint8 Element);
+    // The same from a public elements byte (LDObservation::MainElementOf packing: a cast's or a flight's Elements).
+    LOCKDOWN_API FLinearColor OwnSkillInkOfPacked(uint8 Packed);
 
     // ---- The heart ----
     // Which beat of LDFx::Heartbeat runs at Now: a new number is the moment the double thump sounds.

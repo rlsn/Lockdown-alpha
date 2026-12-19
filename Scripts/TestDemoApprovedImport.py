@@ -537,7 +537,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.CommitDisplaceCm", "cm", "320"), ("COMBAT.PinMinRemainingCm", "cm", "80"), ("COMBAT.PinSec", "ms", ".25"), ("COMBAT.PinImpact", "points", "30"),
             ("COMBAT.PinImpactADRatio", "ratio", ".3"), ("COMBAT.PassivePushKeepFloor", "ratio", ".58"),
             # Phase 2E pre-input tails: a press inside a cooldown's last 0.2 s or a hard control's last 0.25 s waits and fires.
-            ("COMBAT.PreInputCooldownTailSec", "ms", ".2"), ("COMBAT.PreInputControlTailSec", "ms", ".25"),
+            ("COMBAT.PreInputCooldownTailSec", "ms", ".3"), ("COMBAT.PreInputControlTailSec", "ms", ".25"),
             ("COMBAT.ConductRatio", "ratio", "1.5"),
             ("COMBAT.OverloadRatio", "ratio", "1.5"),
             ("COMBAT.MeltRatio", "ratio", "2"),

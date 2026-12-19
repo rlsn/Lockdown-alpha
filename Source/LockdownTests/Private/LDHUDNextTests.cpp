@@ -147,6 +147,12 @@ bool FLDHUDNextDashCancelTest::RunTest(const FString& Parameters)
     View.AsOfMs=30000;Wind();Watch.Observe(View,4.);
     View.AsOfMs=30200;Rest();View.Life=2;View.Entries[1].ReadyAtMs=40000;
     TestTrue(TEXT("A death is none either, and forgets the last one"),!Watch.Observe(View,4.2)&&Watch.At<0.);
+    // A 127 ms self Q first seen 40 ms into its windup still reads, filled from its own start on the authority clock.
+    View.AsOfMs=50040;++View.Revision;View.ActionEntry=ELDCombatEntry::W;View.ActionPhase=ELDCombatPhase::Accepted;++View.ActionToken;
+    View.ActionReleaseAtMs=50127;
+    View.Cues.bActing=true;View.Cues.bActingBasic=false;View.Cues.ActingStartedAtMs=50000;View.Cues.ActingReleaseAtMs=50127;
+    Watch.Observe(View,5.);
+    TestTrue(TEXT("A short windup reads from its authority start"),FMath::IsNearlyEqual(Watch.Windup(50040),40.f/127.f,.001f));
     return true;
 }
 
@@ -379,6 +385,31 @@ bool FLDHUDNextPolishTest::RunTest(const FString& Parameters)
         &&LDHudNext::SlotFlightOrigin(Centre,5,3,300.)==Centre);
     TestTrue(TEXT("An element card flies in its element's colour, a plain one in gold"),LDHudNext::PickInk(ELDDemoElement::Fire,NAME_None)==LDBroadcast::Fire
         &&LDHudNext::PickInk(ELDDemoElement::None,NAME_None)==LDBroadcast::Gold);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNextOwnSkillInkTest,"Lockdown.Rules.HUDNext.OwnSkillInk",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNextOwnSkillInkTest::RunTest(const FString&)
+{
+    // PO 2026-12-19 "基础技能需要consistency": the aim takes OwnSkillInk(its element), the tap and self imprints the same, the
+    // windup's ground and the own cast bar OwnSkillInkOfPacked(the cast's elements), the own landing OwnSkillInkOfPacked(the
+    // flight's elements). One skill reads one colour at every stage.
+    const FLinearColor Plain=LDHudNext::OwnSkillInk(0);
+    FLDObservedCastView Cast;
+    TestTrue(TEXT("A skill without an element is one colour from its aim to its windup and its landing"),
+        LDHudNext::OwnSkillInkOfPacked(Cast.Elements)==Plain&&LDHudNext::OwnSkillInkOfPacked(0)==Plain);
+    TestTrue(TEXT("Without an element it is blue, never green"),Plain.B>=Plain.G&&Plain.B>Plain.R);
+    // The packed byte's main element sits in bits 0..2, others above (LDObservation::MainElementOf).
+    for(const uint8 Element:{uint8(1),uint8(3),uint8(5)})
+    {
+        const uint8 Packed=uint8(Element|(1<<(2+(Element==1?2:1))));
+        TestTrue(FString::Printf(TEXT("Element %d: the aim and the cast read the same colour"),Element),
+            LDHudNext::OwnSkillInkOfPacked(Packed)==LDHudNext::OwnSkillInk(Element)&&LDHudNext::OwnSkillInk(Element)!=Plain);
+    }
+    TestTrue(TEXT("Fire is warm, electric gold, rot green"),LDHudNext::OwnSkillInk(1).R>LDHudNext::OwnSkillInk(1).B
+        &&LDHudNext::OwnSkillInk(3).R>LDHudNext::OwnSkillInk(3).B&&LDHudNext::OwnSkillInk(5).G>LDHudNext::OwnSkillInk(5).B
+        &&LDHudNext::OwnSkillInk(5).G>LDHudNext::OwnSkillInk(5).R);
+    TestTrue(TEXT("Plain, water and chill read apart"),LDHudNext::OwnSkillInk(2)!=Plain&&LDHudNext::OwnSkillInk(4)!=Plain
+        &&LDHudNext::OwnSkillInk(2)!=LDHudNext::OwnSkillInk(4));
     return true;
 }
 #endif

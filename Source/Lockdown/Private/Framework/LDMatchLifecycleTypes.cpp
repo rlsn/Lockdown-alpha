@@ -3,6 +3,38 @@
 #include "Kismet/GameplayStatics.h"
 #include "UI/LDControlSettings.h"
 
+TConstArrayView<const TCHAR*> LDMatchLifecycle::OpponentAINamePool()
+{
+    static const TCHAR* const Pool[] = {
+        TEXT("沈阳虎哥"), TEXT("东北雨姐"), TEXT("东北老蒯"), TEXT("哈尔滨刀哥"), TEXT("杀马特团长"), TEXT("沈阳小亮"), TEXT("沈阳百特曼"), TEXT("东北旋风哥"),
+        TEXT("蛇哥上刀山"), TEXT("爱因斯明"), TEXT("冬泳怪鸽"), TEXT("窃格瓦拉"), TEXT("药水哥刘波"), TEXT("带带大师兄"), TEXT("芜湖大司马"), TEXT("轮椅王电棍"),
+        TEXT("华农兄弟"), TEXT("刑部尚书耿哥"), TEXT("Giao哥"), TEXT("面筋哥"), TEXT("人类高质量男"), TEXT("迷人的郭老师"), TEXT("浑元马老师"), TEXT("九转大肠俞涛"),
+        TEXT("穿山甲特工"), TEXT("卖酒嘎子哥"), TEXT("华强买瓜"), TEXT("杰哥不要"), TEXT("疆域阿力木"), TEXT("背景太假哥"), TEXT("田一名油王"), TEXT("蓝色妖姬"),
+        TEXT("佛山电翰"), TEXT("完颜慧德"), TEXT("闻神闻会军"), TEXT("理塘丁真"), TEXT("峰哥亡命天涯"), TEXT("大冰老师"), TEXT("战鹰二段"), TEXT("退退退掌门"),
+        TEXT("大力王"), TEXT("栓Q哥"), TEXT("我是云南的"), TEXT("恐龙抗狼"), TEXT("一笑倾城秀才"), TEXT("骚猪嫖老师"), TEXT("炫神"), TEXT("贴吧老哥")};
+    return MakeArrayView(Pool);
+}
+
+TArray<FString> LDMatchLifecycle::ResolveOpponentAINames(TConstArrayView<FGuid> AISlots, TConstArrayView<FString> HumanNames, bool bVFXTestMode)
+{
+    TArray<FString> Names;
+    Names.Reserve(AISlots.Num());
+    const TConstArrayView<const TCHAR*> Pool = OpponentAINamePool();
+    for (int32 Slot = 0; Slot < AISlots.Num(); ++Slot)
+    {
+        if (bVFXTestMode) { Names.Add(FString::Printf(TEXT("假人 %d"), Slot + 1)); continue; }
+        const int32 Start = int32(GetTypeHash(AISlots[Slot]) % uint32(Pool.Num()));
+        FString Chosen;
+        for (int32 Step = 0; Step < Pool.Num() && Chosen.IsEmpty(); ++Step)
+        {
+            const FString Candidate = Pool[(Start + Step) % Pool.Num()];
+            if (!HumanNames.Contains(Candidate) && !Names.Contains(Candidate)) { Chosen = Candidate; }
+        }
+        Names.Add(Chosen.IsEmpty() ? FString::Printf(TEXT("AI 对手 %d"), Slot + 1) : Chosen);
+    }
+    return Names;
+}
+
 namespace
 {
     bool ConvertAuthoritySeconds(double Seconds, bool RoundUp, int64& Out, FString& Error)

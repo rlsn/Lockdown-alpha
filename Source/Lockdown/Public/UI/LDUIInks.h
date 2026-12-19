@@ -115,7 +115,8 @@ namespace LDInk
     inline const FLinearColor AimWater=FLinearColor(.24f,.68f,1.f,.85f);
     inline const FLinearColor AimShock=FLinearColor(1.f,.88f,.24f,.88f);
     inline const FLinearColor AimRot=FLinearColor(122.f/255.f,217.f/255.f,58.f/255.f,.82f);
-    inline const FLinearColor AimChill=FLinearColor(.52f,.88f,1.f,.85f);
+    // Chill is a pale ice white-cyan: apart from the plain aim cyan (no element) and the deep water blue.
+    inline const FLinearColor AimChill=FLinearColor(.78f,.96f,1.f,.85f);
     inline const FLinearColor AimDefault=FLinearColor(1.f,.85f,.45f,.9f);
     inline const FLinearColor AimInRange=FLinearColor(.35f,1.f,.45f,.95f);
     inline const FLinearColor AimOutOfRange=FLinearColor(1.f,.35f,.3f,.95f);

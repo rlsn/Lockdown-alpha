@@ -8,7 +8,7 @@
 - UE Listen Server：参与对局的真人房主 + 远程真人 + 服务器 AI，共 8 席；没有 Dedicated Server 与匹配服务。
 - 握手核对 `LDDemoEntry::WireProtocol`、`Config/DefaultGame.ini` 的 `ProjectVersion` 与 `CatalogDigest`，任一不符即拒绝并给出原因。
 - 客户端只发窄意图 RPC，服务器验证权限、写闸与修订后单点提交。房主本地 UI 与远程客户端读同一套只读投影（`OwnerState`、`PublicMatch`、`ALDWorldViewRelay`），Widget 不直调服务器 Director。
-- 房主免准备；调整 AI 数量保留已准备真人的 Ready。非房主意外断线由 `ParkDisconnectedMember` 停泊身体，凭 `LDReconnect` 令牌同进程重连（`ResumeRoomMember`），不能接管他人席位。意外断线先有 `LIFE.DisconnectSettleSec` 清算窗（照常受击、持章即掉、喷漆立刻不算），窗后停泊（`IsContenderParked`：不可选中、不受伤、公开『重连中』），重连原地恢复且不回血。开局后连入的好友进无身体的候补席，跟播一个公开焦点的合法视野，回房时退一个 AI 转为正式席位。
+- 房主免准备；调整 AI 数量保留已准备真人的 Ready。AI 对手的名字（PO 2026-12-19，仅 AI）取自 48 个近十年贴吧整活人物名池（`LDMatchLifecycle::ResolveOpponentAINames`，每个不超过 6 字）：每个 AI 席位从自己席位 ID 的哈希起在池中顺延，跳过本房真人名和前面席位已用的名字，所以大厅与它开出的对局同名、增减 AI 不改其他席位的名字、回房后新席位 ID 自动换一批；特效测试房仍是「假人 N」。非房主意外断线由 `ParkDisconnectedMember` 停泊身体，凭 `LDReconnect` 令牌同进程重连（`ResumeRoomMember`），不能接管他人席位。意外断线先有 `LIFE.DisconnectSettleSec` 清算窗（照常受击、持章即掉、喷漆立刻不算），窗后停泊（`IsContenderParked`：不可选中、不受伤、公开『重连中』），重连原地恢复且不回血。开局后连入的好友进无身体的候补席，跟播一个公开焦点的合法视野，回房时退一个 AI 转为正式席位。
 
 ## 时间线与休息
 

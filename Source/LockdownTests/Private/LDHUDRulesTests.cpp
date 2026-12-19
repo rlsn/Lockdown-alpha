@@ -5528,3 +5528,31 @@ bool FLDHUDFoldBadgeTest::RunTest(const FString& Parameters)
     }
     return true;
 }
+
+// A match that ends with the own shield up and the scoreboard pinned open (Results, then the Lobby): leaving play snaps the board
+// and its full-screen blur shade away, unpins it, hides the status row over the band with the band's other siblings and empties
+// every list they paint from, so neither a blur nor a lit shield icon stays over the room.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDLeaveCombatPresentationTest,"Lockdown.Rules.HUDLeaveCombatPresentation",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDLeaveCombatPresentationTest::RunTest(const FString& Parameters)
+{
+    auto* HUD=NewObject<ULDHUD>();
+    HUD->ScorePanel=NewObject<UBorder>(HUD);HUD->ScoreShade=NewObject<UBorder>(HUD);
+    HUD->BarStatusSpot=NewObject<USizeBox>(HUD);HUD->LifeText=NewObject<UTextBlock>(HUD);
+    for(UWidget* Shown:{static_cast<UWidget*>(HUD->ScorePanel.Get()),static_cast<UWidget*>(HUD->ScoreShade.Get()),
+        static_cast<UWidget*>(HUD->BarStatusSpot.Get()),static_cast<UWidget*>(HUD->LifeText.Get())})
+    {Shown->SetVisibility(ESlateVisibility::HitTestInvisible);}
+    HUD->bBoardPinned=true;HUD->bScoreboardSounded=true;HUD->ScoreHold=LDHUD::EScoreboardHold::Board;
+    LDHUD::FSelfIconView Shield;Shield.Key=TEXT("shield");Shield.Glyph=TEXT("盾");Shield.bPositive=true;
+    HUD->BarStatusItems.Add(Shield);HUD->BarStatusRows.Add({0});HUD->BarStatusLeft.Add(.5f);HUD->BarStatusSecs.Add(TEXT("1"));
+    HUD->BarStatusTextures.Add(nullptr);HUD->BarStatusHits.Add({FSlateRect(0,0,10,10),0});
+    HUD->OwnStatusMarks.AddDefaulted();HUD->OwnStatusHitRects.Add(FSlateRect(0,0,10,10));
+    HUD->LeaveCombatPresentation();
+    TestTrue(TEXT("The scoreboard and its blur shade are gone"),
+        HUD->ScorePanel->GetVisibility()==ESlateVisibility::Collapsed&&HUD->ScoreShade->GetVisibility()==ESlateVisibility::Collapsed);
+    TestTrue(TEXT("The board is unpinned and released"),!HUD->bBoardPinned&&!HUD->bScoreboardSounded&&HUD->ScoreHold==LDHUD::EScoreboardHold::None);
+    TestTrue(TEXT("The status row and the life line over the band hide"),
+        HUD->BarStatusSpot->GetVisibility()==ESlateVisibility::Collapsed&&HUD->LifeText->GetVisibility()==ESlateVisibility::Collapsed);
+    TestTrue(TEXT("No status icon is left to paint"),HUD->BarStatusItems.IsEmpty()&&HUD->BarStatusRows.IsEmpty()&&HUD->BarStatusHits.IsEmpty()
+        &&HUD->BarStatusMotion.IsEmpty()&&HUD->OwnStatusMarks.IsEmpty()&&HUD->OwnStatusHitRects.IsEmpty());
+    return true;
+}

@@ -30,6 +30,10 @@
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameState.h"
 #include "World/LDCaptureMarker.h"
+#include "UI/LDAimDecals.h"
+#include "UI/LDHUDNext.h"
+#include "UI/LDHUD.h"
+#include "Components/DecalComponent.h"
 #include "UObject/UObjectIterator.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Framework/LDDemoEntry.h"
@@ -1151,7 +1155,14 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const bool bCone=Effect.Look==ELook::SpeechCone;
     const bool bBag=Effect.Look==ELook::Bag;
     const bool bWall=Effect.Look==ELook::BagWall;
-    const FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),FLinearColor(.08f,.85f,.6f),.5f)
+    // An own effect leans to the skill's one colour (LDHudNext::OwnSkillInk: its element's, else the plain aim cyan), never green.
+    uint8 OwnElement=LDObservation::MainElementOf(Effect.Elements);
+    if (Effect.bOwn && OwnElement==0)
+    {
+        const auto* Local=GetWorld() ? Cast<ALDPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
+        OwnElement=Local&&Local->HUDUI ? Local->HUDUI->RecentOwnCastElement() : 0;
+    }
+    const FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),LDHudNext::OwnSkillInk(OwnElement),.5f)
         : ObservedEffectColor(Effect.Look);
     if (ShownLook==ELook::SkillProjectile && !bSkillFlight) { Trail->Restart(bFlight); }
     if (!bSkillFlight) { ClearFlightWake(); }
@@ -1168,6 +1179,9 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         Skirt->ClearInstances();
         Trail->SetVisibility(false, true);
         ParticleScale = -1.f;
+        ShowCoreOrb(false);
+        if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(false); }
+        if (IsValid(InnerArt)) { InnerArt->SetVisibility(false); }
         if (bSkillFlight)
         {
             // The proxy is the flight body. Its heading is +X; the authored projectile faces +Y.
@@ -1330,6 +1344,10 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const bool bBodyless=(bDesigned&&!bFlight) || Effect.Look==ELook::FistWind || Effect.Look==ELook::SpeechCone
         || Effect.Look==ELook::ShardBurst || Effect.Look==ELook::CreationBurst;
     Chalk->SetVisibility(!bBodyless);
+    // A plain flight (no prop of its own) is an energy orb, not a cylinder.
+    const bool bPlainFlight=bFlight&&Chalk->GetStaticMesh()==CylinderMesh;
+    if (bPlainFlight) { Chalk->SetVisibility(false); }
+    ShowCoreOrb(bPlainFlight);
     // The accent is a trap's marking while its paper is missing.
     Accent->SetVisibility((Effect.Look==ELook::FlyerArming || Effect.Look==ELook::FlyerArmed) && !Flyer);
     Accent->SetRelativeRotation(FRotator::ZeroRotator);
@@ -1339,7 +1357,35 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     // (The streak is the trail's children, and so are the wake's particles: those stay shown.)
     Trail->SetVisibility(bFlight&&!bDesigned,true);
     if (IsValid(Particles)) { Particles->SetVisibility(true); }
-    if (bFlight) { return; }
+    if (bFlight)
+    {
+        if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(false); }
+        if (IsValid(InnerArt)) { InnerArt->SetVisibility(false); }
+        return;
+    }
+    // The outline as art decals on the ground (the rim on its radius, the inner ring, a cone's sector with its lit sides); the
+    // cube chords below remain only where the art is missing.
+    bool bOutlineArt=false;
+    {
+        UTexture* Cobalt=LDAimDecal::CobaltRingTexture();
+        LDAimDecal::FDecalArt Rim;
+        Rim.Texture=Cobalt ? Cobalt : LDAimDecal::TrackedTexture(TEXT("T_Vfx_Center_Ring02"));
+        Rim.Tile=Cobalt ? .5f : 1.f;
+        Rim.Ink=LDAimDecal::LitInk(Color.CopyWithNewOpacity(1.f));
+        Rim.Opacity=.9f;
+        Rim.Sort=2;
+        const double RimShare=Cobalt ? LDAimDecal::CobaltRingRim : LDAimDecal::RingRimFraction;
+        if (bCone)
+        {
+            Rim.ConeCos=float(FMath::Cos(FMath::DegreesToRadians(double(Effect.AngleDegrees)*.5)));
+            Rim.ConeEdge=1.f;
+        }
+        bOutlineArt=Effect.RadiusCm>1.f&&LDAimDecal::LayDecal(*RootComponent,OutlineArt,Effect.RadiusCm/RimShare,FVector(0,0,2),Rim);
+        const bool bInner=bOutlineArt&&!bCone&&Effect.InnerRadiusCm>1.f
+            &&LDAimDecal::LayDecal(*RootComponent,InnerArt,Effect.InnerRadiusCm/RimShare,FVector(0,0,2),Rim);
+        if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(bOutlineArt); }
+        if (IsValid(InnerArt)) { InnerArt->SetVisibility(bInner); }
+    }
     // Enough segments that a boundary reads as a curve at gameplay zoom.
     constexpr int32 Segments=32;
     const auto Arc=[&](double Radius,double Begin,double Span)
@@ -1353,7 +1399,8 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
             Previous=Next;
         }
     };
-    if (bCone)
+    if (bOutlineArt) {}
+    else if (bCone)
     {
         const double Half=FMath::DegreesToRadians(double(Effect.AngleDegrees)*.5);
         Arc(Effect.RadiusCm,-Half,Half*2);
@@ -2012,6 +2059,9 @@ void ALDObservedProjectileProxy::Park()
     Fence->ClearInstances();
     bFenceShown=false;
     FenceRadius=-1.f;
+    ShowCoreOrb(false);
+    if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(false); }
+    if (IsValid(InnerArt)) { InnerArt->SetVisibility(false); }
     Trail->Restart(false);
     Points.Reset();
     bPlaced=false;
@@ -2025,6 +2075,29 @@ void ALDObservedProjectileProxy::Park()
     bAreaWarning=false;
     ShownRadius=-1;
     ParticleScale=-1.f;
+}
+
+void ALDObservedProjectileProxy::ShowCoreOrb(bool bShow)
+{
+    if (!bShow)
+    {
+        if (IsValid(CoreOrb)) { CoreOrb->DeactivateImmediate(); }
+        return;
+    }
+    if (!FApp::CanEverRender()) { return; }
+    if (!IsValid(CoreOrb))
+    {
+        static TWeakObjectPtr<UNiagaraSystem> Orb;
+        if (!Orb.IsValid()) { Orb=LoadObject<UNiagaraSystem>(nullptr,TEXT("/Game/ElectricFX/Niagara/Electric/NS_Electric_Orb.NS_Electric_Orb")); }
+        if (!Orb.IsValid()) { return; }
+        CoreOrb=NewObject<UNiagaraComponent>(this,NAME_None,RF_Transient);
+        CoreOrb->SetAutoActivate(false);
+        CoreOrb->SetAsset(Orb.Get());
+        CoreOrb->SetupAttachment(RootComponent);
+        CoreOrb->SetRelativeScale3D(FVector(.32));
+        CoreOrb->RegisterComponent();
+    }
+    if (!CoreOrb->IsActive()) { CoreOrb->Activate(true); }
 }
 
 void ALDObservedProjectileProxy::Wake(const FVector& At)

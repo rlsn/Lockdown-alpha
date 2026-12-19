@@ -462,6 +462,7 @@ bool LDCombatSourceRules::ApplyCommitWindow(const FLDDemoContentParameters& Para
     const FLDDemoRational& Displace=Parameters.Grammar.CommitDisplaceCm;
     const double DisplaceCm=Displace.Denominator>0 ? double(Displace.Numerator)/double(Displace.Denominator) : 0.;
     if (!LDCastLook::HeavyMoveOf(Terms.Values,DisplaceCm,Terms.bAceEmpowered).bHeavy) { return false; }
+    Terms.bHeavyCommit=true;
     const int64 WindowMs=CommitWindowMs(Parameters.Grammar,Terms.Target.Mode);
     if (WindowMs<=Terms.WindupMs) { return false; }
     Terms.WindupMs=WindowMs;
@@ -813,6 +814,12 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         {
             View.WallLengthCm=FMath::Max(View.WallLengthCm,int32(FMath::RoundToDouble(
                 GrownBagOf(Effect,Geometry.GrowScale,Terms.WallLengthCap).WholeLengthCm())));
+        }
+        // The first fan row is the one the release spreads with (StartSkillDelivery's FindOp).
+        else if (Effect.GetOp()==ELDDemoEffectOp::ProjectileFan && Target->Mode==ELDDemoTargetMode::GroundPoint && View.GroundFanCount==0)
+        {
+            View.GroundFanCount=uint8(FMath::Clamp(Effect.Count,1,255));
+            View.GroundFanAngleDegrees=float(Cm(Effect.AngleDegrees));
         }
     }
     // The owner's card text reads what this release would do now: its damage factors and its hasted cooldown.

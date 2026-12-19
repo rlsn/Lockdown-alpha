@@ -1656,8 +1656,16 @@ namespace LDHUD
         uint8 Element=0;
         // A completed recipe gives the base icon.
         bool bRecipe=false;
+        // A crafted skill without a recipe: its painted icon in the local store (LDUIIcons::PaintedSkillIcon), shown instead of the
+        // base where installed (ShownIconId).
+        FString PaintedIconId;
     };
+    // The icon a skill face shows: its painted one where the local store has it, else its base.
+    LOCKDOWN_API FString ShownIconId(const FComposedIcon& Icon);
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
+    // The element an own Q/W/E skill casts with (0..5, LDHudNext::OwnSkillInk): its ability's own, else the main element its
+    // installed cards bring (LDCastLook::ElementsOf, as its cast composes it); 0 for none.
+    LOCKDOWN_API uint8 OwnSkillElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // The named recipe the own cards on a Q/W/E skill complete (the one ComposedIcon pictures); null when none or unknown.
     LOCKDOWN_API const FLDDemoRecipeDefinition* SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery

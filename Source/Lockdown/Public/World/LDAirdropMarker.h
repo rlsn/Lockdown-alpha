@@ -5,8 +5,10 @@
 #include "Framework/LDCaptureTypes.h"
 #include "LDAirdropMarker.generated.h"
 
+class UDecalComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UStaticMeshComponent;
 
 // Presentation of the current airdrop (天降外卖, D26 #79): a flat painted ring at the approved AIRDROP.PickupRadiusCm
 // around the public drop point while it is announced, plus the landed prop once it has landed: the catalog's takeaway bag
@@ -57,6 +59,14 @@ private:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Ring;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Crate;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RingPaint;
+    // The look (AAA, PO 2026-12-19): the ring and beacon chords keep their layout and visibility rules but no longer render;
+    // the shown ring is an art decal with an energy wall on its edge, the beacon a light pillar falling from the sky.
+    UPROPERTY() TObjectPtr<UDecalComponent> RingArt;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> RingWall;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Pillar;
+    FLinearColor ArtInk = FLinearColor::White;
+    void SyncArt();
+    static constexpr double PillarRadiusCm = 38.;
     FVector Center = FVector::ZeroVector;
     double Radius = 0;
     uint32 Generation = 0;

@@ -256,10 +256,10 @@ bool LDOrderRules::BlinkRecastReady(int64 BlinkUntilMs, int64 ReadyAtMs, int32 C
 }
 
 LDOrderRules::ESkillPress LDOrderRules::SkillPressStep(bool bHeld, bool bSelf, bool bAimed, bool bFiresOnPress, bool bQuickCast,
-    bool bBlinkReady)
+    bool bBlinkReady, bool bSelfCastHold)
 {
     if (!bHeld || bFiresOnPress) { return ESkillPress::Activate; }
     if ((bSelf || bAimed) && bBlinkReady) { return ESkillPress::Blink; }
-    if (bSelf || (bAimed && bQuickCast)) { return ESkillPress::Hold; }
+    if ((bSelf && bSelfCastHold) || (bAimed && bQuickCast)) { return ESkillPress::Hold; }
     return ESkillPress::Activate;
 }

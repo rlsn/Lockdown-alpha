@@ -5,6 +5,9 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Components/DecalComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "UI/LDAimDecals.h"
 
 ALDAirdropMarker::ALDAirdropMarker()
 {
@@ -17,6 +20,36 @@ ALDAirdropMarker::ALDAirdropMarker()
     Crate->SetupAttachment(Ring);
     Beacon = LDGroundRing::Create(*this, TEXT("Beacon"));
     Beacon->SetupAttachment(Ring);
+    for (UPrimitiveComponent* Chords : {static_cast<UPrimitiveComponent*>(Ring.Get()), static_cast<UPrimitiveComponent*>(Beacon.Get())})
+    {
+        Chords->SetRenderInMainPass(false);
+        Chords->SetRenderInDepthPass(false);
+        Chords->SetCastShadow(false);
+    }
+}
+
+void ALDAirdropMarker::SyncArt()
+{
+    const bool bRing = Ring && Ring->IsVisible() && Radius > 1.;
+    bool bRingShown = false;
+    if (bRing)
+    {
+        UTexture* Cobalt = LDAimDecal::CobaltRingTexture();
+        LDAimDecal::FDecalArt Art;
+        Art.Texture = Cobalt ? Cobalt : LDAimDecal::TrackedTexture(TEXT("T_Vfx_Center_Ring02"));
+        Art.Tile = Cobalt ? .5f : 1.f;
+        Art.Ink = LDAimDecal::LitInk(ArtInk);
+        Art.Opacity = .95f;
+        Art.Sort = 3;
+        bRingShown = LDAimDecal::LayDecal(*Ring, RingArt, Radius / (Cobalt ? LDAimDecal::CobaltRingRim : LDAimDecal::RingRimFraction), FVector(0, 0, 4), Art);
+        LDAimDecal::StandWall(*Ring, RingWall, Radius, 60., LDAimDecal::LitInk(ArtInk) * .4f, .85f, .5f, 2.2f);
+    }
+    if (IsValid(RingArt)) { RingArt->SetVisibility(bRingShown); }
+    if (IsValid(RingWall)) { RingWall->SetVisibility(bRingShown); }
+    // The announced drop: a light pillar falling from the sky onto its landing (the beacon's place and height).
+    const bool bPillar = IsBeaconVisible() && LDAimDecal::StandWall(*Ring, Pillar, PillarRadiusCm, BeaconHeightCm,
+        LDAimDecal::LitInk(ArtInk) * .3f, .6f, -1.2f, 1.6f);
+    if (IsValid(Pillar)) { Pillar->SetVisibility(bPillar); }
 }
 
 bool ALDAirdropMarker::LayBeacon(FString& Error, const FLinearColor& Ink)
@@ -54,6 +87,7 @@ bool ALDAirdropMarker::Build(const FLDAirdropView& View, double RadiusCm, uint32
     if (!LDGroundRing::Paint(*this, *Ring, NewRing, Error)) { return false; }
     RingPaint = NewRing;
     RingPaint->SetVectorParameterValue(TEXT("Tint"), Color());
+    ArtInk = Color();
     UStaticMesh* Mesh = Art->AirdropCrate->Mesh;
     FTransform Placement = Art->AirdropTransform;
     // The catalog's airdrop prop already is the bag: its own footprint transform. Otherwise the bag stands on its footprint centre.
@@ -87,6 +121,7 @@ void ALDAirdropMarker::ShowPhase(ELDAirdropPhase Phase)
     Ring->SetVisibility(bOnGround);
     Crate->SetVisibility(Phase == ELDAirdropPhase::Landed);
     if (Beacon) { Beacon->SetVisibility(Phase == ELDAirdropPhase::Announced && Beacon->GetInstanceCount() > 0); }
+    SyncArt();
 }
 
 bool ALDAirdropMarker::BuildEscort(const FVector& BoxCm, double RadiusCm, uint32 InGeneration, uint64 InSerial, FString& Error)
@@ -102,6 +137,7 @@ bool ALDAirdropMarker::BuildEscort(const FVector& BoxCm, double RadiusCm, uint32
     if (!LDGroundRing::Paint(*this, *Ring, NewRing, Error)) { return false; }
     RingPaint = NewRing;
     RingPaint->SetVectorParameterValue(TEXT("Tint"), EscortColor());
+    ArtInk = EscortColor();
     // Phase 5A: the black box is the catalog's escort case on its footprint centre; without it the airdrop crate stands in.
     UStaticMesh* Mesh = Art->AirdropCrate->Mesh;
     FTransform Placement = Art->AirdropTransform;
@@ -147,6 +183,7 @@ void ALDAirdropMarker::ShowEscortAnnounced(bool bAnnounced)
 {
     if (Beacon) { Beacon->SetVisibility(bAnnounced && Beacon->GetInstanceCount() > 0); }
     if (bAnnounced) { ShowEscortCrate(false); }
+    SyncArt();
 }
 
 FLinearColor ALDAirdropMarker::EscortColor()

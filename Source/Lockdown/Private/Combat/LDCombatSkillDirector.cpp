@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Combat/LDGroundLanding.h"
+#include "Combat/LDGroundFan.h"
 #include "LDPropHits.h"
 #include "Combat/LDDashContactRules.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -55,39 +56,22 @@ namespace LDCombatSkillDetail
     };
 }
 
-void ALDCombatDirector::GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out,
-    TArray<double>* OutYawDeg)
+void ALDCombatDirector::GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, double RangeCm,
+    TArray<FVector>& Out, TArray<double>* OutYawDeg)
 {
-    Out.Reset();
-    if (OutYawDeg) { OutYawDeg->Reset(); }
-    // projectile_fan on a ground release: Count landings at the aimed distance, spread evenly over the fan's angle round the
-    // caster (the aimed one in the middle), as its flights spread on a directional release.
-    const int32 Count=Fan ? FMath::Max(Fan->Count,1) : 1;
-    const double Spread=Fan ? LDCombatSkillDetail::Cm(Fan->AngleDegrees) : 0.;
-    const FVector Throw(Point.X-From.X,Point.Y-From.Y,0.);
-    for (int32 Shot=0; Shot<Count; ++Shot)
-    {
-    const double Yaw=Count>1 ? -Spread*.5+Spread*double(Shot)/double(Count-1) : 0.;
-    const FVector Turned=Throw.RotateAngleAxis(Yaw,FVector::UpVector);
-    Out.Add(FVector(From.X+Turned.X,From.Y+Turned.Y,Point.Z));
-    if (OutYawDeg) { OutYawDeg->Add(Yaw); }
-    }
-    // The aimed landing first (it keeps a previewed landing's key).
-    if (Count>1)
-    {
-    const int32 Middle=(Count-1)/2;
-    Out.Swap(0,Middle);
-    if (OutYawDeg) { OutYawDeg->Swap(0,Middle); }
-    }
+    // projectile_fan on a ground release: Count landings at the aimed distance, spread round the caster over the fan's angle
+    // as wide as the throw is long (LDGroundFan, the HUD's preview too), the aimed one first.
+    LDGroundFan::Spots(From, Point, Fan ? Fan->Count : 1, Fan ? LDCombatSkillDetail::Cm(Fan->AngleDegrees) : 0., RangeCm, Out, OutYawDeg);
 }
 
-bool ALDCombatDirector::LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error) const
+bool ALDCombatDirector::LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error,
+    const FVector* Origin) const
 {
     const UWorld* World=GetWorld();
     const auto* Registry=World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
     const auto* Geometry=Registry ? Registry->GetGeometry() : nullptr;
     const bool bRegistered=Registry && Registry->Enabled() && Geometry && !Geometry->Surfaces.IsEmpty();
-    const FVector Foot=FootOf(Caster);
+    const FVector Foot=Origin ? *Origin : FootOf(Caster);
     const FLDDemoContentSnapshot* Content=Catalog();
     FCollisionShape Capsule;
     if (bRegistered && (!Content || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))) { return false; }
@@ -180,6 +164,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     if (bFlight && !bLandingDelivery) { return true; }
     const auto* Releaser=ActorOf(Body);
     const FVector SelfFoot=Releaser ? FootOf(*Releaser) : FVector::ZeroVector;
+    // A ground point aims from the foot it was accepted at (a light windup may walk on): its point, fan, bags and zone all open
+    // from there, as its preview and its locked landings did.
+    const bool bGroundAim=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery;
+    const FVector AimFoot=bGroundAim && Action.AcceptFootCm.IsSet() ? *Action.AcceptFootCm : SelfFoot;
     FVector Aim=FVector(Action.Direction.X,Action.Direction.Y,0.).GetSafeNormal2D();
     if (Aim.IsNearlyZero() && Releaser) { Aim=Releaser->GetActorForwardVector().GetSafeNormal2D(); }
     const FVector Behind=SelfFoot-Aim*SelfBagBehindCm;
@@ -190,7 +178,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     if (!Releaser) { Error=TEXT("A ground skill lost its releasing body."); return false; }
     // The point a creation stands on: the requested point within reach, a locked target's feet, or where a flight stopped.
     const bool bLocked=Target.Mode==ELDDemoTargetMode::Unit;
-    FVector Point=SelfFoot + FVector(Action.TargetPoint.X-SelfFoot.X, Action.TargetPoint.Y-SelfFoot.Y, 0).GetClampedToMaxSize(GroundReachCm);
+    FVector Point=AimFoot + FVector(Action.TargetPoint.X-AimFoot.X, Action.TargetPoint.Y-AimFoot.Y, 0).GetClampedToMaxSize(GroundReachCm);
     Point.Z=Action.TargetPoint.Z;
     if (bLandingDelivery || bLocked) { Point=Action.TargetPoint; }
     // double_stall: every bag and trap also stands at its caster (a bag just behind it; in front of it for a self release).
@@ -201,6 +189,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     // projectile_fan on a ground release: three landings (GroundFanSpots).
     const FLDDemoEffectDefinition* GroundFan=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery
         ? Op(Values, ELDDemoEffectOp::ProjectileFan) : nullptr;
+    // C-12 / 天女散花: a previewed throw lands on the landings its windup locked and warned, the fanned ones included.
+    const bool bLockedFan=GroundFan && Action.Landing.IsSet() && Action.Landing->FanCentresCm.Num()==Action.Landing->FanKeys.Num();
     // P1-C: the impact and every creation land with the radii their preview and their public look showed (越杀越大 included):
     // the impact's own, a trap's trigger and blast and a bag's or wall's size grow by the same GrowScale (a wall still held
     // to its cap, GrownBagOf).
@@ -218,17 +208,18 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         if (!bDragged)
         {
             const FVector Throw=(Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery) || bLocked
-                ? FVector(Point.X-SelfFoot.X,Point.Y-SelfFoot.Y,0.).GetSafeNormal2D() : FVector::ZeroVector;
+                ? FVector(Point.X-AimFoot.X,Point.Y-AimFoot.Y,0.).GetSafeNormal2D() : FVector::ZeroVector;
             const FVector Facing=Throw.IsNearlyZero() ? Aim : Throw;
             Along=FVector(-Facing.Y,Facing.X,0.);
         }
         const FLDDemoEffectDefinition* Bounce=Op(Values, ELDDemoEffectOp::WallBounce);
         const FLDDemoEffectDefinition* Rebound=Op(Values, ELDDemoEffectOp::PushRebound);
-        // A ground fan lays one at each of its landings, each square to its own throw (a dragged line turns with it).
+        // A ground fan lays one at each of its landings, each square to its own throw (a dragged line turns with it), opened
+        // from the accepting foot as its preview was.
         TArray<FVector> Spots;
         TArray<double> Yaws;
-        GroundFanSpots(SelfFoot, Centre, GroundFan, Spots, &Yaws);
-        if (!LandFanSpots(*Releaser, Spots, &Yaws, Error)) { return false; }
+        GroundFanSpots(AimFoot, Centre, GroundFan, GroundReachCm, Spots, &Yaws);
+        if (!LandFanSpots(*Releaser, Spots, &Yaws, Error, bGroundAim ? &AimFoot : nullptr)) { return false; }
         if (bStall) { Spots.Add(bSelf ? Front : Behind); Yaws.Add(0.); }
         for (int32 SpotIndex=0; SpotIndex < Spots.Num(); ++SpotIndex)
         {
@@ -251,8 +242,16 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         if (!Impact && !Trap) { return true; }
     }
     TArray<FVector> GroundSpots;
-    GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
-    if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error)) { return false; }
+    if (bLockedFan)
+    {
+        GroundSpots.Add(Action.Landing->CentreCm);
+        GroundSpots.Append(Action.Landing->FanCentresCm);
+    }
+    else
+    {
+        GroundFanSpots(bSelf && !bLandingDelivery ? SelfFoot : AimFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundReachCm, GroundSpots);
+        if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error, bGroundAim ? &AimFoot : nullptr)) { return false; }
+    }
     // Lays one ground effect of Shape (the throw's impact, or a trap) at each of Spots.
     const auto Lay=[&](const FLDDemoEffectDefinition& Shape, bool bAsTrap, TConstArrayView<FVector> Spots, int32 Allowed) -> bool
     {
@@ -267,6 +266,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
                 Ground.CentreCm=Action.Landing->CentreCm;
                 Ground.ObservedKey=Action.Landing->ObservedKey;
             }
+            else if (!bAsTrap && bLockedFan && Action.Landing->FanKeys.IsValidIndex(SpotIndex-1))
+            { Ground.ObservedKey=Action.Landing->FanKeys[SpotIndex-1]; }
             // Every other ground effect keeps its own observed key: a crafted release may leave a zone, a tape or a trap under
             // the same effect id, and a 再来一遍 repeat lays its impact without the first release's previewed landing.
             else { Ground.ObservedKey=FGuid::NewGuid(); }

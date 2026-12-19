@@ -497,7 +497,7 @@ void ALDCombatDirector::FillMechanicsTemplate(const FLDDemoAbilityValues& Values
 
 bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
     const FVector& OriginFoot, const FVector& TargetPoint, const FVector& ReleaseDirection, const FGuid& EffectId, uint64 Token,
-    TSharedPtr<FLDCombatCastLedger> CastLedger, FString& Error)
+    TSharedPtr<FLDCombatCastLedger> CastLedger, FString& Error, const FVector* FanOrigin)
 {
     using namespace LDCombatMechanicsDetail;
     ILDLifeAuthority* Mode=Authority();
@@ -644,8 +644,12 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         if (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint && !Zone.bAttach && CasterActor)
         {
             TArray<FVector> Landings;
-            GroundFanSpots(OriginFoot,Zone.CentreCm,FindOp(Values,ELDDemoEffectOp::ProjectileFan),Landings);
-            if (!LandFanSpots(*CasterActor,Landings,nullptr,Error)) { return false; }
+            // The fan opens by the throw against the release reach (U05 eagle stance included), as StartSkillDelivery's.
+            double FanReachCm=Cm(Terms.Target.RangeCm);
+            if (!CastRangeCm(Body,Terms.Target,FanReachCm,Error)) { return false; }
+            const FVector& FanFrom=FanOrigin ? *FanOrigin : OriginFoot;
+            GroundFanSpots(FanFrom,Zone.CentreCm,FindOp(Values,ELDDemoEffectOp::ProjectileFan),FanReachCm,Landings);
+            if (!LandFanSpots(*CasterActor,Landings,nullptr,Error,&FanFrom)) { return false; }
             for (int32 Landing=1; Landing<Landings.Num(); ++Landing)
             {
                 FLDCombatZone Fanned=Zone;

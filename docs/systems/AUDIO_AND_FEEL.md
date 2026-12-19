@@ -116,6 +116,12 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 ## 6. 动画
 
 - 技能动作按投送分族（`LDActionMotion::FamilyOf`）并有投送专属片段（`OwnMotionOf`）；出手帧对齐权威出手，移动中只驱动上身。
+- 本人长按技能瞄准（世界预览已显示、无动作时）上身在 0.06 s 内缓入 Paragon 瞄准预备循环（上身权重 0.88，`LDActionMotion::ParagonAimClipOf`：地面技能用 Gideon `Cosmic_Rift_Targeting`，
+  其余用 Dekker `Ability_Q_V2_Targeting_Loop`），运球的跑动层同时让位；显示的身体转向鼠标瞄准方向（只动表现、胶囊朝向与规则不变，跑动中最多扭 70°），松键或出手即退出；
+  施法动作优先用 Paragon 片段（`ParagonMotionOf`：锁定用 Crunch `Ability_GutPunch`，方向与地面用 Dekker `Ability_Q_V2`，
+  自施用 Crunch `Cast`），没有时退回 `OwnMotionOf`。动作过了出手点（`bActionReleased`）即欠一段完整后摇：权威动作结束后本地照样播完余势，与篮球离手（`bWasReleased`）分开，
+  不加操作锁，新技能、普攻、冲刺或硬控随时接管。Paragon 是 Fab 标准许可，只放本机：`Scripts/ImportParagonAnimations.ps1` 重定向到篮球手骨骼、输出 `/Game/ThirdParty/Fab/_Adapted/Paragon/PG_*`；
+  缺失时记一次 `LD_SKILL_MOTION_LOCAL_ONLY` 并保持原动作。瞄准预备只影响本人，施法片段对所有看得见的身体生效。
 - Quaternius 片段由 `Scripts/ImportSkillAnimations.py`（无头编辑器）重定向到篮球手骨骼：篮球手根骨骼带放大，重定向后要写回根骨骼并按静止骨盆高度换算骨盆位移，否则腿会弯折。
   加片段即改 `CLIPS` 重跑。
 - 本机没有 Mixamo 包时 `ULDBasketballAnimInstance` 回退到动作族，不报错。

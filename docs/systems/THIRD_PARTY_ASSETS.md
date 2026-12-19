@@ -43,6 +43,10 @@
 
 获取：在 Fab 领取后经 Epic Games Launcher “添加到工程”，把包目录移入 `$LD_THIRDPARTY_ROOT/Fab/`，在总清单填写领取日期、原始路径与校验信息。不用需要账户授权码的第三方下载工具。
 
+技能表现的本机包（2026-12-18）：Paragon Gideon / Dekker / Crunch（`fab-paragon-*`）只种入英雄网格与选用动作到 `Fab/Paragon/Source/<包>/`，`Scripts/ImportParagonAnimations.ps1` 按片段名重定向到篮球手，产物 `Fab/_Adapted/Paragon/PG_*`；
+Cobalt VFX Starter（`fab-cobalt-vfx-starter`）原样放在 `Fab/CobaltVFXStarter/`，只按路径绑定 Holy 目录的两个光环与两个新星系统（均不引用 Sound）。两者都按软路径加载，缺失时各记一次 `LD_SKILL_MOTION_LOCAL_ONLY` / `LD_WINDUP_FX_LOCAL_ONLY` 并保持原表现。
+实机截图审阅（`Scripts/CaptureAimPreview.ps1 -Review`）隐藏 NoAI 道具与除 Cobalt 外的本机 Fab 特效、不播本机动作片段，供 Agent 查看；完整截图集含 Paragon 动作，只由用户验收。
+
 ## 4. 运行时与打包
 
 - 引用本机专用素材用软引用（`TSoftObjectPtr`）按需加载；缺失时记一次日志、该效果不显示，不用替代外观冒充，游戏照常启动。

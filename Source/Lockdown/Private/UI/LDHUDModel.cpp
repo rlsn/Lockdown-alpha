@@ -4283,7 +4283,21 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     {Out.EmblemIconId=ContentIconId(Content,Main->Id);Out.EmblemGlyph=IconGlyph(ContentName(Content,Main->Id));}
     Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
     if(LDUIIcons::IsPendingArt(Out.BaseIconId)){Out.BaseIconId=DeliveryPlaceholderIcon(Crafted->Target.Mode);}
+    if(!Out.bRecipe){Out.PaintedIconId=LDUIIcons::PaintedSkillIcon(uint8(Crafted->Target.Mode),Out.Element);}
     return Out;
+}
+uint8 LDHUD::OwnSkillElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
+{
+    if(!Content||DefinitionId.IsNone()){return 0;}
+    if(const FLDDemoAbilityDefinition* Ability=Content->FindAbility(DefinitionId.ToString());Ability&&Ability->Element!=ELDDemoSkillElement::None)
+    {return uint8(Ability->Element);}
+    if(!Progression||!Progression->bValid){return 0;}
+    const FInstalledBuild Held=InstalledBuild(*Progression,DefinitionId,Content);
+    return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
+}
+FString LDHUD::ShownIconId(const FComposedIcon& Icon)
+{
+    return !Icon.PaintedIconId.IsEmpty()&&LDUIIcons::Find(Icon.PaintedIconId)?Icon.PaintedIconId:Icon.BaseIconId;
 }
 FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
 {

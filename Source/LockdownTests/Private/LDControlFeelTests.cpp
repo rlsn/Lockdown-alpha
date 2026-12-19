@@ -72,15 +72,20 @@ bool FLDControlFeelBlinkPressTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A ready key casts anew instead"), BlinkRecastReady(Now + 3000, Now, 1, 8000, Now));
     TestFalse(TEXT("A spare charge casts anew instead"), BlinkRecastReady(Now + 3000, Now + 1000, 2, 8000, Now));
     TestTrue(TEXT("A ground skill under QuickCast in the window blinks, never holding a slam preview"),
-        SkillPressStep(true, false, true, false, true, true) == ESkillPress::Blink);
+        SkillPressStep(true, false, true, false, true, true, false) == ESkillPress::Blink);
     TestTrue(TEXT("An aimed skill without QuickCast in the window blinks too, never arming"),
-        SkillPressStep(true, false, true, false, false, true) == ESkillPress::Blink);
-    TestTrue(TEXT("A self skill in the window blinks"), SkillPressStep(true, true, false, false, false, true) == ESkillPress::Blink);
-    TestTrue(TEXT("Outside it a QuickCast aimed skill holds"), SkillPressStep(true, false, true, false, true, false) == ESkillPress::Hold);
-    TestTrue(TEXT("Outside it a self skill holds"), SkillPressStep(true, true, false, false, false, false) == ESkillPress::Hold);
-    TestTrue(TEXT("Without QuickCast an aimed skill arms"), SkillPressStep(true, false, true, false, false, false) == ESkillPress::Activate);
-    TestTrue(TEXT("The D still fires on its press"), SkillPressStep(true, false, true, true, true, true) == ESkillPress::Activate);
-    TestTrue(TEXT("An empty slot goes to the server as before"), SkillPressStep(false, false, false, false, true, true) == ESkillPress::Activate);
+        SkillPressStep(true, false, true, false, false, true, false) == ESkillPress::Blink);
+    TestTrue(TEXT("A self skill in the window blinks"), SkillPressStep(true, true, false, false, false, true, false) == ESkillPress::Blink);
+    TestTrue(TEXT("A self skill in the window blinks under the hold switch too"),
+        SkillPressStep(true, true, false, false, false, true, true) == ESkillPress::Blink);
+    TestTrue(TEXT("Outside it a QuickCast aimed skill holds"), SkillPressStep(true, false, true, false, true, false, false) == ESkillPress::Hold);
+    TestTrue(TEXT("Outside it a self skill under 自施技能长按预览 holds"),
+        SkillPressStep(true, true, false, false, false, false, true) == ESkillPress::Hold);
+    TestTrue(TEXT("Outside it a self skill fires on its press by default"),
+        SkillPressStep(true, true, false, false, true, false, false) == ESkillPress::Activate);
+    TestTrue(TEXT("Without QuickCast an aimed skill arms"), SkillPressStep(true, false, true, false, false, false, true) == ESkillPress::Activate);
+    TestTrue(TEXT("The D still fires on its press"), SkillPressStep(true, false, true, true, true, true, true) == ESkillPress::Activate);
+    TestTrue(TEXT("An empty slot goes to the server as before"), SkillPressStep(false, false, false, false, true, true, true) == ESkillPress::Activate);
     return true;
 }
 
@@ -856,8 +861,10 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Releasing W sends W and leaves nothing armed"),
             PC->NextDirectSequence == 3 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
-        // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围"): a self key holds like an aimed one. Overlapping
+        // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围") under 自施技能长按预览: a self key holds like an aimed one. Overlapping
         // PressSkill(Q) -> Dash -> PressSkill(E) fires Dash (4) at once, holds E, then each release fires its own: Q (5), E (6).
+        TestFalse(TEXT("自施技能长按预览 is off by default"), PC->Controls->GetSelfCastHold() || GetDefault<ULDControlSettings>()->bSelfCastHold);
+        PC->Controls->bSelfCastHold = true;
         PC->QuickCastTestClockSec = 40.00;
         PC->PressSkill(ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 40.02;
@@ -975,6 +982,20 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         PC->ReleaseSkill(ELDCombatEntry::E);
         TestTrue(TEXT("S cancels a held self skill and its release sends nothing"),
             PC->NextDirectSequence == SeqBeforeSelf + 2 && PC->GetArmedCancelSerial() == SelfCancelBase + 2 && !PC->HasAnyQuickCastHold());
+
+        // The default (自施技能长按预览 off, the 2026-12-18 smoothness decision): a self key fires on its press, with no hold to
+        // wait on; a walk click right after it cancels nothing and the key's release sends nothing more.
+        PC->Controls->bSelfCastHold = false;
+        PC->QuickCastTestClockSec = 94.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("By default a self skill is sent on its press, holding nothing"),
+            PC->NextDirectSequence == SeqBeforeSelf + 3 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
+        PC->QuickCastTestClockSec = 94.20;
+        PC->V05Pressed(TEXT("Navigate"));
+        PC->QuickCastTestClockSec = 94.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("A walk click after it cancels nothing and the release sends nothing more"),
+            PC->NextDirectSequence == SeqBeforeSelf + 3 && PC->GetArmedCancelSerial() == SelfCancelBase + 2);
 
         // (h) Overlapping dragged ground skills (a tape, a wall) keep their own pins: Q pinned at one point, W at another;
         // releasing W leaves Q armed on its own pin, and Q's release lays its line from there.

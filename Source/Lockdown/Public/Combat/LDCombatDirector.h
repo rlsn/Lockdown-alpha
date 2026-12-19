@@ -345,6 +345,9 @@ struct FLDCombatActiveTerms
     int64 KineticPushBp=0;
     // 王牌·E: this release is an E slot's and carries its native empowerment (SKILL.Ace*: shapes grown, push wall stun).
     bool bAceEmpowered=false;
+    // A heavy move (LDCastLook::HeavyMoveOf: a hard control, a grab or a long push) commits its caster to the ground for its
+    // windup (ApplyCommitWindow); a light release's windup leaves its caster free to walk (ALDCombatDirector::HoldsGround).
+    bool bHeavyCommit=false;
     // stat_scale knockback (rule B): the kick of the bags it leaves grows by this much (bp over x1; FLDCombatHit::KickPushBp).
     int64 TravelPushDeltaBp=0;
     // What grew this release's pushes (stat_scale knockback and its flat distance, charge, home_turf, "效果变大", K05): the
@@ -411,6 +414,10 @@ struct FLDCombatLandingPreview
     double RadiusCm=0, InnerRadiusCm=0;
     int64 ImpactAtMs=0;
     FGuid ObservedKey;
+    // 天女散花: the fanned landings after the aimed one (GroundFanSpots from the accepting foot, LandFanSpots), locked and
+    // published with the aimed one; the release lays its fanned impacts there under these keys.
+    TArray<FVector> FanCentresCm;
+    TArray<FGuid> FanKeys;
 };
 
 // C-12: a learned unit skill in its windup aimed at one contender: its caster, the time to its release and the skill.
@@ -462,8 +469,13 @@ struct FLDCombatAction
     // A single-package fist skill already paid for this empowered punch.
     bool bEmpowerPrepaid=false;
     TOptional<FLDCombatLandingPreview> Landing;
+    // A ground point's caster foot when it was accepted: a light windup may walk on, and its release still lays every fanned
+    // landing, bag and zone from where the aim was taken (the preview's origin), never from the foot it walked to.
+    TOptional<FVector> AcceptFootCm;
     // C-09: a committing windup (a branch's lengthened start or S17 2B's heavier basic): public until its release.
     bool bCommitWindup=false;
+    // A heavy move's windup (FLDCombatActiveTerms::bHeavyCommit): its caster holds its ground until the release.
+    bool bPinsGround=false;
     // charge: the caster's own slow while this windup charges (ended with the action, released or cut).
     FGuid ChargeSlowId;
 };
@@ -2349,10 +2361,11 @@ private:
     bool NotifyReactionAssists(const FLDCombatHit& Hit, FString& Error);
     // Wet, shocked, chilled and rotten cues for every observer.
     void AppendElementStatuses(const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out) const;
-    // The release-time zone of a #112 active (EFFECT zone).
+    // The release-time zone of a #112 active (EFFECT zone). FanOrigin: the foot a ground point's fan opens from (its accepting
+    // foot); null opens it from OriginFoot.
     bool ReleaseMechanics(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
         const FVector& OriginFoot, const FVector& TargetPoint, const FVector& ReleaseDirection, const FGuid& EffectId, uint64 Token,
-        TSharedPtr<FLDCombatCastLedger> CastLedger, FString& Error);
+        TSharedPtr<FLDCombatCastLedger> CastLedger, FString& Error, const FVector* FanOrigin=nullptr);
     // Hit extras of a #112 value set (knockback, attack slow).
     void FillMechanicsTemplate(const FLDDemoAbilityValues& Values, const FVector& OriginFoot, FLDCombatHit& Template) const;
     bool AdvanceSkillContent(int64 NowMs, FString& Error);
@@ -2451,14 +2464,15 @@ private:
     TSet<FGuid> WaveAfterExemptedChains;
     bool StartSkillDelivery(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,
         FLDCombatHit& Payload, int64 NowMs, bool& bHandled, FString& Error);
-    // projectile_fan on a ground release: the landings round From at Point's distance, spread over the fan's angle with the
-    // aimed one first (one landing without a fan). OutYawDeg: each landing's turn from the aim.
-    static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out,
-        TArray<double>* OutYawDeg=nullptr);
-    // The fanned landings after the aimed one land as a ground skill does (LDGroundLanding from Caster's foot): short of a wall
-    // or off the walk, and dropped (with their yaw) when nothing lands; without a registered map they stand on the ground under
-    // them. False only on an error.
-    bool LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error) const;
+    // projectile_fan on a ground release: the landings round From at Point's distance, spread over the fan's angle as wide as
+    // the throw is long against RangeCm (LDGroundFan, shared with the HUD's held preview), the aimed one first (one landing
+    // without a fan). OutYawDeg: each landing's turn from the aim.
+    static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, double RangeCm,
+        TArray<FVector>& Out, TArray<double>* OutYawDeg=nullptr);
+    // The fanned landings after the aimed one land as a ground skill does (LDGroundLanding from Caster's foot, or from Origin when
+    // given: the foot the aim was taken from): short of a wall or off the walk, and dropped (with their yaw) when nothing lands;
+    // without a registered map they stand on the ground under them. False only on an error.
+    bool LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error, const FVector* Origin=nullptr) const;
 
     // ---- Cards (LDCombatCards.cpp).
     // The installed card copies of Op that sit on Exit (FLDPassiveEffectRef::Targets; bExitDashes: Exit's release dashes).
