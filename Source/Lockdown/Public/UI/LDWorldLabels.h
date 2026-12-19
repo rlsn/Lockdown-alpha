@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Blueprint/UserWidget.h"
 #include "AI/LDCampThreat.h"
 #include "LDWorldLabels.generated.h"
@@ -137,9 +138,9 @@ namespace LDWorldLabels
     // sight (not killed: that is DeathDropSeconds) leaves its bar where it last stood, sinking LabelSinkPx and shrinking to
     // LabelLeaveScale as it fades. Folding and unfolding take FoldSeconds (ease in-out), each label FoldStepSeconds after the
     // one nearer the focus; a contender's seat diamond rings once (a thin burst) as it grows.
-    constexpr double LabelEnterSeconds=.3,LabelLeaveSeconds=.26,LabelFillDelaySeconds=.06,LabelFillSeconds=.26;
+    constexpr double LabelEnterSeconds=LDMotionTokens::Roll,LabelLeaveSeconds=LDMotionTokens::Settle,LabelFillDelaySeconds=LDMotionTokens::StaggerSlot,LabelFillSeconds=LDMotionTokens::Settle;
     constexpr float LabelRisePx=22.f,LabelSinkPx=14.f,LabelLeaveScale=.92f;
-    constexpr double FoldSeconds=.26,FoldStepSeconds=.045,FoldBurstDelaySeconds=.12,FoldBurstSeconds=.36;
+    constexpr double FoldSeconds=LDMotionTokens::Settle,FoldStepSeconds=LDMotionTokens::StaggerStep,FoldBurstDelaySeconds=.12,FoldBurstSeconds=LDMotionTokens::Burst;
     struct FLabelEnter
     {
         float Opacity=1.f;
@@ -284,11 +285,11 @@ namespace LDWorldLabels
     // ahead. A released cast keeps its cue LDCombatCues::ReleaseHoldMs, so frames no further apart than that always tell the
     // two apart; a wider gap tells nothing and answers false. Times are on the authority sample scale (seconds).
     LOCKDOWN_API bool CastCutOff(bool bWasWindup,double ImpactAtSec,double LastSampledSec,bool bStillCast,double SampledSec);
-    constexpr double CastBreakSeconds=.26;
+    constexpr double CastBreakSeconds=LDMotionTokens::Settle;
 
     // The motion of one status mark over a body: it pops in when its status starts, knocks when its stacks rise, blinks over
     // its last MarkBlinkSeconds and shrinks away where it last stood. A body first seen shows its marks at rest.
-    constexpr double MarkPopSeconds=.2,MarkKnockSeconds=.22,MarkLeaveSeconds=.16,MarkBlinkSeconds=2.;
+    constexpr double MarkPopSeconds=LDMotionTokens::Knock,MarkKnockSeconds=LDMotionTokens::Land,MarkLeaveSeconds=LDMotionTokens::Enter,MarkBlinkSeconds=2.;
     struct FMarkMotion
     {
         // What the mark showed when it started, for painting it while it leaves.
@@ -322,10 +323,10 @@ namespace LDWorldLabels
     LOCKDOWN_API float MarkBlink(float Remaining,float LeftSec,double NowSec);
 
     // A newly chosen target: four brackets close on its body over TargetCloseSeconds and are gone after TargetShowSeconds.
-    constexpr double TargetCloseSeconds=.22,TargetShowSeconds=.72;
+    constexpr double TargetCloseSeconds=LDMotionTokens::Land,TargetShowSeconds=.72;
     constexpr float TargetGapFrom=46.f,TargetGapTo=4.f;
     // How long the bar of a unit killed in sight takes to drop away.
-    constexpr double DeathDropSeconds=.3;
+    constexpr double DeathDropSeconds=LDMotionTokens::Roll;
 
     struct FOcclusionSample
     {

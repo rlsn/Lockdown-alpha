@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 
 // Presentation design system of the "on air" direction: the match is framed as a street-ball broadcast. Black and white
 // carry everything; one ball orange marks "me" and "can act now"; live red marks danger only. Shapes are 12 degree
@@ -72,7 +73,7 @@ namespace LDBroadcast
     inline constexpr float SafeAreaFraction = .05f;
 
     // Motion (seconds). Slides wipe in fast-out slow-stop; numbers roll; a hard cut is two frames. No bounce on HUD chrome.
-    inline constexpr float SlideIn = .20f;
-    inline constexpr float NumberRoll = .30f;
+    inline constexpr float SlideIn = float(LDMotionTokens::Knock);
+    inline constexpr float NumberRoll = float(LDMotionTokens::Roll);
     inline constexpr float HardCut = 2.f / 60.f;
 }

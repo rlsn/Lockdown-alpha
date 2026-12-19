@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Blueprint/UserWidget.h"
 #include "UI/LDControlSettings.h"
 #include "AI/LDCampThreat.h"
@@ -94,7 +95,7 @@ namespace LDMinimapPing
     constexpr float OuterRadius=42.f,InnerRadius=6.f;
     constexpr float OuterWidth=1.5f,InnerWidth=5.f;
     // The centre dot is lit for BlinkSeconds, then dark for as long.
-    constexpr double BlinkSeconds=.2;
+    constexpr double BlinkSeconds=LDMotionTokens::Knock;
     // Beyond MaxPings running alerts the oldest leaves early.
     constexpr int32 MaxPings=6;
     enum class ETint : uint8 { Gold, Teal, Orange, Red };

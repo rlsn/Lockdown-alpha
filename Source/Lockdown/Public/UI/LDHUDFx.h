@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "UI/LDMotion.h"
 #include "UI/LDUIPaint.h"
 
@@ -71,7 +72,7 @@ namespace LDHudFx
         FString Glyph;
         FLinearColor Rim=FLinearColor::White;
     };
-    inline constexpr double StatusLeaveSeconds=.16;
+    inline constexpr double StatusLeaveSeconds=LDMotionTokens::Enter;
 
     // A short figure (a count, a score) that rolls over when it changes: the old one leaves as the new one comes in, upwards
     // for more and downwards for less. The first one seen stands at once.
@@ -85,7 +86,7 @@ namespace LDHudFx
         // 0 the old one stands, 1 the new one does.
         float Turn(double Now) const;
     };
-    inline constexpr double RollOverSeconds=.3;
+    inline constexpr double RollOverSeconds=LDMotionTokens::Roll;
     LOCKDOWN_API void PaintRolling(const LDUIPaint::FContext& P,int32 Layer,const FRollingText& Figure,const FSlateFontInfo& Font,FVector2D At,
         const FLinearColor& Ink,FVector2D Align,double Now);
     // A text block whose changes roll over: the block keeps its words, size and ink, the face over it draws them.
@@ -94,16 +95,16 @@ namespace LDHudFx
     // Which way on the screen a blow came from, as Arc reads a start angle: 0 at the top, clockwise, in degrees.
     LOCKDOWN_API float BearingOf(FVector2D Body,FVector2D From);
     // The own body's hit arc: full at once, gone after HitArcSeconds.
-    inline constexpr double HitArcSeconds=.7;
+    inline constexpr double HitArcSeconds=LDMotionTokens::Moment;
     LOCKDOWN_API void PaintHitArc(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Bearing,double Age);
 
     // 0, past 1 and back to 1: something landing in its place.
-    LOCKDOWN_API float Arrive(double Age,double Duration=.22);
+    LOCKDOWN_API float Arrive(double Age,double Duration=LDMotionTokens::Land);
     // From a size back to 1; 1 before it starts and after it ends.
-    LOCKDOWN_API float Settle(double Age,float From,double Duration=.22);
+    LOCKDOWN_API float Settle(double Age,float From,double Duration=LDMotionTokens::Land);
     // The opacity of something in its last two seconds: steady before them, blinking faster towards the end.
     LOCKDOWN_API float LastCall(double SecondsLeft);
     LOCKDOWN_API FBox2D Scaled(const FBox2D& Box,float Scale);
     // Six splinters flying from At and falling; nothing after Duration.
-    LOCKDOWN_API void Shards(const LDUIPaint::FContext& P,int32 Layer,FVector2D At,const FLinearColor& Ink,double Age,double Duration=.36);
+    LOCKDOWN_API void Shards(const LDUIPaint::FContext& P,int32 Layer,FVector2D At,const FLinearColor& Ink,double Age,double Duration=LDMotionTokens::Burst);
 }

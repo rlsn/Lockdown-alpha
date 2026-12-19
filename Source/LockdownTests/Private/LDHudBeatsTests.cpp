@@ -1,6 +1,8 @@
 #include "Misc/AutomationTest.h"
 #include "Character/LDCameraMotion.h"
 #include "UI/LDHudBeats.h"
+#include "UI/LDHUDStyle.h"
+#include "UI/LDMotionTokens.h"
 #include "UI/LDUIRoot.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -202,6 +204,22 @@ bool FLDHudBeatsEntranceTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The picture pushes from 1.04 to 1"),FMath::IsNearlyEqual(LDBumper::PictureScale(0.),1.04f)&&FMath::IsNearlyEqual(LDBumper::PictureScale(LDBumper::PushSec),1.f));
     TestTrue(TEXT("The camera enters 1.05 closer"),FMath::IsNearlyEqual(LDCameraMotion::EntryArmFactor(0.),1.f/LDCameraMotion::EntryZoom));
     TestTrue(TEXT("The camera rests exactly at 1"),LDCameraMotion::EntryArmFactor(LDCameraMotion::EntrySeconds)==1.f&&LDCameraMotion::EntryArmFactor(-1.)==1.f);
+    return true;
+}
+// The shared motion tokens keep their documented values, and the constants bound to them still read the same.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHudBeatsMotionTokensTest,"Lockdown.Rules.UIMotion.Tokens",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHudBeatsMotionTokensTest::RunTest(const FString& Parameters)
+{
+    namespace T=LDMotionTokens;
+    const double Durations[]={T::Hover,T::Flash,T::Snap,T::Leave,T::Flick,T::Enter,T::Knock,T::Land,T::Flip,T::Settle,T::Roll,T::Sheen,T::Burst,T::Ring,T::Wave,T::Glide,T::Moment,T::Hold};
+    const double Documented[]={.08,.06,.10,.11,.12,.16,.20,.22,.24,.26,.30,.34,.36,.42,.45,.52,.70,.90};
+    bool bSame=true;
+    for(int32 Index=0;Index<UE_ARRAY_COUNT(Documented);++Index){bSame&=FMath::IsNearlyEqual(Durations[Index],Documented[Index],1e-9);}
+    TestTrue(TEXT("Every duration token keeps its documented value"),bSame);
+    TestTrue(TEXT("The staggers keep theirs"),FMath::IsNearlyEqual(T::StaggerStep,.045,1e-9)&&FMath::IsNearlyEqual(T::StaggerSlot,.06,1e-9));
+    TestTrue(TEXT("The scales keep theirs"),T::PopScale==1.2f&&T::BurstScale==1.4f&&T::StampScale==1.16f&&T::SettleBig==1.35f&&T::PortraitPop==1.12f);
+    TestTrue(TEXT("Bound constants read the token"),LDHUDStyle::MotionPulse==T::Land&&LDBumper::CloseSec==T::Roll&&LDBumper::ExitCloseSec==T::Enter
+        &&LDHudBeats::FlipSeconds==T::Flip&&LDHudBeats::MoteStagger==T::StaggerStep&&LDCameraMotion::EntrySeconds==T::Moment);
     return true;
 }
 #endif

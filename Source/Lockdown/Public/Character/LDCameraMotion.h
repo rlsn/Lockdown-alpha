@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 
 // The owner camera's short moves (presentation only, on the local client): the push-in of an own kill, the nudge of a heavy
 // hit taken, the step back while the own delivery reads and the glide to whoever struck the own body down. Pure curves over
@@ -77,7 +78,7 @@ namespace LDCameraMotion
 
     // 进场片花 (HUD motion batch 3, bold): as the bumper opens on the field the picture settles from EntryZoom closer over
     // EntrySeconds (ease-out cubic); exactly 1 outside it.
-    inline constexpr double EntrySeconds = .7;
+    inline constexpr double EntrySeconds = LDMotionTokens::Moment;
     inline constexpr float EntryZoom = 1.05f;
     LOCKDOWN_API float EntryArmFactor(double AgeSeconds);
 

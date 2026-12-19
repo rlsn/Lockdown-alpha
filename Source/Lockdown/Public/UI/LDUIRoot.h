@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Blueprint/UserWidget.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/DateTime.h"
@@ -69,10 +70,10 @@ namespace LDRoomAddress
 // more inside FadeSec (0.5 s, PO 2026-12-19), so the moment it is gone is the one it always had.
 namespace LDBumper
 {
-    inline constexpr double CloseSec = .24;
+    inline constexpr double CloseSec = LDMotionTokens::Roll;
     inline constexpr double OpenSec = .34;
     inline constexpr double FadeSec = .5;
-    inline constexpr double ExitCloseSec = .11;
+    inline constexpr double ExitCloseSec = LDMotionTokens::Enter;
     // The bands, front to back: their widths (0: the fill), and each one's share of a wipe it starts after the one before.
     inline constexpr int32 Bands = 4;
     inline constexpr float BandWidth[Bands] = {160.f, 64.f, 3.f, 0.f};

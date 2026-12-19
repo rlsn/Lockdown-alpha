@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Combat/LDCombatTypes.h"
 #include "UI/LDUIPaint.h"
 
@@ -63,7 +64,7 @@ namespace LDHudNext
     private:
         uint32 Match=0,Life=0;
     };
-    inline constexpr double ControlShatterSeconds=.36;
+    inline constexpr double ControlShatterSeconds=LDMotionTokens::Burst;
     // The mark's reach round its centre: up to the disc's rim, down to the foot of its words.
     inline constexpr float ControlUp=74.f,ControlDown=122.f;
     // Where it stands: the lower centre (the screen's 66%), raised so that its words end above Floor (the top of the notices
@@ -91,7 +92,7 @@ namespace LDHudNext
     };
     inline const FVector2D IncomingChip(74.,80.);
     LOCKDOWN_API void PaintIncoming(const LDUIPaint::FContext& P,int32 Layer,const FVector2D& Size,const FIncoming& Cast,double Now,double Age);
-    inline constexpr double EdgeHitSeconds=.52;
+    inline constexpr double EdgeHitSeconds=LDMotionTokens::Glide;
     LOCKDOWN_API void PaintEdgeHit(const LDUIPaint::FContext& P,int32 Layer,const FVector2D& Size,EEdge Edge,double Age);
 
     // ---- The field's one goal ----
@@ -120,7 +121,7 @@ namespace LDHudNext
         float Last=-1.f;
         int64 LastMs=0;
     };
-    inline constexpr double JumpGlowSeconds=.9,JumpWordsSeconds=1.3;
+    inline constexpr double JumpGlowSeconds=LDMotionTokens::Hold,JumpWordsSeconds=1.3;
 
     // ---- A windup cancelled by the dash ----
     // Reads it off two consecutive own combat views: the own Q/W/E windup is gone before its release and the dash was spent.
@@ -222,7 +223,7 @@ namespace LDHudNext
         };
         TMap<FGuid,FSeen> Tells;
     };
-    inline constexpr double PerfectDodgeSeconds=.9;
+    inline constexpr double PerfectDodgeSeconds=LDMotionTokens::Hold;
     LOCKDOWN_API void PaintPerfectDodge(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,double Age,float TextScale);
 
     // ---- S3: a recipe's debut ----
@@ -237,7 +238,7 @@ namespace LDHudNext
         uint32 SeenMatch=0;
         TSet<FString> Seen;
     };
-    inline constexpr double RecipeDebutSeconds=.7;
+    inline constexpr double RecipeDebutSeconds=LDMotionTokens::Moment;
     LOCKDOWN_API void PaintRecipeDebut(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,const FString& Name,double Age,float TextScale);
 
     // ---- S4: the chain badge ----
@@ -277,7 +278,7 @@ namespace LDHudNext
         bool bSeeded=false;
         TMap<int32,int32> Seen;
     };
-    inline constexpr double SlotFlightSeconds=.24;
+    inline constexpr double SlotFlightSeconds=LDMotionTokens::Flip;
     inline constexpr double SlotLandSheenSeconds=.5;
     // The orb leaves the picked card's place: Index of Options laid left to right PickCardPitch apart about Centre (the
     // panel's middle); an unknown pick leaves from Centre. Picks older than PickFlightMemorySeconds are not the install's.
@@ -291,14 +292,14 @@ namespace LDHudNext
     // ---- A6: a stat tier opened ----
     // One bit per stat (ELDMilestoneStat order) whose tier went up between two samples.
     LOCKDOWN_API uint8 RisenTiers(TConstArrayView<uint8> Before,TConstArrayView<uint8> After);
-    inline constexpr double TierRiseSeconds=.9;
+    inline constexpr double TierRiseSeconds=LDMotionTokens::Hold;
     // The halo round the chest and the cell's rim burst.
     LOCKDOWN_API void PaintTierHalo(const LDUIPaint::FContext& P,int32 Layer,FVector2D Chest,const FLinearColor& Ink,double Age);
 
     // ---- B2: a sonar pulse's wavefront ----
     // A thin gold arc round the own body, centred on the heading to the pulse's place (Heading in screen radians), sweeping
     // in towards the body over SonarWaveSeconds.
-    inline constexpr double SonarWaveSeconds=.45;
+    inline constexpr double SonarWaveSeconds=LDMotionTokens::Wave;
     LOCKDOWN_API void PaintSonarWave(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Heading,double Age);
 
     // ---- S0: where a held self skill moves its caster ----

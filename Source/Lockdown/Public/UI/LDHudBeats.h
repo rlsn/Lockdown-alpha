@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "UI/LDUIPaint.h"
 
 struct FLDKillNotice;
@@ -34,9 +35,9 @@ namespace LDHudBeats
     // The figure rolls up over ScoreRollSeconds landing past its place, the plate settles from ScoreSettleFrom; a seat that
     // passes another lifts SwapLift px over it (the passed one sinks SwapSink px and dims) on a SwapSeconds glide that starts
     // SwapDelay after the score; the old leader's gold is cut away from GoldCutAt, the new one's fills from GoldInAt.
-    inline constexpr double ScoreRollSeconds=.36,ScoreSettleSeconds=.32,SwapDelay=.08,SwapSeconds=.44;
-    inline constexpr double GoldCutAt=.30,GoldCutSeconds=.22,GoldInAt=.52,GoldInSeconds=.16,GoldSheenGap=.14,GoldBracketsSeconds=.58;
-    inline constexpr float ScoreSettleFrom=1.35f,SwapLift=14.f,SwapSink=5.f,SwapDim=.45f;
+    inline constexpr double ScoreRollSeconds=LDMotionTokens::Burst,ScoreSettleSeconds=.32,SwapDelay=.08,SwapSeconds=.44;
+    inline constexpr double GoldCutAt=.30,GoldCutSeconds=LDMotionTokens::Land,GoldInAt=.52,GoldInSeconds=LDMotionTokens::Enter,GoldSheenGap=.14,GoldBracketsSeconds=.58;
+    inline constexpr float ScoreSettleFrom=LDMotionTokens::SettleBig,SwapLift=14.f,SwapSink=5.f,SwapDim=.45f;
     // 0..1 of a swap's glide (ease in and out), Age after the score changed.
     LOCKDOWN_API float SwapShare(double Age);
     struct LOCKDOWN_API FScoreRace
@@ -104,7 +105,7 @@ namespace LDHudBeats
     // ---- 03 the camp reward flies home ----
     inline constexpr int32 CampMotes=8,CampMotesBig=13,MomentumMotes=5,MoteTrail=7;
     // Each mote leaves MoteStagger after the one before, rises MoteRisePx over MoteRiseSeconds and flies MoteFlySeconds.
-    inline constexpr double MoteStagger=.045,MoteRiseSeconds=.16,MoteFlySeconds=.52;
+    inline constexpr double MoteStagger=LDMotionTokens::StaggerStep,MoteRiseSeconds=LDMotionTokens::Enter,MoteFlySeconds=LDMotionTokens::Glide;
     inline constexpr float MoteRisePx=60.f;
     // A reward of at least BigCampXP is an Elite or Ancient camp's (content: 450 and 810) and flies more motes.
     inline constexpr int64 BigCampXP=400;
@@ -126,7 +127,7 @@ namespace LDHudBeats
     private:
         bool bSeen=false;
     };
-    inline constexpr double FreezeSeconds=.2,ThawSeconds=.45,FloorKnockSeconds=.2;
+    inline constexpr double FreezeSeconds=LDMotionTokens::Knock,ThawSeconds=LDMotionTokens::Wave,FloorKnockSeconds=LDMotionTokens::Knock;
     inline constexpr float FloorKnockPx=5.f;
     // The ice's cracks grow in three beats (0, .1, .2 s): .4, .7, 1.
     LOCKDOWN_API float CrackShare(double SinceFrozen);
@@ -140,8 +141,8 @@ namespace LDHudBeats
     // ---- 05 the vote's reveal ----
     // The band holds RevealSeconds after the vote closed while the winner is stamped and the others fall; the result strip
     // comes after it.
-    inline constexpr double RevealSeconds=1.1,StampSeconds=.3,LoserCutSeconds=.12,LoserDropSeconds=.38,RevealGhostLag=.04;
-    inline constexpr float StampFrom=1.16f,LoserDropPx=44.f,LoserTilt=1.2f,LoserFade=.22f;
+    inline constexpr double RevealSeconds=1.1,StampSeconds=LDMotionTokens::Roll,LoserCutSeconds=LDMotionTokens::Flick,LoserDropSeconds=.38,RevealGhostLag=.04;
+    inline constexpr float StampFrom=LDMotionTokens::StampScale,LoserDropPx=44.f,LoserTilt=1.2f,LoserFade=.22f;
     // The winner's scale: 1.16 down through 1 (a Back rebound) and back to 1.
     LOCKDOWN_API float StampScale(double Age);
     // The corner brackets lock in from 18 px to 5 px.
@@ -159,7 +160,7 @@ namespace LDHudBeats
         void Show(const FString& Next,double Now);
         void Reset(){*this=FClockFlip();}
     };
-    inline constexpr double FlipSeconds=.24,ClockFlashSeconds=.06;
+    inline constexpr double FlipSeconds=LDMotionTokens::Flip,ClockFlashSeconds=LDMotionTokens::Flash;
     inline constexpr int32 FlipFrom=10,BeatFrom=3;
     // Whole seconds of an m:ss clock ("0:07" -> 7); -1 when it is not one.
     LOCKDOWN_API int32 SecondsOf(const FString& Clock);
@@ -191,14 +192,14 @@ namespace LDHudBeats
     };
     // The rings close (0..RingSeconds), the bar fills (OverflowFull), turns orange until OverflowLift, the ◆ flies
     // OverflowFly into the points badge; the tag stands OverflowTagSeconds from OverflowFull.
-    inline constexpr double OverflowRingSeconds=.5,OverflowFull=.12,OverflowLift=.27,OverflowFly=.45,OverflowTagSeconds=1.3;
+    inline constexpr double OverflowRingSeconds=.5,OverflowFull=LDMotionTokens::Flick,OverflowLift=.27,OverflowFly=LDMotionTokens::Wave,OverflowTagSeconds=1.3;
     inline constexpr double OverflowSeconds=OverflowLift+OverflowFly+.45;
 
     // ---- 10 respawn ----
     // The health bar lights cell by cell (CellSeconds each, white then green); the skill slots brighten SlotStagger apart.
     inline constexpr int32 RespawnCells=9;
-    inline constexpr double CellSeconds=.05,CellFlashSeconds=.12,SlotStagger=.06,SlotBrightSeconds=.22,RespawnGlowSeconds=.35;
-    inline constexpr float PortraitPop=1.12f;
+    inline constexpr double CellSeconds=.05,CellFlashSeconds=LDMotionTokens::Flick,SlotStagger=LDMotionTokens::StaggerSlot,SlotBrightSeconds=LDMotionTokens::Land,RespawnGlowSeconds=.35;
+    inline constexpr float PortraitPop=LDMotionTokens::PortraitPop;
     // The share of the bar shown Age after the respawn (up to Health).
     LOCKDOWN_API float RespawnShown(double Age,float Health);
     // How white a cell still is (1 just lit, 0 settled; 0 before it lights).
@@ -242,10 +243,10 @@ namespace LDHudBeats
     // takes a white press. Return: white back to cyan over BackWhiteSeconds, a pop past full, two bursts BackBurstGap apart,
     // a face sweep and a frame burst, the pointer arc's piece flashing ArcFlashWidth px for ArcFlashSeconds. All back: a white
     // sweep along the lip FullSheenDelay after the last return.
-    inline constexpr double SpendDrainSeconds=.12,SpendPressSeconds=.12,SpendDipSeconds=.2,SpendDipDownSeconds=.04,SpendShardSeconds=.36,SpendEdgeSeconds=.18;
-    inline constexpr double BackWhiteSeconds=.24,BackPopSeconds=.26,BackBurstGap=.08,BackFaceSheenAt=.04,BackFaceSheenSeconds=.42,BackFrameAt=.03;
-    inline constexpr double FullSheenDelay=.1,FullSheenSeconds=.36,ArcFlashSeconds=.3;
-    inline constexpr float SpendDipPx=5.f,ArcFlashWidth=4.5f,BackFrameScale=1.2f;
+    inline constexpr double SpendDrainSeconds=LDMotionTokens::Flick,SpendPressSeconds=LDMotionTokens::Flick,SpendDipSeconds=LDMotionTokens::Knock,SpendDipDownSeconds=.04,SpendShardSeconds=LDMotionTokens::Burst,SpendEdgeSeconds=.18;
+    inline constexpr double BackWhiteSeconds=LDMotionTokens::Flip,BackPopSeconds=LDMotionTokens::Settle,BackBurstGap=.08,BackFaceSheenAt=.04,BackFaceSheenSeconds=.42,BackFrameAt=.03;
+    inline constexpr double FullSheenDelay=.1,FullSheenSeconds=LDMotionTokens::Burst,ArcFlashSeconds=LDMotionTokens::Roll;
+    inline constexpr float SpendDipPx=5.f,ArcFlashWidth=4.5f,BackFrameScale=LDMotionTokens::PopScale;
     inline constexpr int32 SpendShards=7;
     // The icon's dip (px, downwards) Age after a spend.
     LOCKDOWN_API float SpendDip(double Age);
@@ -319,12 +320,12 @@ namespace LDHudBeats
     // front, bursts at AssistBurstAt, a plate-wide hairline runs and goes, the 助攻 label sweeps, the victim is struck out from
     // AssistStrikeAt (splinters at AssistShardsAt), the pay line comes in at AssistPayAt and a slanted cut closes it from the
     // left over the last AssistExitSeconds.
-    inline constexpr double AssistSeconds=1.3,AssistOpenSeconds=.2,AssistExitSeconds=.18,AssistBurstAt=.12,AssistBurstSeconds=.34;
-    inline constexpr double AssistRuleRun=.24,AssistRuleGoneAt=.22,AssistRuleGone=.2,AssistSheenAt=.16,AssistSheenSeconds=.36;
-    inline constexpr double AssistStrikeAt=.2,AssistStrikeSeconds=.16,AssistShardsAt=.36,AssistShardSeconds=.36,AssistPayAt=.12,AssistPayIn=.18;
+    inline constexpr double AssistSeconds=1.3,AssistOpenSeconds=LDMotionTokens::Knock,AssistExitSeconds=.18,AssistBurstAt=LDMotionTokens::Flick,AssistBurstSeconds=LDMotionTokens::Sheen;
+    inline constexpr double AssistRuleRun=LDMotionTokens::Flip,AssistRuleGoneAt=LDMotionTokens::Land,AssistRuleGone=LDMotionTokens::Knock,AssistSheenAt=LDMotionTokens::Enter,AssistSheenSeconds=LDMotionTokens::Burst;
+    inline constexpr double AssistStrikeAt=LDMotionTokens::Knock,AssistStrikeSeconds=LDMotionTokens::Enter,AssistShardsAt=LDMotionTokens::Burst,AssistShardSeconds=LDMotionTokens::Burst,AssistPayAt=LDMotionTokens::Flick,AssistPayIn=.18;
     // The figures roll from 0 over AssistRollSeconds from AssistRollAt (or from when the pay is known, if later), turn white to
     // gold AssistGoldAfter into the roll and settle from AssistSettleFrom as it ends.
-    inline constexpr double AssistRollAt=.14,AssistRollSeconds=.34,AssistGoldAfter=.16,AssistGoldSeconds=.2,AssistSettleSeconds=.22;
+    inline constexpr double AssistRollAt=.14,AssistRollSeconds=LDMotionTokens::Sheen,AssistGoldAfter=LDMotionTokens::Enter,AssistGoldSeconds=LDMotionTokens::Knock,AssistSettleSeconds=LDMotionTokens::Land;
     // The motes: lilac ones leave from AssistXPMoteAt AssistXPMoteGap apart and fly AssistXPMoteFly; orange ones from
     // AssistPointMoteAt; the points badge rebounds from AssistBadgeFrom as each lands.
     inline constexpr double AssistXPMoteAt=.42,AssistXPMoteGap=.07,AssistXPMoteFly=.5,AssistPointMoteAt=.5,AssistPointMoteGap=.09,AssistPointMoteFly=.44;

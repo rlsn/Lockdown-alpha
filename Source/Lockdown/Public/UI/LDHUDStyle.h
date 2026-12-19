@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 
 // Shared in-match presentation tokens, so the HUD band, overhead bars, world feedback and minimap keep one visual
 // language: the own body reads green, other contenders red, camp members dark red, momentum orange and the shield cyan
@@ -191,13 +192,13 @@ namespace LDHUDStyle
 
     // Interface motion. Motion is presentation only: it never delays input or a submission, and the reduced combat-effects
     // setting does not change it.
-    constexpr double MotionHover=.08;
-    constexpr double MotionSnap=.10;
+    constexpr double MotionHover=LDMotionTokens::Hover;
+    constexpr double MotionSnap=LDMotionTokens::Snap;
     constexpr double MotionInstallLand=.16;
     // A page, panel or card entering and leaving (LDMotion), and a short knock that answers an event.
-    constexpr double MotionEnter=.16;
-    constexpr double MotionLeave=.11;
-    constexpr double MotionPulse=.22;
+    constexpr double MotionEnter=LDMotionTokens::Enter;
+    constexpr double MotionLeave=LDMotionTokens::Leave;
+    constexpr double MotionPulse=LDMotionTokens::Land;
     constexpr float HoverScale=1.04f;
     constexpr float PressScale=.97f;
     constexpr float ReadyPopScale=1.08f;
