@@ -181,12 +181,16 @@ namespace LDHudNext
         int32 DashReady=0;
         float DashRefill=0.f;
         float BlinkLeft=0.f;
+        // HUD motion 11: the dash charge that just came back (its piece, counted like DashReady) flashes white to cyan from
+        // FlashAt (world real seconds).
+        int32 FlashPiece=INDEX_NONE;
+        double FlashAt=-1.;
         bool IsEmpty() const {return DashCharges<=0&&BlinkLeft<=0.f;}
     };
     // The dash track (its ready time, charges and issued cooldown) and a blink window (its end and the span it was first
     // seen with) at NowMs, with the same charge rule as the action bar (LDCombatSourceRules::ChargesReady).
     LOCKDOWN_API FPointerArcs PointerArcsOf(int64 DashReadyAtMs,int32 Charges,int64 CooldownMs,int64 BlinkUntilMs,int64 BlinkSpanMs,int64 NowMs);
-    LOCKDOWN_API void PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FPointerArcs& Arcs);
+    LOCKDOWN_API void PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FPointerArcs& Arcs,double Now=-1.);
 
     // ---- S6: the closing caliper of a heavy windup and the perfect dodge ----
     // A danger frame whose windup lasts at least CaliperMinSeconds gets a bright line closing on its outer frame with the

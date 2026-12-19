@@ -414,7 +414,7 @@ LDHudNext::FPointerArcs LDHudNext::PointerArcsOf(int64 DashReadyAtMs,int32 Charg
     }
     return Arcs;
 }
-void LDHudNext::PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FPointerArcs& Arcs)
+void LDHudNext::PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FPointerArcs& Arcs,double Now)
 {
     if(Arcs.IsEmpty()){return;}
     // Each side spans a third of the round, centred on 9 and 3 o'clock.
@@ -428,7 +428,12 @@ void LDHudNext::PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVecto
             const float Start=.75f+Span*.5f-Piece*float(Index+1)+Gap;
             const float Length=Piece-2.f*Gap;
             P.Arc(Layer,Pointer,PointerArcRadius,Length,LDBroadcast::Ink.CopyWithNewOpacity(.55f),3.5f,Start);
-            if(Index<Arcs.DashReady){P.Arc(Layer+1,Pointer,PointerArcRadius,Length,LDInk::QuickWit,2.f,Start);}
+            if(Index<Arcs.DashReady)
+            {
+                // HUD motion 11: the piece of a charge that just came back thickens and turns from white to cyan.
+                const float White=Index==Arcs.FlashPiece&&Arcs.FlashAt>=0.?LDHudBeats::ArcFlashWhite(Now-Arcs.FlashAt):0.f;
+                P.Arc(Layer+1,Pointer,PointerArcRadius,Length,FMath::Lerp(LDInk::QuickWit,LDBroadcast::White,White),FMath::Lerp(2.f,LDHudBeats::ArcFlashWidth,White),Start);
+            }
             else if(Index==Arcs.DashReady&&Arcs.DashRefill>0.f)
             {
                 P.Arc(Layer+1,Pointer,PointerArcRadius,Length*Arcs.DashRefill,LDInk::QuickWit.CopyWithNewOpacity(.45f),2.f,Start+Length*(1.f-Arcs.DashRefill));
@@ -838,6 +843,7 @@ void ULDHUD::ObserveNext(ALDPlayerController& PC)
             BlinkSpanMs=BlinkUntilMs>NowMs?BlinkUntilMs-NowMs:0;
         }
         PointerArcs=LDHudNext::PointerArcsOf(DashReadyAtMs,DashCharges,DashCooldownMs,BlinkUntilMs,BlinkSpanMs,NowMs);
+        if(ActionSlots.IsValidIndex(3)){PointerArcs.FlashPiece=ActionSlots[3].ChargeWatch.BackPip;PointerArcs.FlashAt=ActionSlots[3].ChargeWatch.BackAt;}
     }
     if(bAlive){ObservePerfectDodge(PC,Now);}
     else{PerfectDodge.Reset();}
@@ -1075,6 +1081,12 @@ void ULDHUD::PaintSlotOver(const LDUIPaint::FContext& P,int32 Index,const FBox2D
     // S6: a perfect dodge sweeps the D slot.
     if(Index==3&&PerfectDodge.At>=0.&&Now-PerfectDodge.At<.5)
     {LDFx::Sheen(P,P.Layer+1,Box,Now-PerfectDodge.At,LDInk::QuickWit.CopyWithNewOpacity(.85f),.5);}
+    // 10 (HUD motion batch 3): after the confirmed respawn the slots come back from dark one after another, each with a sweep.
+    if(const double Back=OwnFx.RespawnAt>=0.?Now-OwnFx.RespawnAt:-1.;Back>=0.&&Back<LDHudBeats::RespawnSeconds())
+    {
+        if(const float Dark=LDHudBeats::SlotDark(Index,Back);Dark>0.f){P.Fill(P.Layer+1,Box,LDBroadcast::Ink.CopyWithNewOpacity(.75f*Dark),0.f);}
+        LDFx::Sheen(P,P.Layer+1,Box,Back-double(Index)*LDHudBeats::SlotStagger-.08,LDInk::Light(.8f),.34);
+    }
     // A4: a card just flown into this slot sweeps it once.
     if(Index>=0&&Index<4&&SlotLandedAt[Index]>=0.&&Now-SlotLandedAt[Index]<LDHudNext::SlotLandSheenSeconds)
     {LDFx::Sheen(P,P.Layer+1,Box,Now-SlotLandedAt[Index],LDBroadcast::Gold.CopyWithNewOpacity(.9f),LDHudNext::SlotLandSheenSeconds);}
@@ -1209,7 +1221,7 @@ void ULDHUD::PaintNext(const LDUIPaint::FContext& P,const FVector2D& Size,double
     if(!bWorkshop&&FSlateApplication::IsInitialized())
     {
         const FVector2D Pointer(P.Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
-        LDHudNext::PaintPointerArcs(P,P.Layer+12,Pointer,PointerArcs);
+        LDHudNext::PaintPointerArcs(P,P.Layer+12,Pointer,PointerArcs,GetWorld()?GetWorld()->GetRealTimeSeconds():-1.);
         if(HitmarkAt>=0.){LDHudNext::PaintHitmark(P,P.Layer+12,Pointer,LDHudNext::HitmarkOf(HitmarkFlags),Now-HitmarkAt);}
     }
     if(!bWorkshop&&PC&&PerfectDodge.At>=0.&&Now-PerfectDodge.At<LDHudNext::PerfectDodgeSeconds)

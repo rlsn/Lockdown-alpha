@@ -41,6 +41,15 @@ namespace LDBroadcast
     // A cool blue accent (the kill feed's assist entries).
     inline const FLinearColor Rare = FLinearColor(FColor(0x4F, 0xB0, 0xFF));
 
+    // HUD motion batch 3: the spray frozen by 画地 (its cold fill and ice-white words), the respawn's warm foot light and the
+    // max-level overflow's pale afterglow.
+    inline const FLinearColor FrostFill = FLinearColor(FColor(0x8D, 0xA2, 0xB4));
+    inline const FLinearColor FrostWords = FLinearColor(FColor(0xE6, 0xF7, 0xFF));
+    inline const FLinearColor WarmGlow = FLinearColor(FColor(0xFF, 0xE2, 0xB8));
+    inline const FLinearColor OverflowPale = FLinearColor(FColor(0xFF, 0xF4, 0xE6));
+    // The own assist plate's label and hairline: linen, one step quieter than the K.O.'s orange.
+    inline const FLinearColor Linen = FLinearColor(FColor(0xED, 0xE6, 0xD6));
+
     // Seat ink: the jersey tint of a roster seat (ULDHumanoidVisualComponent::ContenderTint), lifted for UI legibility,
     // so a number plate, the kill feed, the scoreboard and the minimap name a seat with the colour its body wears.
     LOCKDOWN_API FLinearColor SeatInk(uint8 Slot);
