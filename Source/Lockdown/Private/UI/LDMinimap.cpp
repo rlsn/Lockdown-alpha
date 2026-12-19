@@ -1,4 +1,8 @@
 #include "UI/LDMinimap.h"
+#include "UI/LDMinimapBeats.h"
+#include "UI/LDFxPaint.h"
+#include "UI/LDHUDFx.h"
+#include "UI/LDUIPaint.h"
 #include "World/LDFieldPacing.h"
 #include "Framework/LDMatchTimeline.h"
 #include "UI/LDMinimapRaster.h"
@@ -503,9 +507,16 @@ LDMinimapPing::FWave LDMinimapPing::WaveAt(double Age)
     return Wave;
 }
 
+uint64 LDMinimapPing::EmblemKey(uint64 Serial)
+{
+    // EKind::Emblem of PublicEvents.
+    return uint64(8)<<56|(Serial&((uint64(1)<<56)-1));
+}
+
 TArray<LDMinimapPing::FContestEvent> LDMinimapPing::PublicEvents(const FLDPublicMatchView& Match,const FVector* BossAppearCm)
 {
     enum class EKind : uint8 { Objective=1, EscortBox, Airdrop, RainDrop, ColdLocker, Boss, Leader, Emblem, Bounty, Potato, Overtime };
+    static_assert(uint8(EKind::Emblem)==8,"EmblemKey tags the emblem with EKind::Emblem");
     const auto Tagged=[](EKind Kind,uint64 Id){return uint64(Kind)<<56|(Id&((uint64(1)<<56)-1));};
     TArray<FContestEvent> Out;
     const auto Add=[&Out](uint64 Key,uint32 State,const FVector& Cm,ETint Tint,bool bAlert)
@@ -545,7 +556,9 @@ TArray<LDMinimapPing::FContestEvent> LDMinimapPing::PublicEvents(const FLDPublic
     for(const FLDEmblemView& Emblem:Match.Emblems)
     {
         const bool bCarried=Emblem.Carrier.IsValid();
-        Add(Tagged(EKind::Emblem,Emblem.Serial),bCarried?2u:1u,Emblem.PositionCm,ETint::Gold,!bCarried);
+        // A pickup never pings; a steal (and the own loss in red) is started by the map's own emblem beat, which can tell a
+        // drop picked up again at once from a drop (LDMinimapBeats::FEmblemBeat).
+        Add(EmblemKey(Emblem.Serial),bCarried?2u:1u,Emblem.PositionCm,ETint::Gold,!bCarried);
     }
     const bool bBounty=Match.Daily.Has(ELDDailyModifier::Bounty);
     if(bBounty||Match.Daily.Has(ELDDailyModifier::HotPotato))
@@ -570,7 +583,7 @@ void LDMinimapPing::FQueue::Observe(uint32 Match,TConstArrayView<FContestEvent> 
         if(bPrimed&&Event.bAlert&&(!Was||*Was!=Event.State))
         {
             if(Active.Num()>=MaxPings){Active.RemoveAt(0);}
-            FPing& Ping=Active.AddDefaulted_GetRef();Ping.Cm=Event.Cm;Ping.Tint=Event.Tint;Ping.StartedAt=Now;
+            FPing& Ping=Active.AddDefaulted_GetRef();Ping.Cm=Event.Cm;Ping.Tint=Event.Tint;Ping.StartedAt=Now;Ping.Key=Event.Key;
         }
         Next.Add(Event.Key,Event.State);
     }
@@ -583,9 +596,36 @@ void LDMinimapPing::FQueue::Expire(double Now)
     Active.RemoveAll([Now](const FPing& Ping){return Now-Ping.StartedAt>=AlertSeconds;});
 }
 
+void LDMinimapPing::FQueue::Start(uint64 Key,const FVector& Cm,ETint Tint,double At)
+{
+    if(Active.Num()>=MaxPings){Active.RemoveAt(0);}
+    FPing& Ping=Active.AddDefaulted_GetRef();Ping.Cm=Cm;Ping.Tint=Tint;Ping.StartedAt=At;Ping.Key=Key;
+}
+
+void LDMinimapPing::FQueue::Withdraw(uint64 Key)
+{
+    Active.RemoveAll([Key](const FPing& Ping){return Ping.Key==Key;});
+}
+
 void LDMinimapPing::FQueue::Reset()
 {
     Active.Reset();Seen.Reset();Generation=0;bPrimed=false;
+}
+
+LDMinimapBeats::EBeat LDMinimapPing::HearEmblem(FQueue& Queue,LDMinimapBeats::FEmblemBeat& Beat,const FLDPublicMatchView& Match,
+    const FGuid& Self,double Now)
+{
+    // The one emblem of the final, as the HUD's spine reads it.
+    const FLDEmblemView* Emblem=Match.Emblems.Num()==1?&Match.Emblems[0]:nullptr;
+    const LDMinimapBeats::EBeat Played=Beat.Observe(Match.Generation,Emblem?Emblem->Serial:0,Emblem?Emblem->Carrier:FGuid(),
+        Emblem?Emblem->PositionCm:FVector::ZeroVector,Self,Now);
+    if(Played==LDMinimapBeats::EBeat::Handoff&&Emblem)
+    {
+        const uint64 Key=EmblemKey(Emblem->Serial);
+        if(Beat.bCut){Queue.Withdraw(Key);}
+        Queue.Start(Key,Emblem->PositionCm,Beat.bOwnLoss?ETint::Red:ETint::Gold,Now+LDMinimapBeats::PingDelay);
+    }
+    return Played;
 }
 
 namespace
@@ -1369,20 +1409,36 @@ void ULDMinimap::NativeTick(const FGeometry& G,float D)
             const FVector BossAppear=Cache.BossAppearCm.IsSet()?FVector(Cache.BossAppearCm->X,Cache.BossAppearCm->Y,0.):FVector::ZeroVector;
             EventPings.Observe(Public->PublicMatch.Generation,
                 LDMinimapPing::PublicEvents(Public->PublicMatch,Cache.BossAppearCm.IsSet()?&BossAppear:nullptr),PingNow);
+            // Item 13: the emblem changing hands.
+            LDMinimapPing::HearEmblem(EventPings,EmblemBeat,Public->PublicMatch,PC->OwnerState.ContenderId,PingNow);
         }
-        else{EventPings.Reset();}
+        else{EventPings.Reset();EmblemBeat.Reset();}
         EventPings.Expire(PingNow);
     }
     // Death alone keeps a drag; it ends when panning is invalid or the owner moved to another match or life.
     if(bDragging&&(PC->IsFrontend()||!bGround||PC->OwnerState.Match!=DragMatch||PC->OwnerState.Life!=DragLife)){bDragging=false;}
 }
-int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
+int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& Allotted,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
 {
-    const int32 Base=Super::NativePaint(A,G,C,E,L,S,Enabled);
+    const int32 Base=Super::NativePaint(A,Allotted,C,E,L,S,Enabled);
     const UWorld* World=GetWorld();
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(bFrozenForTeardown||!World||World->bIsTearingDown||!PC){return Base;}
     TRACE_CPUPROFILER_EVENT_SCOPE(LDMinimap_Paint);
+    // Item 13: the emblem's beat as the HUD map heard it (the enlarged map hears nothing while hidden and replays nothing).
+    const ULDMinimap* HeardMap=bEnlarged&&PC->HUDUI&&PC->HUDUI->Minimap?PC->HUDUI->Minimap.Get():this;
+    const LDMinimapBeats::FEmblemBeat& Beat=HeardMap->EmblemBeat;
+    const double BeatNow=FPlatformTime::Seconds();
+    const double BeatAge=Beat.At>=0.?BeatNow-Beat.At:-1.;
+    const bool bOwnLossBeat=Beat.Beat==LDMinimapBeats::EBeat::Handoff&&Beat.bOwnLoss&&BeatAge>=0.;
+    const bool bFullFx=!(PC->Controls&&PC->Controls->bReduceCombatEffects);
+    // The own loss shakes the whole map sideways (the camera-shake setting allows it).
+    const float ShakePx=bOwnLossBeat&&PC->Controls&&PC->Controls->bCameraShake?LDMinimapBeats::FrameShake(BeatAge):0.f;
+    const FVector2D AllottedSize=Allotted.GetLocalSize();
+    const FGeometry G=ShakePx!=0.f
+        ?Allotted.MakeChild(FVector2f(float(AllottedSize.X),float(AllottedSize.Y)),FSlateLayoutTransform(FVector2f(ShakePx,0.f)))
+        :Allotted;
+    const LDUIPaint::FContext Fx(E,Base,G);
     const FVector2D Size=G.GetLocalSize();const FSlateBrush* White=FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));const FLinearColor Ink(.02f,.03f,.03f,.92f);
     auto Box=[&](int32 Layer,const FVector2f& At,const FVector2f& Extent,const FLinearColor& Tint){FSlateDrawElement::MakeBox(E,Base+Layer,G.ToPaintGeometry(Extent,FSlateLayoutTransform(At)),White,ESlateDrawEffect::None,Tint);};
     auto Diamond=[&](int32 Layer,const FVector2f& At,float Edge,const FLinearColor& Tint){FSlateDrawElement::MakeRotatedBox(E,Base+Layer,G.ToPaintGeometry(FVector2f(Edge,Edge),FSlateLayoutTransform(At-FVector2f(Edge*.5f,Edge*.5f))),White,ESlateDrawEffect::None,UE_PI*.25f,TOptional<FVector2f>(),FSlateDrawElement::RelativeToElement,Tint);};
@@ -1734,13 +1790,64 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                                 Gold.CopyWithNewOpacity(.7f*Alpha),1.5f);
                         }
                     }
+                    // Item 13 (加强): the watched emblem's beat. Every point drawn is public: the new marker arrives at the emblem's
+                    // sonar point, the old one dissolves at the carrier's last sonar point, and nothing travels between them.
+                    const bool bWatched=Match.Emblems.Num()==1;
+                    const auto SeatInkOf=[&](const FGuid& Id)
+                    {
+                        const int32 CarrierSeat=LDHUD::SeatOf(Public->DemoLobby,Id);
+                        return CarrierSeat>=0&&CarrierSeat<8?LDBroadcast::SeatInk(uint8(CarrierSeat)):LDInk::MapGold;
+                    };
+                    const auto DiamondLoop=[](const FVector2f& Centre,float Radius)
+                    {
+                        return TArray<FVector2f>{Centre+FVector2f(0.f,-Radius),Centre+FVector2f(Radius,0.f),Centre+FVector2f(0.f,Radius),
+                            Centre+FVector2f(-Radius,0.f),Centre+FVector2f(0.f,-Radius)};
+                    };
+                    const auto CircleLoop=[](const FVector2f& Centre,float Radius)
+                    {
+                        TArray<FVector2f> Loop;Loop.Reserve(33);
+                        for(int32 Step=0;Step<=32;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/32.);Loop.Add(Centre+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*Radius);}
+                        return Loop;
+                    };
+                    // The emblem's core: a gold square on an ink one (12 / 9 px), scaled about its centre.
+                    const auto EmblemCore=[&](const FVector2f& Centre,float Scale,float Alpha)
+                    {
+                        Box(8,Centre-FVector2f(6.f,6.f)*Scale,FVector2f(12.f,12.f)*Scale,Ink.CopyWithNewOpacity(Ink.A*Alpha));
+                        Box(9,Centre-FVector2f(4.5f,4.5f)*Scale,FVector2f(9.f,9.f)*Scale,Gold.CopyWithNewOpacity(Alpha));
+                    };
+                    constexpr float DiamondR=LDMinimapBeats::DiamondRadius;
+                    // The old marker: its four seat-ink edges drift apart where it stood and fade, its core shrinking with them.
+                    if(bWatched&&Beat.OldAt>=0.&&Beat.OldCarrier.IsValid())
+                    {
+                        const LDMinimapBeats::FDissolve Gone=LDMinimapBeats::DissolveAt(BeatNow-Beat.OldAt,Beat.Beat==LDMinimapBeats::EBeat::Drop);
+                        if(Gone.bShown)
+                        {
+                            const FVector2f OldSpot=Spot(Beat.OldCm);
+                            const FLinearColor OldInk=SeatInkOf(Beat.OldCarrier);
+                            for(int32 Side=0;Side<4;++Side)
+                            {
+                                FVector2D EdgeFrom,EdgeTo;
+                                LDMinimapBeats::DissolvedEdge(Gone,Side,FVector2D(OldSpot),DiamondR,EdgeFrom,EdgeTo);
+                                const TArray<FVector2f> Piece{FVector2f(EdgeFrom),FVector2f(EdgeTo)};
+                                Lines(9,Piece,Ink.CopyWithNewOpacity(.8f*Gone.Alpha),LDMinimapBeats::DiamondBedWidth);
+                                Lines(9,Piece,OldInk.CopyWithNewOpacity(Gone.Alpha),LDMinimapBeats::DiamondWidth);
+                            }
+                            EmblemCore(OldSpot,Gone.CoreScale,Gone.Alpha);
+                        }
+                    }
                     for(const FLDEmblemView& Emblem:Match.Emblems)
                     {
                         const FVector2f At=Spot(Emblem.PositionCm);
-                        const LDHUD::FSonarLook Sonar=LDHUD::SonarLook(Emblem.Ping,Emblem.Carrier.IsValid(),bTurfClock,TurfNowMs);
+                        const bool bCarried=Emblem.Carrier.IsValid();
+                        const bool bArriving=bWatched&&bCarried&&BeatAge>=0.&&BeatAge<LDMinimapBeats::ArriveSeconds
+                            &&(Beat.Beat==LDMinimapBeats::EBeat::Handoff||Beat.Beat==LDMinimapBeats::EBeat::Pickup);
+                        const bool bDropping=bWatched&&!bCarried&&BeatAge>=0.&&Beat.Beat==LDMinimapBeats::EBeat::Drop;
+                        const LDMinimapBeats::FArrival Arrival=bArriving?LDMinimapBeats::ArrivalAt(BeatAge):LDMinimapBeats::FArrival();
+                        const LDHUD::FSonarLook Sonar=LDHUD::SonarLook(Emblem.Ping,bCarried,bTurfClock,TurfNowMs);
                         if(Sonar.bShown)
                         {
-                            const float Fraction=Sonar.bLive||Sonar.bOverheated?1.f:Sonar.Ring;
+                            // The countdown ring grows back clockwise as a new carrier's marker arrives.
+                            const float Fraction=(Sonar.bLive||Sonar.bOverheated?1.f:Sonar.Ring)*Arrival.Regrow;
                             if(Fraction>0.f)
                             {
                                 TArray<FVector2f> Arc;
@@ -1749,9 +1856,76 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                                 Lines(8,Arc,Sonar.bLive||Sonar.bOverheated?LDBroadcast::LiveRed:Gold,1.5f);
                             }
                         }
-                        Box(8,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);Box(9,At-FVector2f(4.5f,4.5f),FVector2f(9.f,9.f),Gold);
-                        if(Emblem.Carrier.IsValid()){Lines(9,TArray<FVector2f>{At+FVector2f(0.f,-12.f),At+FVector2f(12.f,0.f),At+FVector2f(0.f,12.f),At+FVector2f(-12.f,0.f),At+FVector2f(0.f,-12.f)},Gold,2.f);}
-                        FString Label=Emblem.Carrier.IsValid()
+                        float CoreScale=Arrival.CoreScale,CoreLift=0.f;
+                        if(bCarried)
+                        {
+                            // The carried diamond in the carrier's seat ink over an ink bed; a new one is traced clockwise from
+                            // the top with a white head after a white core flash and a seat-ink ring leaving the point, then
+                            // bursts outwards once.
+                            const FLinearColor SeatLine=SeatInkOf(Emblem.Carrier);
+                            if(bArriving&&bFullFx)
+                            {
+                                if(Arrival.FlashAlpha>0.f){Disc(10,At,Arrival.FlashDiameter,FLinearColor::White.CopyWithNewOpacity(Arrival.FlashAlpha));}
+                                const FVector2D Seed(At);const FVector2D SeedHalf(LDMinimapBeats::OutFrom,LDMinimapBeats::OutFrom);
+                                const FBox2D SeedBox(Seed-SeedHalf,Seed+SeedHalf);
+                                const float Grow=LDMinimapBeats::OutTo/LDMinimapBeats::OutFrom;
+                                LDFx::Burst(Fx,Base+8,SeedBox,Ink.CopyWithNewOpacity(.6f),BeatAge,Grow,LDMinimapBeats::OutRingSeconds,3.5f,true);
+                                LDFx::Burst(Fx,Base+8,SeedBox,SeatLine,BeatAge,Grow,LDMinimapBeats::OutRingSeconds,1.5f,true);
+                            }
+                            if(Arrival.Trace>=1.f)
+                            {
+                                Lines(9,DiamondLoop(At,DiamondR),Ink.CopyWithNewOpacity(.8f),LDMinimapBeats::DiamondBedWidth);
+                                Lines(9,DiamondLoop(At,DiamondR),SeatLine,LDMinimapBeats::DiamondWidth);
+                            }
+                            else if(Arrival.Trace>0.f)
+                            {
+                                Lines(9,DiamondLoop(At,DiamondR),Ink.CopyWithNewOpacity(.8f*Arrival.TraceBed),LDMinimapBeats::DiamondBedWidth);
+                                TArray<FVector2D> Traced;
+                                const FVector2D Head=LDMinimapBeats::DiamondTrace(FVector2D(At),DiamondR,Arrival.Trace,Traced);
+                                TArray<FVector2f> TracedLine;TracedLine.Reserve(Traced.Num());
+                                for(const FVector2D& Point:Traced){TracedLine.Add(FVector2f(Point));}
+                                if(TracedLine.Num()>=2){Lines(9,TracedLine,SeatLine,LDMinimapBeats::DiamondWidth);}
+                                if(bFullFx)
+                                {
+                                    Disc(10,FVector2f(Head),8.f,FLinearColor::White.CopyWithNewOpacity(.25f));
+                                    Disc(10,FVector2f(Head),4.5f,FLinearColor::White.CopyWithNewOpacity(.95f));
+                                }
+                            }
+                            if(bFullFx&&Arrival.BurstAlpha>0.f)
+                            {Lines(10,DiamondLoop(At,DiamondR*Arrival.BurstScaleNow),SeatLine.CopyWithNewOpacity(Arrival.BurstAlpha),1.5f);}
+                        }
+                        else if(bWatched)
+                        {
+                            // On the ground: the core lifts, falls back past its size and rings the ground once; after the drop's
+                            // gather ping two slow rings pulse from it half a beat apart over a breathing gold glow.
+                            if(bDropping)
+                            {
+                                const LDMinimapBeats::FDrop Fall=LDMinimapBeats::DropAt(BeatAge);
+                                CoreScale=Fall.CoreScale;CoreLift=Fall.CoreLift;
+                                if(Fall.bRing)
+                                {
+                                    Lines(8,CircleLoop(At,Fall.RingRadius),Ink.CopyWithNewOpacity(Fall.RingBed),3.f);
+                                    Lines(8,CircleLoop(At,Fall.RingRadius),LDInk::MapGold.CopyWithNewOpacity(Fall.RingAlpha),1.5f);
+                                }
+                            }
+                            if(Beat.GroundAt>=0.)
+                            {
+                                const LDMinimapBeats::FGroundPulse Pulse=LDMinimapBeats::GroundPulseAt(BeatNow-Beat.GroundAt);
+                                for(int32 PulseRing=0;PulseRing<(bFullFx?2:1);++PulseRing)
+                                {
+                                    if(!Pulse.bRing[PulseRing]){continue;}
+                                    Lines(6,CircleLoop(At,Pulse.Radius[PulseRing]),Ink.CopyWithNewOpacity(.45f*Pulse.Alpha[PulseRing]),3.4f);
+                                    Lines(6,CircleLoop(At,Pulse.Radius[PulseRing]),LDInk::MapGold.CopyWithNewOpacity(Pulse.Alpha[PulseRing]),1.6f);
+                                }
+                                if(bFullFx&&Pulse.Glow>0.f)
+                                {
+                                    const FBox2D GlowCore(FVector2D(At)-FVector2D(1.,1.),FVector2D(At)+FVector2D(1.,1.));
+                                    Fx.Halo(Base+7,LDUIPaint::EShape::Circle,GlowCore,1.f,LDInk::MapGold.CopyWithNewOpacity(Pulse.Glow),LDMinimapBeats::GlowReach);
+                                }
+                            }
+                        }
+                        EmblemCore(At-FVector2f(0.f,CoreLift),CoreScale,1.f);
+                        FString Label=bCarried
                             ?FString::Printf(TEXT("徽章 · %s 带着"),*(Emblem.Carrier==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Emblem.Carrier)))
                             :FString(TEXT("徽章"));
                         if(Sonar.bShown&&!Sonar.Tag.IsEmpty()){Label+=TEXT(" · ")+Sonar.Tag;}
@@ -1759,7 +1933,9 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         {
                             if(!*GateNote){GoalMark(At,LDTerms::EmblemGlyph,Label,false);}
                             else{Named(At,12.f,Label);}
-                            Flash(Emblem.PositionCm,0.,Gold);
+                            // The 1.2 Hz goal flash stays on a carried emblem once its new marker has arrived; on the ground the
+                            // slow ground pulse replaces it, so lying and carried read apart at a glance.
+                            if(!bWatched||(bCarried&&!bArriving)){Flash(Emblem.PositionCm,0.,Gold);}
                         }
                         else{Named(At,12.f,Label);}
                     }
@@ -1921,6 +2097,12 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 TArray<FVector2f> Ring;
                 for(int32 Step=0;Step<=24;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Ring.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*12.f);}
                 Lines(11,Ring,FLinearColor::White,2.f);
+                // Item 13: the own contender just lost the emblem, so the own ring beats red twice.
+                if(const float Loss=bOwnLossBeat?LDMinimapBeats::OwnLossRing(BeatAge):0.f;Loss>0.f)
+                {
+                    Lines(11,Ring,Ink.CopyWithNewOpacity(.7f*Loss),LDMinimapBeats::OwnRingWidth+2.f);
+                    Lines(11,Ring,LDBroadcast::LiveRed.CopyWithNewOpacity(Loss),LDMinimapBeats::OwnRingWidth);
+                }
             }
             const TArray<FVector2f> Arrow={At+Ahead*10.f,At-Ahead*8.f+Across*8.f,At-Ahead*3.5f,At-Ahead*8.f-Across*8.f};
             MinimapScanRuns(Arrow,[&Box](float X,float Y,float Width){Box(12,FVector2f(X,Y),FVector2f(Width,1.f),LDBroadcast::Orange);});
@@ -1944,6 +2126,9 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
         TArray<FVector2f> Rim={Spot(FVector(Region.Min.X,Region.Min.Y,0.)),Spot(FVector(Region.Max.X,Region.Min.Y,0.)),
             Spot(FVector(Region.Max.X,Region.Max.Y,0.)),Spot(FVector(Region.Min.X,Region.Max.Y,0.))};
         const FVector2f Closing=Rim[0];Rim.Add(Closing);Lines(13,Rim,LDHUDStyle::PanelRim.CopyWithNewOpacity(.9f),1.5f);
+        // Item 13: the own loss lights the map's edge live red, fading out.
+        if(const float RimRed=bOwnLossBeat?LDMinimapBeats::FrameFlash(BeatAge):0.f;RimRed>0.f)
+        {Lines(13,Rim,LDBroadcast::LiveRed.CopyWithNewOpacity(RimRed),LDMinimapBeats::FrameFlashWidth);}
         // 小地图事件提示 (LDMinimapPing): each running alert of a public contest event in the shown region, its ring closing on
         // the point in the event's tint over a dark edge, a white core that flares as the ring closes, and a blinking dot.
         {
