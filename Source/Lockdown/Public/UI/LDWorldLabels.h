@@ -130,6 +130,52 @@ namespace LDWorldLabels
     };
     // One flag per member: true where it folds.
     LOCKDOWN_API TArray<bool> CrowdFold(TConstArrayView<FCrowdMember> Members,float RadiusPx=CrowdRadiusPx);
+
+    // HUD motion batch 3 (加强, PO 2026-12-19): how a unit's label comes, goes and folds, in local UI seconds. Paint only: the
+    // layout, the crowd's placement and every hit test use the settled label. A label rises LabelRisePx into place and lands
+    // with LDHudFx::Arrive while it fades in, and its health fills from empty after LabelFillDelaySeconds; a unit that leaves
+    // sight (not killed: that is DeathDropSeconds) leaves its bar where it last stood, sinking LabelSinkPx and shrinking to
+    // LabelLeaveScale as it fades. Folding and unfolding take FoldSeconds (ease in-out), each label FoldStepSeconds after the
+    // one nearer the focus; a contender's seat diamond rings once (a thin burst) as it grows.
+    constexpr double LabelEnterSeconds=.3,LabelLeaveSeconds=.26,LabelFillDelaySeconds=.06,LabelFillSeconds=.26;
+    constexpr float LabelRisePx=22.f,LabelSinkPx=14.f,LabelLeaveScale=.92f;
+    constexpr double FoldSeconds=.26,FoldStepSeconds=.045,FoldBurstDelaySeconds=.12,FoldBurstSeconds=.36;
+    struct FLabelEnter
+    {
+        float Opacity=1.f;
+        // How far under its place it is drawn (px; negative while it overshoots upward).
+        float DropPx=0.f;
+        // The share of its health the bar shows.
+        float Fill=1.f;
+    };
+    // Age: seconds since the unit came into sight; at rest from LabelEnterSeconds (and before any arrival, Age < 0).
+    LOCKDOWN_API FLabelEnter LabelEnter(double Age);
+    struct FLabelLeave
+    {
+        float Opacity=0.f;
+        float SinkPx=0.f;
+        float Scale=1.f;
+    };
+    // Age: seconds since the unit left sight; nothing (Opacity 0) from LabelLeaveSeconds.
+    LOCKDOWN_API FLabelLeave LabelLeave(double Age);
+    // One label's fold, between frames: Share is 0 open .. 1 folded. Aim changes the target; a reversal starts from where the
+    // share stands, so nothing jumps.
+    struct LOCKDOWN_API FLabelFold
+    {
+        bool bFolded=false;
+        double At=-10.;
+        float From=0.f;
+        float Share(double Now) const;
+        // Moves towards bFold from Now+Delay; returns true when the target changed.
+        bool Aim(bool bFold,double Now,double Delay);
+        // At once (the focus layer, a label first seen).
+        void Snap(bool bFold){bFolded=bFold;From=bFold?1.f:0.f;At=-10.;}
+        // The diamond's ring is out (its age >= 0 and < FoldBurstSeconds); < 0 otherwise.
+        double BurstAge(double Now) const;
+    };
+    // The order each changing label moves in: by its anchor's distance to the nearest focus anchor (the own body, the target),
+    // nearest first; without a focus by distance to the changing labels' middle. Returns each anchor's rank (0, 1, ...).
+    LOCKDOWN_API TArray<int32> FoldRanks(TConstArrayView<FVector2f> Anchors,TConstArrayView<FVector2f> Focus);
     // Phase 4 A4: whether a label is a crowd member: every visible unit with a bar (contender, camp monster, Boss); a public
     // service plate or a bar-less label never is.
     LOCKDOWN_API bool CountsInCrowd(const FLabel& Label,bool bPublicService);
@@ -388,16 +434,23 @@ private:
     // The target (ReadInspected) the last paint saw and when it was chosen (local seconds).
     mutable FGuid TargetShown;
     mutable double TargetAt=-10.;
-    // Each unit's bar as the last paint drew it. Only a unit the authority reports killed in sight (RecentTerminations) leaves
-    // its bar behind for LDWorldLabels::DeathDropSeconds, standing where it died; one that left sight leaves nothing.
+    // HUD motion batch 3: when each unit in sight came into it (local seconds) and its fold (LDWorldLabels::FLabelFold).
+    mutable TMap<FGuid,double> UnitSeenAt;
+    mutable TMap<FGuid,LDWorldLabels::FLabelFold> UnitFolds;
+    // Each unit's bar as the last paint drew it. A unit the authority reports killed in sight (RecentTerminations) leaves
+    // its bar behind for LDWorldLabels::DeathDropSeconds, standing where it died; one that only left sight leaves its bar
+    // sinking away for LDWorldLabels::LabelLeaveSeconds (LeavingBars).
     struct FShownBar
     {
         FVector AnchorCm=FVector::ZeroVector;
         FVector2f Offset=FVector2f::ZeroVector;
         FVector2f Extent=FVector2f::ZeroVector;
         float Fraction=0.f;
+        // The health fill's ink, for a bar leaving sight.
+        FLinearColor Fill=FLinearColor::White;
     };
     mutable TMap<FGuid,FShownBar> ShownBars;
     mutable TArray<TPair<FShownBar,double>> DyingBars;
+    mutable TArray<TPair<FShownBar,double>> LeavingBars;
     void ForgetUnits() const;
 };
