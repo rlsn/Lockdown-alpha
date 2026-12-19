@@ -1505,15 +1505,14 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     int64 EmpowerP2=0;
     if (!LDCombatControl::ConsumeEmpowers(Body.Empowers,Now,Taken,EmpowerP2) || EmpowerP2>MAX_int64-Hit.BaseP2)
     { Error=TEXT("The empowered packages of a basic leave the checked numeric domain."); return false; }
-    // B04: lifesteal heals only the primary hit's own share of the raw package; merged packages (S11, S17, B12, C09) never
-    // feed it. A critical multiplies both parts alike, so the share holds.
+    // B04 (numeric domain only): the primary hit's own share of the raw package must stay checkable beside the merged
+    // packages (S11, S17, B12, C09); 揍人续命 heals from the puncher's max HP and reads no share of the hit.
     if (EmpowerP2>0)
     {
         const auto Part=[](int64 ValueP2, int64 Bp) { return ValueP2<=0 || Bp<=0 ? int64(0) : ValueP2/10000*Bp+ValueP2%10000*Bp/10000; };
         const int64 OwnP2=FMath::Max<int64>(Hit.BaseP2,0)+Part(Hit.SourceADP2,Hit.ADRatioBp)+Part(Hit.SourceAPP2,Hit.APRatioBp);
         if (OwnP2<0 || OwnP2>MAX_int64/10000-EmpowerP2)
         { Error=TEXT("The own share of an empowered basic leaves the checked numeric domain."); return false; }
-        Hit.LifestealShareBp=OwnP2*10000/(OwnP2+EmpowerP2);
     }
     Hit.BaseP2+=EmpowerP2;
     // Spec §6.5: a contender's basic opens its chain; every card its landing triggers (consumed packages, A04/A06/A07/A09/A11,
@@ -2081,7 +2080,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         {
             Body.SpellbladeCharges=Echoes[0].Effect.Count;
             if (!LDMatchLifecycle::AddDurationMs(Now,Echoes[0].Effect.DurationMs,Body.SpellbladeUntilMs,Error)) { return false; }
-            Body.SpellbladeHost=Source;
             Body.SpellbladeElement=Elem;
         }
     }
@@ -2615,7 +2613,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     {
         const FVector Offset(ZonePoint.X-ReleaseFoot.X,ZonePoint.Y-ReleaseFoot.Y,0.);
         const double Reach=GroundReachCm;
-        ZonePoint=Offset.Size2D()>Reach ? ReleaseFoot+Offset.GetSafeNormal2D()*Reach : FVector(ZonePoint.X,ZonePoint.Y,ReleaseFoot.Z);
+        ZonePoint=Offset.Size2D()>Reach ? AimFoot+Offset.GetSafeNormal2D()*Reach : FVector(ZonePoint.X,ZonePoint.Y,ReleaseFoot.Z);
+        ZonePoint.Z=ReleaseFoot.Z;
     }
     // blink_back: a press of this skill's key while it cools down dashes the caster to what this release left (TryBlinkBack). The
     // row opens before the release's mechanics so each anchor it leaves (a landing, a push) restarts the window from then.

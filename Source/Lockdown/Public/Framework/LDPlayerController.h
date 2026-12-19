@@ -128,7 +128,6 @@ public:
     // call, so a caller that must key its pending entry first reads PeekGrowthRequestId(Family) before submitting.
     uint64 SubmitBuild(const FLDBuildCommand& Command, ELDGrowthReason& OutLocalReason);
     uint64 PeekGrowthRequestId(ELDGrowthFamily Family) const;
-    void QueryGrowthReceipt(const FLDReceiptQuery& Query);
     // Own accepted projection only; null while the view is invalid.
     const FLDProgressionView* ReadOwnProgression() const;
     FLDOnGrowthSubmit OnGrowthSubmit;
@@ -458,7 +457,6 @@ private:
     static int32 QuickCastSlotIndex(ELDCombatEntry Entry);
     bool IsQuickCastHolding(ELDCombatEntry Entry, double* OutPressSec=nullptr) const;
     bool HasAnyQuickCastHold() const;
-    bool HasPreviewedQuickCastHold() const;
     // A right click while any Q/W/E key is held (once its aim shows; S and Esc at any time) cancels every held QuickCast press and
     // any unheld manual aim, so no held key fires on its release; true if any QuickCast hold was cancelled.
     // bShownOnly (a right click, which also walks): only holds whose aim already shows (QuickCastHoldPreviewSeconds) cancel.

@@ -14136,4 +14136,91 @@ bool FLDPropOverloadOnWetTest::RunTest(const FString&)
         [](const FLDCombatHit& Hit) { return Hit.ReactionKind == ELDCombatReaction::Conduct; }));
     return !HasAnyErrors();
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBodyNearListTest, "Lockdown.Rules.DemoPathSteering.BodyNearList",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDBodyNearListTest::RunTest(const FString& Parameters)
+{
+    // The step's body list (LDBodyNear) answers exactly as a scan of every listed capsule where it stands now: after bodies of
+    // the same step move, teleport, change shape or are destroyed, on two levels, and at the edge of reach. A body spawned in
+    // the step joins the next one.
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    FRandomStream Random(1729);
+    TArray<FLDCombatBodyRef> Refs;
+    for (int32 Index = 0; Index < 48; ++Index) { Refs.Add(F.AddBody(ELDVictimKind::CampMember)); }
+    for (const FLDCombatBodyRef& Ref : Refs)
+    {
+        UCapsuleComponent* Capsule = F.Actor(Ref).GetCapsuleComponent();
+        Capsule->SetCapsuleSize(float(Random.FRandRange(20., 60.)), float(Random.FRandRange(60., 100.)));
+        F.Actor(Ref).SetActorLocation(FVector(Random.FRandRange(-1200., 1200.), Random.FRandRange(-1200., 1200.), Random.RandHelper(3) == 0 ? 520. : 100.));
+    }
+    // Pairs at the edge of reach: just inside and just outside (own radius + 1 + 5 cm margin + the other's radius).
+    for (int32 Pair = 0; Pair < 4; ++Pair)
+    {
+        ALDCharacter& A = F.Actor(Refs[Pair * 2]);
+        ALDCharacter& B = F.Actor(Refs[Pair * 2 + 1]);
+        const double Reach = A.GetCapsuleComponent()->GetScaledCapsuleRadius() + 6. + B.GetCapsuleComponent()->GetScaledCapsuleRadius();
+        const FVector At(3000. + Pair * 600., 0., 100.);
+        A.SetActorLocation(At);
+        B.SetActorLocation(At + FVector(Reach + (Pair % 2 == 0 ? -.25 : .25), 0., 0.));
+    }
+    TArray<TWeakObjectPtr<const UCapsuleComponent>> Listed;
+    const auto List = [&]()
+    {
+        Listed.Reset();
+        for (TActorIterator<ALDCharacter> It(F.World); It; ++It) { Listed.Add(It->GetCapsuleComponent()); }
+    };
+    // The scan LDBodyNear replaced: every listed capsule, read where it stands now.
+    const auto Scan = [&](const ALDCharacter& Self)
+    {
+        const UCapsuleComponent* Own = Self.GetCapsuleComponent();
+        const FVector Centre = Own->GetComponentLocation();
+        const double Radius = Own->GetScaledCapsuleRadius() + 6., Half = Own->GetScaledCapsuleHalfHeight() + 5.;
+        for (const TWeakObjectPtr<const UCapsuleComponent>& Weak : Listed)
+        {
+            const UCapsuleComponent* Other = Weak.Get();
+            if (!Other || Other == Own) { continue; }
+            const FVector At = Other->GetComponentLocation();
+            const double Reach = Radius + Other->GetScaledCapsuleRadius();
+            if (FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight() && FVector::DistSquared2D(At, Centre) < Reach * Reach)
+            { return true; }
+        }
+        return false;
+    };
+    const auto Compare = [&](const TCHAR* What, uint64 Step)
+    {
+        int32 Differ = 0, Near = 0, Queried = 0;
+        for (TActorIterator<ALDCharacter> It(F.World); It; ++It)
+        {
+            const bool bNear = LDBodyNear::AnyBodyNear(*It->GetCharacterMovement(), Step);
+            Differ += bNear != Scan(**It);
+            Near += bNear;
+            ++Queried;
+        }
+        TestEqual(FString::Printf(TEXT("%s (%d of %d near)"), What, Near, Queried), Differ, 0);
+        return Near;
+    };
+    List();
+    const int32 FirstNear = Compare(TEXT("The step's first answers match the scan"), 7);
+    TestTrue(TEXT("The fixture has bodies near and bodies alone"), FirstNear > 0 && FirstNear < Refs.Num());
+    // The same step: bodies walk into others' reach and out of it, one teleports across the world, one is reshaped and one
+    // is destroyed.
+    for (int32 Index = 8; Index < 20; ++Index)
+    {
+        ALDCharacter& Body = F.Actor(Refs[Index]);
+        const ALDCharacter& Other = F.Actor(Refs[(Index * 7) % Refs.Num()]);
+        Body.SetActorLocation(Index % 2 == 0 ? Other.GetActorLocation() + FVector(30., 20., 0.) : FVector(-5000. - Index * 400., 0., 100.));
+    }
+    F.Actor(Refs[20]).TeleportTo(F.Actor(Refs[21]).GetActorLocation() + FVector(0., 40., 0.), FRotator::ZeroRotator);
+    FString Error;
+    TestTrue(TEXT("A body is reshaped to the approved capsule: ") + Error, F.Actor(Refs[22]).ConfigureDemoMovement(*F.Catalog, Error));
+    F.Actor(Refs[23]).Destroy();
+    const FLDCombatBodyRef Late = F.AddBody(ELDVictimKind::CampMember);
+    F.Actor(Late).SetActorLocation(F.Actor(Refs[24]).GetActorLocation() + FVector(10., 0., 0.));
+    Compare(TEXT("Later in the step, moved, teleported, reshaped and destroyed bodies are read where they stand"), 7);
+    List();
+    Compare(TEXT("The next step lists the body spawned in the last"), 8);
+    return true;
+}
 #endif

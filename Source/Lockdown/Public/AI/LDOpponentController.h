@@ -185,6 +185,10 @@ private:
     };
 
     bool BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& Reads, FLDOpponentDecisionFrame& Frame, FString& Error) const;
+    // The final's static route rows (ALDGameMode::GetFinalRoutes) as the last frame took them: BuildFrame moves them into the
+    // frame while they still equal the mode's and Tick takes them back after the decision, so a decision copies them only
+    // when they changed.
+    mutable TArray<FLDOpponentRoute> FinalRoutesMemo;
     bool ReadPathTo(const FVector& FootCm, const FVector& GoalCm, double& OutCm, FString& Error) const;
     // Turf Rush path lengths (FLDOpponentDecisionFrame::CapturePathCm/GatePathCm), reused for TurfPathRefreshMs.
     static constexpr int64 TurfPathRefreshMs = 1000;
@@ -264,11 +268,6 @@ private:
     FLDOpponentDecisionClock DecisionClock;
     // The own projected attributes of the last frame, reused while their projection inputs are unchanged.
     mutable LDOpponentFrame::FOwnProjectionCache OwnProjection;
-    int64 NextBodyRouteAtMs = 0;
-    // The kept walk and the foot at the last body route check, to tell a stalled walk (StalledAgainstBody).
-    FLDMoveIdentity BodyRouteOrder;
-    FVector BodyRouteFootCm = FVector::ZeroVector;
-    int64 BodyRouteAtMs = 0;
     // A detour waypoint whose leg completed and that routing round the same body picks again: that leg completes at once,
     // so the walk goes on to its goal instead of detouring there again every order query.
     TOptional<FVector> SpentDetourCm;

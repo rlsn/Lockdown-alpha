@@ -24,6 +24,7 @@
 #include "Vision/LDTetherRope.h"
 #include "Vision/LDThrownProps.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCameraSettings.h"
 #include "Components/CapsuleComponent.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameInstance.h"
@@ -2691,16 +2692,7 @@ void ALDWorldViewRelay::AttachFog()
         FogMaterial->SetScalarParameterValue(TEXT("CoverageOnly"), 1);
         FogMaterial->SetScalarParameterValue(TEXT("CoverageActive"), 0);
     }
-        Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
-        Camera->PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
-        Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-        Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
-        Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
-        Camera->PostProcessSettings.AutoExposureBias = 0.0f;
-        Camera->PostProcessSettings.bOverride_AutoExposureMinBrightness = true;
-        Camera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = true;
-        Camera->PostProcessSettings.AutoExposureMinBrightness = 1.0f;
-        Camera->PostProcessSettings.AutoExposureMaxBrightness = 1.0f;
+        LDCamera::ApplyFixedExposure(Camera->PostProcessSettings);
         Camera->PostProcessSettings.AddBlendable(FogMaterial, 1);
     CameraOwner = Target;
     FogUploadSerial = MAX_uint64;

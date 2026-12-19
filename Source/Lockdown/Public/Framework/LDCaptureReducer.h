@@ -162,7 +162,6 @@ private:
     int64 ClosedThrough = -1;
     int64 ReopenAt = MAX_int64;
     uint64 NextOrdinal = 0;
-    uint64 NextJoin = 0;
     uint64 Epoch = 0;
     double LastReducedSeconds = 0;
     ELDCircleState State = ELDCircleState::NotOpen;

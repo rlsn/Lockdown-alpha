@@ -27,44 +27,140 @@ namespace LDCharacterMovementDetail
 
     const FName DashSourceName(TEXT("LDDemoDash"));
 
-    // Whether any other Lockdown body's capsule comes within reach of this body's separation query (BodySeparation:
-    // a capsule one centimetre wider than the own). False proves the separation is zero; true decides nothing. The bodies
-    // are listed once per authority step and read where they stand now (earlier bodies of the step have moved).
-    bool AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial)
+    // LDBodyNear's list of one authority step: every body's capsule where it stood when listed, in plan cells; a body whose
+    // capsule moves afterwards (its TransformUpdated, which every transform change of a registered capsule broadcasts once
+    // no scoped movement defers it) or changes shape is marked live and read where it stands at each query.
+    struct FBodyList
     {
-        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodyNear);
-        struct FList { const UWorld* World = nullptr; uint64 Step = 0; uint64 Frame = 0; TArray<TWeakObjectPtr<const UCapsuleComponent>> Capsules; };
-        static FList List;
-        const UWorld* World = Movement.GetWorld();
-        const ACharacter* Self = Movement.GetCharacterOwner();
-        const UCapsuleComponent* Own = Self ? Self->GetCapsuleComponent() : nullptr;
-        if (!World || !Own) { return true; }
-        if (List.World != World || List.Step != StepSerial || List.Frame != GFrameCounter)
+        const UWorld* World = nullptr;
+        uint64 Step = 0;
+        uint64 Frame = 0;
+        uint64 Id = 0;
+        struct FEntry
         {
-            List.World = World;
-            List.Step = StepSerial;
-            List.Frame = GFrameCounter;
-            List.Capsules.Reset();
-            for (TActorIterator<ALDCharacter> It(const_cast<UWorld*>(World)); It; ++It)
+            TWeakObjectPtr<const UCapsuleComponent> Capsule;
+            bool bLive = false;
+        };
+        TArray<FEntry> Entries;
+        TMap<FIntPoint, TArray<int32, TInlineAllocator<4>>> Cells;
+        TArray<int32> Live;
+        // The widest listed capsule's radius when listed (a listed, unmoved capsule keeps its shape: a reshape marks it live).
+        double MaxRadius = 0.;
+    };
+    constexpr double BodyCellCm = 256.;
+
+    FBodyList& BodyList()
+    {
+        static FBodyList List;
+        return List;
+    }
+
+    FIntPoint BodyCell(double X, double Y)
+    { return FIntPoint(FMath::FloorToInt32(X / BodyCellCm), FMath::FloorToInt32(Y / BodyCellCm)); }
+
+    void MarkBodyLive(int32 Slot, uint64 Id)
+    {
+        FBodyList& List = BodyList();
+        if (Id == 0 || List.Id != Id || !List.Entries.IsValidIndex(Slot) || List.Entries[Slot].bLive) { return; }
+        List.Entries[Slot].bLive = true;
+        List.Live.Add(Slot);
+    }
+
+    void ListBodies(FBodyList& List, const UWorld& World)
+    {
+        List.Entries.Reset();
+        List.Cells.Reset();
+        List.Live.Reset();
+        List.MaxRadius = 0.;
+        ++List.Id;
+        for (TActorIterator<ALDCharacter> It(const_cast<UWorld*>(&World)); It; ++It)
+        {
+            const UCapsuleComponent* Capsule = It->GetCapsuleComponent();
+            if (!Capsule) { continue; }
+            const int32 Slot = List.Entries.Num();
+            FBodyList::FEntry& Entry = List.Entries.AddDefaulted_GetRef();
+            Entry.Capsule = Capsule;
+            auto* Movement = Cast<ULDCharacterMovementComponent>(It->GetCharacterMovement());
+            // Only a registered capsule broadcasts its moves, and one inside a scoped movement broadcasts at its end: either
+            // is read live, as is a body without the Lockdown movement to watch it.
+            if (!Movement || !Capsule->IsRegistered() || Capsule->IsDeferringMovementUpdates())
             {
-                if (const UCapsuleComponent* Capsule = It->GetCapsuleComponent()) { List.Capsules.Add(Capsule); }
+                Entry.bLive = true;
+                List.Live.Add(Slot);
+                continue;
+            }
+            UCapsuleComponent* Watched = const_cast<UCapsuleComponent*>(Capsule);
+            if (Movement->WatchedCapsule.Get() != Watched)
+            {
+                if (USceneComponent* Old = Movement->WatchedCapsule.Get()) { Old->TransformUpdated.Remove(Movement->WatchedCapsuleHandle); }
+                Movement->WatchedCapsuleHandle = Watched->TransformUpdated.AddUObject(Movement, &ULDCharacterMovementComponent::NoteBodyMoved);
+                Movement->WatchedCapsule = Watched;
+            }
+            Movement->BodyListSlot = Slot;
+            Movement->BodyListId = List.Id;
+            const FVector At = Capsule->GetComponentLocation();
+            List.Cells.FindOrAdd(BodyCell(At.X, At.Y)).Add(Slot);
+            List.MaxRadius = FMath::Max(List.MaxRadius, double(Capsule->GetScaledCapsuleRadius()));
+        }
+    }
+}
+
+bool LDBodyNear::AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial)
+{
+    using namespace LDCharacterMovementDetail;
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodyNear);
+    check(IsInGameThread());
+    FBodyList& List = BodyList();
+    const UWorld* World = Movement.GetWorld();
+    const ACharacter* Self = Movement.GetCharacterOwner();
+    const UCapsuleComponent* Own = Self ? Self->GetCapsuleComponent() : nullptr;
+    if (!World || !Own) { return true; }
+    if (List.World != World || List.Step != StepSerial || List.Frame != GFrameCounter)
+    {
+        List.World = World;
+        List.Step = StepSerial;
+        List.Frame = GFrameCounter;
+        ListBodies(List, *World);
+    }
+    // Margin beyond the query's own inflation (1 cm) and any collision skin.
+    constexpr double MarginCm = 5.;
+    const FVector Centre = Own->GetComponentLocation();
+    const double Radius = Own->GetScaledCapsuleRadius() + 1. + MarginCm, Half = Own->GetScaledCapsuleHalfHeight() + MarginCm;
+    const auto Near = [&](const FBodyList::FEntry& Entry)
+    {
+        const UCapsuleComponent* Other = Entry.Capsule.Get();
+        if (!Other || Other == Own) { return false; }
+        const FVector At = Other->GetComponentLocation();
+        const double Reach = Radius + Other->GetScaledCapsuleRadius();
+        return FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight()
+            && FVector::DistSquared2D(At, Centre) < Reach * Reach;
+    };
+    // An unmoved capsule within reach stands within Reach of the centre along each axis, so in one of these cells.
+    const double Reach = Radius + List.MaxRadius;
+    const FIntPoint Low = BodyCell(Centre.X - Reach, Centre.Y - Reach), High = BodyCell(Centre.X + Reach, Centre.Y + Reach);
+    for (int32 X = Low.X; X <= High.X; ++X)
+    {
+        for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+        {
+            const TArray<int32, TInlineAllocator<4>>* Cell = List.Cells.Find(FIntPoint(X, Y));
+            if (!Cell) { continue; }
+            for (const int32 Slot : *Cell)
+            {
+                const FBodyList::FEntry& Entry = List.Entries[Slot];
+                if (!Entry.bLive && Near(Entry)) { return true; }
             }
         }
-        // Margin beyond the query's own inflation (1 cm) and any collision skin.
-        constexpr double MarginCm = 5.;
-        const FVector Centre = Own->GetComponentLocation();
-        const double Radius = Own->GetScaledCapsuleRadius() + 1. + MarginCm, Half = Own->GetScaledCapsuleHalfHeight() + MarginCm;
-        for (const TWeakObjectPtr<const UCapsuleComponent>& Weak : List.Capsules)
-        {
-            const UCapsuleComponent* Other = Weak.Get();
-            if (!Other || Other == Own) { continue; }
-            const FVector At = Other->GetComponentLocation();
-            const double Reach = Radius + Other->GetScaledCapsuleRadius();
-            if (FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight()
-                && FVector::DistSquared2D(At, Centre) < Reach * Reach) { return true; }
-        }
-        return false;
     }
+    for (const int32 Slot : List.Live)
+    {
+        if (Near(List.Entries[Slot])) { return true; }
+    }
+    return false;
+}
+
+void ULDCharacterMovementComponent::NoteBodyMoved(USceneComponent*, EUpdateTransformFlags, ETeleportType)
+{
+    if (BodyListId != 0) { LDCharacterMovementDetail::MarkBodyLive(BodyListSlot, BodyListId); }
 }
 
 double LDDashCurve::EaseOutCubic(double NormalizedTime)
@@ -284,7 +380,7 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
             && StationaryWorld==Registry->Revision() && StationaryBody==NativeBody;
         // No other body's capsule anywhere near this one: the separation below is zero without its overlap query.
         bool bSlept=false, bTriedSleep=false;
-        if (bSleepCandidate && !LDCharacterMovementDetail::AnyBodyNear(*this,Mode->GetAuthorityStep().StepSerial))
+        if (bSleepCandidate && !LDBodyNear::AnyBodyNear(*this,Mode->GetAuthorityStep().StepSerial))
         {
             PendingSeparation=FVector::ZeroVector;
             AppliedSeparation=FVector::ZeroVector;
@@ -884,11 +980,6 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
     }
     Error.Reset();
     return true;
-}
-
-void ULDCharacterMovementComponent::SetBodyPassThroughSeconds(double Seconds)
-{
-    if (GetWorld() && FMath::IsFinite(Seconds) && Seconds>0) { BodyPassThroughUntilSeconds=GetWorld()->GetTimeSeconds()+Seconds; }
 }
 
 ELDWallSurface ULDCharacterMovementComponent::SurfaceOf(const FHitResult& Hit)

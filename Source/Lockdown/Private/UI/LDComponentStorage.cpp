@@ -15,11 +15,16 @@ void ULDComponentStorage::Present(const FLDProgressionView* View,uint32 Match,LD
 {
     // Another match's answers never reach this one: its request and move end with it.
     if(Match!=LatestMatch){PendingRequest=0;SeenComponents.Reset();}
+    Gate=LDHUD::BuildGate(Stage,LifePhase);
+    // Called on every HUD rebuild, which animations repeat each frame: the same view, match and catalog keep the model
+    // (MarkSeen rebuilds it on its own) and every owned card is already known, so no cue can be due.
+    if(bModelBuilt&&View&&Match==LatestMatch&&Content==LatestContent&&(!View->bValid||KnownMatch==Match)
+        &&LDHUD::SameProgression(Latest,*View)){return;}
     LatestMatch=Match;
     Latest=View?*View:FLDProgressionView();
-    Gate=LDHUD::BuildGate(Stage,LifePhase);
     LatestContent=Content;
     LatestModel=LDHUD::CardStorage(Latest,Content,&SeenComponents);
+    bModelBuilt=true;
     {
         // A newly received card plays its cue; a new match only takes its first view as the baseline.
         TSet<FName> Owned;for(const FLDCardInstanceView& Each:Latest.Cards){Owned.Add(LDHUD::CardKey(Each.DefinitionId,Each.Serial));}

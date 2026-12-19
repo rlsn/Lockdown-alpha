@@ -71,6 +71,10 @@ bool LDHUD::FReadModelGate::ShouldRebuild(const FReadModelKey& Key) const
 {
     return !bHas||bLive||bSettle||Key.Clock!=Last.Clock||!Key.SameInputs(Last);
 }
+bool LDHUD::FReadModelGate::OnlyLive(const FReadModelKey& Key) const
+{
+    return bHas&&bLive&&!bSettle&&Key.Clock==Last.Clock&&Key.SameInputs(Last);
+}
 void LDHUD::FReadModelGate::Rebuilt(const FReadModelKey& Key,bool bBuiltLive)
 {
     // A clock tick alone moves no layout; any other change is built once more after Slate laid out this build.
@@ -821,10 +825,10 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
         if(In.OwnCommission)
         {
             const FLDCommissionView& Own=*In.OwnCommission;
-            TArray<FName> Camps;int32 MidDone=0,Void=0,MidCount=0,MidVoid=0;bool bEliteVoid=false;FGuid EliteBy,MidBy;
+            int32 Void=0,MidCount=0,MidVoid=0;bool bEliteVoid=false;FGuid EliteBy,MidBy;
             for(const FLDCommissionCampView& Camp:Own.Camps)
             {
-                Camps.Add(Camp.CampId);MidDone+=!Camp.bElite&&Camp.bDone?1:0;Void+=Camp.bVoid?1:0;
+                Void+=Camp.bVoid?1:0;
                 if(Camp.bElite){bEliteVoid|=Camp.bVoid;}else{++MidCount;MidVoid+=Camp.bVoid?1:0;}
                 if(Camp.bVoid&&Camp.VoidedBy.IsValid()){(Camp.bElite?EliteBy:MidBy)=Camp.VoidedBy;}
             }
@@ -861,7 +865,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 else if(Own.Phase==ELDCommissionPhase::Open&&Void>CommissionVoid)
                 {Prompts.Add(bEliteJustLost||bMidVoid?LDTerms::CommissionLost(bEliteVoid,bMidVoid,LostBy):LDTerms::CommissionMidStolen(LostBy));}
             }
-            CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
+            CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
         OvertimeDaily=Public.Daily.SecondaryActive;
@@ -2001,7 +2005,6 @@ LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 
             View.Rows.Add(HudDamageEntry(SourceName,Line.DamageP2));
             FDamageShareRow& Share=View.Shares.AddDefaulted_GetRef();
             Share.Name=SourceName;
-            Share.ValueText=FString::Printf(TEXT("%lld"),HudWholePoints(Line.DamageP2,true));
             Share.Share=AllP2>0?float(FMath::Clamp(double(Line.DamageP2)/double(AllP2),0.,1.)):0.f;
             Share.PercentText=FString::Printf(TEXT("%.0f%%"),Share.Share*100.f);
             Share.Glyph=IconGlyph(SourceName);
@@ -2036,7 +2039,6 @@ LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 
         View.Rows.Add(HudDamageEntry(TEXT("其他"),RestP2));
         FDamageShareRow& Share=View.Shares.AddDefaulted_GetRef();
         Share.Name=TEXT("其他");
-        Share.ValueText=FString::Printf(TEXT("%lld"),HudWholePoints(RestP2,true));
         Share.Share=AllP2>0?float(FMath::Clamp(double(RestP2)/double(AllP2),0.,1.)):0.f;
         Share.PercentText=FString::Printf(TEXT("%.0f%%"),Share.Share*100.f);
         Share.Glyph=TEXT("其");
@@ -3044,9 +3046,9 @@ LDHUD::FStatRowView LDHUD::StatRow(const FLDDemoStatDefinition& Stat,int32 Point
     Row.Glyph=IconGlyph(Row.Name);
     Row.IconId=ContentIconId(Content,Stat.Id);
     const FLDDemoDisplayDefinition* Display=Content?Content->FindDisplay(Stat.Id):nullptr;
-    if(!Display){Row.PerPoint=Row.PerPointRich=TEXT("内容目录中找不到该属性");return Row;}
+    if(!Display){Row.PerPoint=TEXT("内容目录中找不到该属性");return Row;}
     const FCardText Text=StatCardText(Display->DescriptionText,Stat);
-    Row.PerPoint=Text.Plain;Row.PerPointRich=Text.Rich;
+    Row.PerPoint=Text.Plain;
     Row.bKnown=Text.bComplete;
     return Row;
 }
@@ -3700,11 +3702,6 @@ LDHUD::EStorageColumn LDHUD::BoardColumn(int32 Position)
         EStorageColumn::SlotE,EStorageColumn::Dash,EStorageColumn::Body};
     return Order[FMath::Clamp(Position,0,StorageColumnCount-1)];
 }
-int32 LDHUD::BoardPosition(EStorageColumn Column)
-{
-    for(int32 Position=0;Position<StorageColumnCount;++Position){if(BoardColumn(Position)==Column){return Position;}}
-    return 0;
-}
 FString LDHUD::ColumnLabel(EStorageColumn Column)
 {
     switch(Column)
@@ -3880,26 +3877,6 @@ TArray<LDHUD::FCardDrop> LDHUD::ColumnReplaceDrops(FName Key,EStorageColumn Colu
         Drop.Host=CardKey(Replaced.DefinitionId,Replaced.Serial);
         Drop.Replacing=Drop.Host;
         Out.Add(MoveTemp(Drop));
-    }
-    return Out;
-}
-LDHUD::FCardConnections LDHUD::CardConnections(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
-{
-    FCardConnections Out;
-    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Key);
-    if(!Definition||!Content||Definition->VocabMask==0){return Out;}
-    const FName Self=CardDefinition(Key);
-    for(const FLDActiveSlotView& Active:Progression.Actives)
-    {
-        const FString Id=Active.DefinitionId.ToString();
-        const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
-        if(Ability&&(Ability->VocabMask&Definition->VocabMask)!=0){Out.Actives.AddUnique(Active.DefinitionId);}
-    }
-    for(const FLDCardInstanceView& Owned:Progression.Cards)
-    {
-        if(Owned.DefinitionId==Self){continue;}
-        const FLDDemoCardDefinition* Other=CardDefinitionOf(Content,Owned.DefinitionId);
-        if(Other&&(Other->VocabMask&Definition->VocabMask)!=0){Out.Cards.AddUnique(Owned.DefinitionId);}
     }
     return Out;
 }

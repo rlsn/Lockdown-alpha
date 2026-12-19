@@ -2,8 +2,13 @@
 
 #include "CoreMinimal.h"
 
+struct FPostProcessSettings;
+
 namespace LDCamera
 {
+    // The fixed exposure every gameplay camera renders with: manual, no physical-camera term, no bias, brightness 1.
+    void ApplyFixedExposure(FPostProcessSettings& Settings);
+
     inline constexpr float DefaultArmLength = 2250.f;
     inline constexpr float MinArmLength = 1300.f;
     inline constexpr float MaxArmLength = 2400.f;

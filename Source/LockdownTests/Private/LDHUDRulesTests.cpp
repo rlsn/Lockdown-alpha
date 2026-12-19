@@ -3286,6 +3286,22 @@ bool FLDHUDReadModelGateTest::RunTest(const FString&)
     TestTrue(TEXT("A live build keeps rebuilding with an unchanged key"),Gate.ShouldRebuild(Key));
     Gate.Rebuilt(Key,false);
     TestFalse(TEXT("A still build stops the per-sample rebuild"),Gate.ShouldRebuild(Key));
+
+    // The slot pass may run alone only on a sample whose sole reason to rebuild is the last build being live: never after an
+    // input change (its settling build is full), a new clock bucket, or a still build.
+    TestFalse(TEXT("After a still build no sample is live-only"),Gate.OnlyLive(Key));
+    ++Key.Views;
+    TestFalse(TEXT("A changed input is no live-only sample"),Gate.OnlyLive(Key));
+    Gate.Rebuilt(Key,true);
+    TestFalse(TEXT("The settling build after an input change is no live-only sample"),Gate.OnlyLive(Key));
+    Gate.Rebuilt(Key,true);
+    TestTrue(TEXT("A live build with the key unchanged is followed by a live-only sample"),Gate.OnlyLive(Key)&&Gate.ShouldRebuild(Key));
+    Key.Clock=LDHUD::ReadModelClock(6.,true);
+    TestFalse(TEXT("A new clock bucket builds in full"),Gate.OnlyLive(Key));
+    Gate.Rebuilt(Key,true);
+    TestTrue(TEXT("Within the bucket it is live-only again"),Gate.OnlyLive(Key));
+    Key.Pointer.X+=3;
+    TestFalse(TEXT("A pointer moved over the HUD builds in full"),Gate.OnlyLive(Key));
     return true;
 }
 

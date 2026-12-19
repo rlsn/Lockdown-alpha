@@ -719,19 +719,6 @@ bool ALDCombatDirector::InnateDashFor(FLDInnateDashTerms& Out, FString& Error) c
     }
     return LDCombatSourceRules::InnateDashTerms(*Content,Out,Error);
 }
-bool ALDCombatDirector::PlanBindings(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input, int64 NowMs,
-    TArray<FLDCombatBindingPlan>& Out, FString& Error) const
-{
-    const FLDDemoContentSnapshot* Content=Catalog();
-    if (!Content)
-    {
-        Out.Reset();
-        Error=TEXT("Cooldown binding requires the approved Demo content.");
-        return false;
-    }
-    ELDCombatPrepareError Code=ELDCombatPrepareError::None;
-    return LDCombatSourceRules::PlanTrackBindings(Record,Input,NowMs,*Content,Out,Code,Error);
-}
 
 bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body,
     bool bInnate, int64 BaseMs, int64& Out, FString& Error) const

@@ -13,6 +13,7 @@
 #include "Development/LDDevelopmentDirector.h"
 #include "Development/LDGrowthDirector.h"
 #include "Engine/World.h"
+#include "Misc/ScopeExit.h"
 #include "Evaluation/LDEvaluationPolicy.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
@@ -591,6 +592,8 @@ void ALDOpponentController::Tick(float DeltaSeconds)
     if (!DecisionClock.Take(NowMs)) { return; }
     FReads Reads;
     FLDOpponentDecisionFrame Frame;
+    // The final's routes go back to their memo once this decision is done with the frame (BuildFrame).
+    ON_SCOPE_EXIT { if (FinalRoutesMemo.IsEmpty()) { FinalRoutesMemo = MoveTemp(Frame.Public.FinalRoutes); } };
     FString Problem;
     if (!BuildFrame(*Mode, NowMs, Reads, Frame, Problem))
     {
@@ -736,11 +739,25 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         Frame.Public.Gates = Public.Gates;
         Frame.Public.Emblems = Public.Emblems;
         // Phase 2F: the public static routes, pads and respawns, the read time and the end of the final.
-        for (const LDFieldEscort::FRoutePair& Pair : Mode.GetFinalRoutes())
         {
-            FLDOpponentRoute& Route = Frame.Public.FinalRoutes.AddDefaulted_GetRef();
-            Route.Main = Pair.Main;
-            Route.Side = Pair.Side;
+            const TArray<LDFieldEscort::FRoutePair>& Source = Mode.GetFinalRoutes();
+            bool bSame = FinalRoutesMemo.Num() == Source.Num();
+            for (int32 Index = 0; bSame && Index < Source.Num(); ++Index)
+            {
+                bSame = FinalRoutesMemo[Index].Main == Source[Index].Main && FinalRoutesMemo[Index].Side == Source[Index].Side;
+            }
+            if (!bSame)
+            {
+                FinalRoutesMemo.Reset(Source.Num());
+                for (const LDFieldEscort::FRoutePair& Pair : Source)
+                {
+                    FLDOpponentRoute& Route = FinalRoutesMemo.AddDefaulted_GetRef();
+                    Route.Main = Pair.Main;
+                    Route.Side = Pair.Side;
+                }
+            }
+            Frame.Public.FinalRoutes = MoveTemp(FinalRoutesMemo);
+            FinalRoutesMemo.Reset();
         }
         Frame.Public.BoostPadsCm = Public.Showdown.BoostPadsCm;
         Frame.Public.BoostRadiusCm = Public.Showdown.BoostRadiusCm;

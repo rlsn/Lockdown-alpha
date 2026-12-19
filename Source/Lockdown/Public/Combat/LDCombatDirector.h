@@ -667,8 +667,6 @@ struct FLDBodyCombatState
     TArray<FLDCombatRoot> Knockbacks;
     // Increments on every knockback that lands; Navigation drops the body's current order when it changes.
     uint64 KnockbackSerial=0;
-    // The amount the current shield record was granted with.
-    int64 ShieldGrantedP2=0;
     // The amount the newest grant added to the stacked shield (S14 B2 raises only that grant).
     int64 LastShieldGrantP2=0;
     // Stat milestones (LDCombatMilestoneDirector.cpp): 挨揍来劲's next grant, 回本's
@@ -779,7 +777,6 @@ struct FLDBodyCombatState
     ELDCombatElement SpellbladeElement=ELDCombatElement::None;
     // The most recent element a learned skill of this body released (card_ice_trail's dash trail).
     ELDCombatElement TrailElement=ELDCombatElement::None;
-    FLDCombatSourceRef SpellbladeHost;
     int64 StillSinceMs=0;
     FVector LastStillFootCm=FVector::ZeroVector;
     bool bHasLastStillFoot=false;
@@ -997,8 +994,6 @@ struct FLDCombatHit
     // 揍人续命 (Phase 2E): LifestealRatioBp is a share of the puncher's own max HP, healed by a third primary punch; against a
     // body that is not a contender only LifestealMonsterBp of it.
     int64 LifestealMonsterBp=10000;
-    // B04: the share of this hit's raw package that is its own (not merged empowered packages); lifesteal heals only it.
-    int64 LifestealShareBp=10000;
     // Added damage (dash contact damage): never an on-hit trigger.
     bool bAddedDamage=false;
     // #112 C2 (LDCombatMechanicsDirector.cpp).
@@ -1588,7 +1583,8 @@ public:
     bool IsMoveBlocked(const ALDCharacter& Body) const;
     // A skill winding up keeps the facing its release locked (its tells point where it will go); walking does not turn it.
     bool HoldsCastFacing(const ALDCharacter& Body) const;
-    // Soft body collision: a rooted or stunned body, or one in an action (a windup), is not moved apart from another.
+    // Soft body collision: a rooted or stunned body, or one winding up a basic or a heavy move, is not moved apart from
+    // another; a light skill's windup is (its caster walks on through it).
     bool HoldsGround(const ALDCharacter& Body) const;
     // The separation speed of two fully overlapping bodies: UNIT.BodySeparationSpeedRatio of the base move speed; 0 without content.
     double BodySeparationCapCmPerSec() const;
@@ -1774,11 +1770,6 @@ public:
     bool IsImpaired(const FLDBodyCombatState& Body, int64 NowMs) const;
     // A Q/W/D activation of this source kind blocked now: Cast for every kind, Skill (silence) for learned actives.
     bool IsCastBlocked(const FLDBodyCombatState& Body, ELDCombatSourceKind Kind) const;
-    // The remaining-cooldown cut of one entry's bound track (LDCombatSourceRules::ReduceReadyAt); MAX_int64 = ready now.
-    // False when the entity holds no track at that entry.
-    bool ReduceCooldown(const FGuid& Entity, ELDCombatEntry Entry, int64 AmountMs);
-    // The same cut on the learned track of one definition, bound or not.
-    bool ReduceLearnedCooldown(const FGuid& Entity, FName DefinitionId, int64 AmountMs);
     // Lifesteal terms of a source's held trigger effects for a hit triggering on-hit effects at ScaleBp.
     bool SnapshotOnHit(const FLDBodyCombatState& Source, int64 ScaleBp, FLDCombatHit& InOut, FString& Error) const;
     // #198 build safe window: Entity's latest combat action happened at NowMs (an accepted basic windup, a released
@@ -2220,7 +2211,7 @@ private:
     bool HealBody(FLDBodyCombatState& Body, int64 AmountP2, const FLDCombatSourceRef& HealSource=FLDCombatSourceRef(),
         int64* OutApplied=nullptr, const FGuid& RootEffectId=FGuid(), FString* OutError=nullptr);
     // The single shield entry: live rot cuts the amount, then it applies StackToLatestExpiry; a granted shield
-    // records its amount (ShieldGrantedP2). TotalCapP2 caps the whole shield after the grant (存粮), applied after the rot
+    // records the grant's amount (LastShieldGrantP2). TotalCapP2 caps the whole shield after the grant (存粮), applied after the rot
     // cut and a live received share.
     bool GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, int64 DurationMs, const FGuid& EffectId,
         const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource=FLDCombatSourceRef(),
@@ -2684,8 +2675,6 @@ private:
     static bool IsRestContender(const FLDBodyCombatState& Body);
     bool AbilityCooldownMs(const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body, bool bInnate,
         int64 BaseMs, int64& Out, FString& Error) const;
-    bool PlanBindings(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input, int64 NowMs,
-        TArray<FLDCombatBindingPlan>& Out, FString& Error) const;
     FLDCombatEntryView EntryView(const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
         ELDCombatEntry Entry, int64 NowMs) const;
     void MarkViewChanged(const FGuid& Entity);
@@ -2841,8 +2830,6 @@ private:
     // Ends every chain CHAIN.EndSec past its last step (every open chain with bAll): the counted ones reach their owner and
     // the longest the log.
     bool AdvanceChains(int64 NowMs, FString& Error, bool bAll=false);
-    // Spec §3.8: effects derived in the current authority step (LD_CHAIN_GUARD reason=Step past CHAIN.MaxEffectsPerStep).
-    int32 StepDerivedEffects=0;
     // #198 elements: fogs (one per owner) and the reactions completed in the current Effects step.
     TArray<FLDCombatFog> Fogs;
     TArray<FLDCombatChain> Chains;

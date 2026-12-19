@@ -25,20 +25,7 @@ namespace LDCombatMechanicsDetail
     // One damage-carrying hit from a body to a target, with the body's current AD/AP as its source values.
     FLDCombatHit MakeHit(const FLDBodyCombatState& Source, const FLDCombatSourceRef& Ref, const FLDCombatBodyRef& Target,
         const FGuid& EffectId)
-    {
-        FLDCombatHit Hit;
-        Hit.HitId=FGuid::NewGuid();
-        Hit.EffectId=EffectId.IsValid() ? EffectId : FGuid::NewGuid();
-        Hit.Target=Target;
-        Hit.SourceBody={Source.Victim,Source.Identity};
-        Hit.SourceEntity=Source.Victim.EntityId;
-        Hit.CreditOwner=Source.Victim.Kind==ELDVictimKind::Contender ? Source.Victim.EntityId : FGuid();
-        Hit.Source=Ref;
-        Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.SourceADP2=Source.AttributeProjection.Final.ADP2;
-        Hit.SourceAPP2=Source.AttributeProjection.Final.APP2;
-        return Hit;
-    }
+    { return LDCombatSourceRules::AbilityHitOf(Source,Ref,Target,EffectId.IsValid() ? EffectId : FGuid::NewGuid()); }
 }
 
 ALDCharacter* ALDCombatDirector::ActorOf(const FLDBodyCombatState& Body) const
@@ -113,7 +100,6 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     // The grant joins the one shield; a grant after the previous shield ended starts a new one (an earlier rune's hold on
     // the shield ended with it; ApplyRune sets its own again).
     if (bFresh) { ++Body.ShieldPoolSerial; Body.RuneShieldUntilMs=0; }
-    Body.ShieldGrantedP2=Body.Resources.ShieldP2;
     Body.LastShieldGrantP2=AmountP2;
     ++Body.Resources.Revision;
     ++Body.StateRevision;
