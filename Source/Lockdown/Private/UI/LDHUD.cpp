@@ -2934,6 +2934,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     AssistPlainPoints=Content?Content->Parameters.AssistPoints:0;
     if(bOwnMatch)
     {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_AssistWatch);
         const double AssistNow=FPlatformTime::Seconds();
         TArray<FGuid,TInlineAllocator<2>> AssistTrending;
         if(Public.Leader.Leader.IsValid()){AssistTrending.Add(Public.Leader.Leader);}
@@ -2966,6 +2967,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     // 12: an own assist's pay flies from its plate, not as a camp's.
     if(CampPay&&AssistWatch.SampleXP>0){CampPay=nullptr;}
     {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_CampReward);
         TMap<FGuid,TPair<FVector,int64>> CampMembers;
         const ALDWorldViewRelay* CampRelay=O.LifePhase==ELDLifePhase::Alive?PC->LocalView():nullptr;
         if(const FLDWorldView* CampFrame=CampRelay?LDMinimapRaster::AuthorizedFrame(true,O.Match,O.Life,CampRelay->ReadObservedFrame()):nullptr)
@@ -3049,6 +3051,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     // 09: a stat point earned at the maximum level (no level-up in the sample).
     if(const FLDProgressionView* OverGrowth=OwnSample.Progression;OverGrowth&&OverGrowth->bValid)
     {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_OverflowWatch);
         const bool bLevelUp=BodyEvents.ContainsByPredicate([](const LDWorldFeedback::FEvent& Event){return Event.Kind==LDWorldFeedback::EKind::LevelUp;});
         Overflow.Observe(O.Match,OverGrowth->Level,OverGrowth->MaxLevel,LDWorldFeedback::PointsEarned(*OverGrowth),bLevelUp,FPlatformTime::Seconds());
     }
@@ -3236,6 +3239,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 const FLDTurfScoreView* Row=Public.Scores.FindByPredicate([&Plate](const FLDTurfScoreView& Score){return Score.Contender==Plate.ContenderId;});
                 Seats.Add({Plate.Seat,Row?Row->Score:0});
             }
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_ScoreRace);
             ShownScores=LDHudBeats::RankSeats(Seats);
             if(bTags){ScoreRace.Observe(O.Match,ShownScores,FPlatformTime::Seconds());}else{ScoreRace.Reset();}
             if(bTags!=bScoreTags)
@@ -4372,7 +4376,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetShown(Entry.ChargeChip,false,ESlateVisibility::HitTestInvisible);
         Entry.LipCharges=View.Charges.IsEmpty()?0:FMath::Max(Input.Charges,1);
         Entry.LipReadyAtMs=Input.ReadyAtMs;Entry.LipChargeMs=Input.CooldownMs;
-        if(Entry.LipCharges>1){Entry.ChargeWatch.Observe(O.Match,O.Life,Entry.LipCharges,Input.ReadyAtMs,Input.CooldownMs,NowMs,UiNow);}
+        if(Entry.LipCharges>1){TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_ChargeWatch);Entry.ChargeWatch.Observe(O.Match,O.Life,Entry.LipCharges,Input.ReadyAtMs,Input.CooldownMs,NowMs,UiNow);}
         else{Entry.ChargeWatch.Reset();}
         {
             const float Dip=Entry.ChargeWatch.SpentAt>=0.&&!ReducedFx()?LDHudBeats::SpendDip(UiNow-Entry.ChargeWatch.SpentAt):0.f;
@@ -6540,6 +6544,7 @@ bool ULDHUD::ReducedFx() const
 }
 void ULDHUD::PaintChargeLip(const LDUIPaint::FContext& P,int32 Index,const FBox2D& Capsule,double UiNow) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintChargeLip);
     if(!ActionSlots.IsValidIndex(Index)){return;}
     const FLDHUDActionSlot& Entry=ActionSlots[Index];
     if(Entry.LipCharges<=1){return;}
@@ -6574,6 +6579,7 @@ double ULDHUD::AssistPaidAge() const
 }
 void ULDHUD::PaintAssistMoment(const LDUIPaint::FContext& P,const FVector2D& Size,double Age) const
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PaintAssistMoment);
     if(Age<0.){return;}
     const LDHudBeats::FAssistWatch::FPay* Pay=AssistMomentPay();
     const bool bPaid=Pay&&Pay->IsPaid();
@@ -7140,6 +7146,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         {TurfFloorAt=Now;TurfFloorCrossed=LDHudBeats::KeptFloor(V.Floors,V.OwnProgress);}
         TurfSeen=V.OwnProgress;
         // 04: the own spray freezing under another's 画地 and thawing, as reported.
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_SpineBeats);
         SprayFreeze.Observe(V.Goal==LDHUD::ETurfGoal::Spray,V.bOwnFrozen,Now);
         const double FrozenAge=SprayFreeze.FrozenAt>=0.?Now-SprayFreeze.FrozenAt:-1.,ThawAge=SprayFreeze.ThawAt>=0.?Now-SprayFreeze.ThawAt:-1.;
         const double KnockAge=TurfFloorAt>=0.?Now-TurfFloorAt:-1.;

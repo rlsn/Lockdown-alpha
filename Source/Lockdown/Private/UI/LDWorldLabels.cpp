@@ -405,6 +405,7 @@ double LDWorldLabels::FLabelFold::BurstAge(double Now) const
 
 TArray<int32> LDWorldLabels::FoldRanks(TConstArrayView<FVector2f> Anchors,TConstArrayView<FVector2f> Focus)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldLabels_FoldRanks);
     TArray<float> Reach;Reach.SetNumZeroed(Anchors.Num());
     FVector2f Middle=FVector2f::ZeroVector;
     for(const FVector2f& Anchor:Anchors){Middle+=Anchor;}

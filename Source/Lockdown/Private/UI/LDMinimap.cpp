@@ -615,6 +615,7 @@ void LDMinimapPing::FQueue::Reset()
 LDMinimapBeats::EBeat LDMinimapPing::HearEmblem(FQueue& Queue,LDMinimapBeats::FEmblemBeat& Beat,const FLDPublicMatchView& Match,
     const FGuid& Self,double Now)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDMinimap_HearEmblem);
     // The one emblem of the final, as the HUD's spine reads it.
     const FLDEmblemView* Emblem=Match.Emblems.Num()==1?&Match.Emblems[0]:nullptr;
     const LDMinimapBeats::EBeat Played=Beat.Observe(Match.Generation,Emblem?Emblem->Serial:0,Emblem?Emblem->Carrier:FGuid(),
@@ -1792,6 +1793,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& Allotted,cons
                     }
                     // Item 13 (加强): the watched emblem's beat. Every point drawn is public: the new marker arrives at the emblem's
                     // sonar point, the old one dissolves at the carrier's last sonar point, and nothing travels between them.
+                    TRACE_CPUPROFILER_EVENT_SCOPE(LDMinimap_EmblemBeat);
                     const bool bWatched=Match.Emblems.Num()==1;
                     const auto SeatInkOf=[&](const FGuid& Id)
                     {
