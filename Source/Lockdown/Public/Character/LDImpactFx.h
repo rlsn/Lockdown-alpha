@@ -66,6 +66,15 @@ namespace LDImpactFx
     inline float FireAnkleScale() { return FireAnkleCm / FireJetAuthoredCm; }
     inline float FireRimScale() { return FireRimCm / FireJetAuthoredCm; }
     LOCKDOWN_API int32 FireRimFlames(float RimCm, float EffectScale);
+    // 火地面收进伤害范围 (PO 2026-12-20: the floor's flames read about five times its damage area). The jet's particles have
+    // absolute sizes and speeds, so its User.Spread (added by -run=LDFireJetSpread) scales them instead of the component: at 1
+    // its flames reach FireJetReachCm from the anchor. The centre jet reaches FireCoreFill of the floor's radius and each rim jet
+    // FireRimFill of it, never past the authored jet.
+    constexpr float FireJetReachCm = 270.f;
+    constexpr float FireCoreFill = .8f;
+    constexpr float FireRimFill = .3f;
+    LOCKDOWN_API float FireCoreSpread(float RadiusCm);
+    LOCKDOWN_API float FireRimSpread(float RadiusCm);
 
     // View culling: instant effects and the worn burn/rot loops are checked against the local camera's view grown by
     // ViewMarginCm on every side. An instant effect starting outside it is skipped; a worn loop outside it pauses hidden and
@@ -276,9 +285,9 @@ public:
     // at its authoritative radius; Alpha <= 0 removes it. OwnerSeat: the own body's seat shows the decoration in full.
     void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat,
         const FVector4& Layout = FVector4(0, 0, 0, 0));
-    // P3-C: one of a fire floor's sparse half-body rim jets (LDImpactFx::FireRimScale) on the floor under At, owned by the
+    // P3-C: one of a fire floor's sparse half-body rim jets (LDImpactFx::FireRimScale, spread LDImpactFx::FireRimSpread) on the floor under At, owned by the
     // caller like ShowLoop; null (Existing removed) where it cannot show.
-    UNiagaraComponent* ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At);
+    UNiagaraComponent* ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At, float GroundRadiusCm);
     void FinishMiasma(const AActor& Owner);
     // The generated system of a ground state kind; ESystem::Count for a kind without one.
     static LDSliceVfx::ESystem GroundSystem(uint8 Kind);

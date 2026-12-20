@@ -497,6 +497,21 @@ int32 LDImpactFx::FireRimFlames(float RimCm, float EffectScale)
     return FMath::Clamp(FMath::RoundToInt32(float(Full) * FMath::Min(EffectScale, 1.f)), 0, Full);
 }
 
+namespace LDImpactFxDetail
+{
+    const FName FireJetSpread(TEXT("User.Spread"));
+}
+
+float LDImpactFx::FireCoreSpread(float RadiusCm)
+{
+    return FMath::IsFinite(RadiusCm) && RadiusCm > 0.f ? FMath::Clamp(FireCoreFill * RadiusCm / LDImpactFx::FireJetReachCm, .1f, 1.f) : 1.f;
+}
+
+float LDImpactFx::FireRimSpread(float RadiusCm)
+{
+    return FMath::IsFinite(RadiusCm) && RadiusCm > 0.f ? FMath::Clamp(FireRimFill * RadiusCm / LDImpactFx::FireJetReachCm, .1f, 1.f) : 1.f;
+}
+
 TArray<bool> LDImpactFx::DecorShown(TConstArrayView<FDecorCandidate> Candidates)
 {
     TArray<int32> Order;
@@ -1953,9 +1968,12 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
             if (Found == INDEX_NONE)
             {
                 MakeRoom();
+                // Not auto-activated: its spread is set before its first particle.
                 UNiagaraComponent* Jet = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Asset, At,
-                    FRotator::ZeroRotator, FVector(1., 1., Ankle), false, true, ENCPoolMethod::ManualRelease, false);
+                    FRotator::ZeroRotator, FVector(1., 1., Ankle), false, false, ENCPoolMethod::ManualRelease, false);
                 if (!Jet) { return; }
+                Jet->SetVariableFloat(LDImpactFxDetail::FireJetSpread, LDImpactFx::FireCoreSpread(RadiusCm));
+                Jet->Activate(true);
                 Track(Jet, nullptr, 0.f, &Owner);
                 Found = Live.Num() - 1;
                 Live[Found].Ground = Kind;
@@ -1963,6 +1981,12 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
             }
             else { Live[Found].Effect->SetWorldLocation(At); }
             Live[Found].GroundCentre = Centre;
+        }
+        // Its flames keep to the floor's radius; a new radius reaches the particles born after it.
+        if (Live[Found].GroundRadius != RadiusCm)
+        {
+            Live[Found].Effect->SetVariableFloat(LDImpactFxDetail::FireJetSpread, LDImpactFx::FireCoreSpread(RadiusCm));
+            Live[Found].GroundRadius = RadiusCm;
         }
         return;
     }
@@ -2012,7 +2036,7 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
     if (Shown.GroundStrength != Strength) { Effect->SetVariableFloat(LDImpactFxDetail::UserIntensity, Strength); Shown.GroundStrength = Strength; }
 }
 
-UNiagaraComponent* ULDImpactFxSubsystem::ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At)
+UNiagaraComponent* ULDImpactFxSubsystem::ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At, float GroundRadiusCm)
 {
     EnsureLoaded(TEXT("ShowFireRim"));
     UNiagaraSystem* Jet = FApp::CanEverRender() ? FireGroundJet.Get() : nullptr;
@@ -2034,8 +2058,10 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowFireRim(USceneComponent& Owner, UNi
         Effect->SetupAttachment(&Owner);
         Effect->RegisterComponent();
         Effect->SetWorldScale3D(FVector(Scale));
+        Effect->SetVariableFloat(LDImpactFxDetail::FireJetSpread, LDImpactFx::FireRimSpread(GroundRadiusCm));
         Effect->Activate(true);
     }
+    else { Effect->SetVariableFloat(LDImpactFxDetail::FireJetSpread, LDImpactFx::FireRimSpread(GroundRadiusCm)); }
     FVector Normal;
     Effect->SetWorldLocation(GroundUnder(At, Normal) + FVector(0, 0, LDImpactFxDetail::FireGroundHeightCm * Scale));
     return Effect;

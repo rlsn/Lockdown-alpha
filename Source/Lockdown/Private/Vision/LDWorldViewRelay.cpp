@@ -889,7 +889,7 @@ void ALDObservedGroundProxy::ShowRimFlames()
             }
             Left -= Span;
         }
-        RimFlames[Index] = Impacts->ShowFireRim(*RootComponent, RimFlames[Index], GetActorTransform().TransformPosition(Local));
+        RimFlames[Index] = Impacts->ShowFireRim(*RootComponent, RimFlames[Index], GetActorTransform().TransformPosition(Local), Shown.RadiusCm);
     }
 }
 
