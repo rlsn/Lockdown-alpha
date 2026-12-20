@@ -8556,6 +8556,18 @@ bool FLDFlightMeetsBuildingTest::RunTest(const FString& Parameters)
     }
     if (!TestTrue(TEXT("A street run ending at a building wall exists near the street spot"), WallCm >= 0.)) { return false; }
     const FVector Beyond = Origin + Dir * (WallCm + 200.);
+    {
+        // What stands on the line before the wall (diagnostics for a failure below).
+        FHitResult Vision, Stat;
+        const FVector Eyes = Origin + FVector(0, 0, Eye);
+        const bool bVision = F.World->LineTraceSingleByChannel(Vision, Eyes, Eyes + Dir * WallCm, ECC_GameTraceChannel2, Query);
+        F.World->LineTraceSingleByObjectType(Stat, Eyes, Eyes + Dir * WallCm, FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+        AddInfo(FString::Printf(TEXT("Origin %s dir %s wall %.0f; LDVision hit %s at %.0f; static hit %s at %.0f; reach60 flight=%d target=%d; beyond target=%d"),
+            *Origin.ToString(), *Dir.ToString(), WallCm, bVision && Vision.GetComponent() ? *Vision.GetComponent()->GetPathName() : TEXT("-"),
+            Vision.Distance, Stat.GetComponent() ? *Stat.GetComponent()->GetPathName() : TEXT("-"), Stat.Distance,
+            int32(Sight.TraceReach(Origin, Origin + Dir * 60., nullptr, true)), int32(Sight.TraceReach(Origin, Origin + Dir * 60.)),
+            int32(Sight.TraceReach(Origin, Beyond))));
+    }
     bool bGood = TestEqual(FString::Printf(TEXT("A flight toward the building %.0f cm out stops at it"), WallCm),
         Sight.TraceReach(Origin, Beyond, nullptr, true), ELDSightResult::Blocked);
     double ClearCm = -1.;
