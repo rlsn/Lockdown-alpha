@@ -499,6 +499,16 @@ private:
     // The effects a match's first frame plays (the own spawn) stream first, as their own request, so its frame need not
     // wait for the whole set; before the whole set is in, a body event resolves only its own layers (EventLayersNow).
     TSharedPtr<FStreamableHandle> EarlyHandle;
+    // What a first creation (wall, trap, board, tape, stake) and its ground marks load by name on first use (the creation
+    // props, the proxies' tint material, the aim and runway decal art), streamed ahead of the effects as their own small
+    // request and held for the world's life (LD_CREATION_PRELOADED), so a first wall's rise warning never waits on a load.
+    TSharedPtr<FStreamableHandle> CreationHandle;
+    double CreationRequestedAt = 0.;
+    void RequestCreationPreload(const UWorld& World);
+    // Every game-thread sync package load in this world, named (LD_SYNC_LOAD), up to a bound: the next first-use hitch says
+    // what it waited on.
+    FDelegateHandle SyncLoadWatch;
+    int32 SyncLoadsLogged = 0;
     UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> EarlyEventSystems;
     int32 EarlyEventFirst[int32(LDSliceVfx::EBodyEvent::Count)] = {};
     int32 EarlyEventNum[int32(LDSliceVfx::EBodyEvent::Count)] = {};

@@ -104,6 +104,8 @@ namespace LDAimDecal
     // A tracked _LevelUpSpawn texture by name (T_Vfx_*), and the local store's clean Cobalt ring (null without it).
     LOCKDOWN_API UTexture* TrackedTexture(const TCHAR* Name);
     LOCKDOWN_API UTexture* CobaltRingTexture();
+    // Every asset the marks and these pieces load by name on first use (the existing ones only), for a background preload.
+    LOCKDOWN_API void AddPreloadPaths(TArray<FSoftObjectPath>& Out);
     struct FDecalArt
     {
         UTexture* Texture = nullptr;

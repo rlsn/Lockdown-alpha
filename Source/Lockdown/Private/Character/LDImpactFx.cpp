@@ -1,4 +1,6 @@
 #include "Character/LDImpactFx.h"
+#include "Art/LDArtCatalog.h"
+#include "Art/LDArtSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCombatVfxCatalog.h"
@@ -20,7 +22,9 @@
 #include "TimerManager.h"
 #include "Engine/AssetManager.h"
 #include "Framework/LDPlayerController.h"
+#include "UI/LDAimDecals.h"
 #include "UI/LDControlSettings.h"
+#include "World/LDCaptureMarker.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
@@ -28,6 +32,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialShared.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterHandle.h"
@@ -154,6 +159,17 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
         {
             EarlyHandle = Streamable.RequestAsyncLoad(MoveTemp(SpawnLayers), FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority);
         }
+        RequestCreationPreload(World);
+        if (!SyncLoadWatch.IsValid())
+        {
+            SyncLoadWatch = FCoreDelegates::OnSyncLoadPackage.AddWeakLambda(this, [this](const FString& Package)
+            {
+                if (!IsInGameThread() || SyncLoadsLogged >= 64) { return; }
+                ++SyncLoadsLogged;
+                UE_LOG(LogLDContent, Display, TEXT("LD_SYNC_LOAD package=%s since_world_ms=%.0f"), *Package,
+                    1000. * (FPlatformTime::Seconds() - LoadRequestedAt));
+            });
+        }
     }
     LoadRequestedAt = FPlatformTime::Seconds();
     LoadHandle = Streamable.RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this]() { FinishLoad(); }),
@@ -167,6 +183,42 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
         Settings->bHighPriorityLoadingLocal = true;
         bBoostedLoading = true;
     }
+}
+
+void ULDImpactFxSubsystem::RequestCreationPreload(const UWorld& World)
+{
+    TArray<FSoftObjectPath> Paths;
+    // The creation props (lockdown-creations: barrier, board, stake, tape, rope, trap plates, wall chips) and the thrown
+    // props, with their materials: the catalog holds them hard, so this keeps them and completes at once once it is in.
+    if (const FLDArtResolved* Art = ULDArtSubsystem::Get(&World))
+    {
+        for (const TPair<FString, const FLDArtProp*>& Each : Art->PropsById)
+        {
+            if (!Each.Value || !Each.Value->Mesh || !(Each.Key.StartsWith(TEXT("creation_")) || Each.Key.StartsWith(TEXT("p5a_thrown_")))) { continue; }
+            const UStaticMesh* Mesh = Each.Value->Mesh.Get();
+            Paths.AddUnique(FSoftObjectPath(Mesh));
+            for (const FStaticMaterial& Used : Mesh->GetStaticMaterials())
+            {
+                if (Used.MaterialInterface) { Paths.AddUnique(FSoftObjectPath(Used.MaterialInterface.Get())); }
+            }
+        }
+    }
+    // The proxies' tint parent (ALDObservedProjectileProxy::Apply, the zone skirt and fence), the aim and outline decal art
+    // (LDAimDecal: a trap's and board's rings, the standing walls) and the runway decal with its chevrons.
+    for (const TCHAR* Object : {TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character"), LDGroundRing::RunwayDecalMaterialPath(),
+        LDGroundRing::RunwayChevronTexturePath()})
+    {
+        const FSoftObjectPath Path(Object);
+        if (FPackageName::DoesPackageExist(Path.GetLongPackageName())) { Paths.AddUnique(Path); }
+    }
+    LDAimDecal::AddPreloadPaths(Paths);
+    if (Paths.IsEmpty()) { return; }
+    CreationRequestedAt = FPlatformTime::Seconds();
+    const int32 Count = Paths.Num();
+    CreationHandle = Streamable.RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this, Count]()
+    {
+        UE_LOG(LogLDContent, Display, TEXT("LD_CREATION_PRELOADED ms=%.0f assets=%d"), 1000. * (FPlatformTime::Seconds() - CreationRequestedAt), Count);
+    }), FStreamableManager::AsyncLoadHighPriority);
 }
 
 void ULDImpactFxSubsystem::EndLoadingBoost()
@@ -320,6 +372,10 @@ void ULDImpactFxSubsystem::Deinitialize()
     LoadHandle.Reset();
     if (EarlyHandle.IsValid()) { EarlyHandle->CancelHandle(); }
     EarlyHandle.Reset();
+    if (CreationHandle.IsValid()) { CreationHandle->CancelHandle(); }
+    CreationHandle.Reset();
+    if (SyncLoadWatch.IsValid()) { FCoreDelegates::OnSyncLoadPackage.Remove(SyncLoadWatch); }
+    SyncLoadWatch.Reset();
     EndLoadingBoost();
     WarmQueue.Reset();
     WarmNext = 0;

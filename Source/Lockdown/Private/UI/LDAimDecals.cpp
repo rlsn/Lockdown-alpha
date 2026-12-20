@@ -155,6 +155,15 @@ UTexture* LDAimDecal::CobaltRingTexture()
     return Kept.Get();
 }
 
+void LDAimDecal::AddPreloadPaths(TArray<FSoftObjectPath>& Out)
+{
+    for (const TCHAR* Package : {AimTargetDecalPath, AimRingDecalPath, AimTrackedRing, AimWallMesh, AimWallMaterial, AimCobaltRings,
+        TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Center_Ring02")})
+    {
+        if (FPackageName::DoesPackageExist(Package)) { Out.AddUnique(FSoftObjectPath(FString::Printf(TEXT("%s.%s"), Package, *FPackageName::GetShortName(Package)))); }
+    }
+}
+
 bool LDAimDecal::LayDecal(USceneComponent& Parent, TObjectPtr<UDecalComponent>& Slot, double Half, const FVector& Offset, const FDecalArt& Art)
 {
     static TWeakObjectPtr<UMaterialInterface> Material;
