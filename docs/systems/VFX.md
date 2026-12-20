@@ -230,6 +230,11 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   绝不画成别人会误读为加速垫或区域的地面绿圈。“向内收拢上升”的虚线运动需要改 `RingNext` 资产，当前只复用其静态虚线；`ULDHumanoidVisualComponent` 改用这个重载之前仍按旧外观绘制。
   本人的「重锤」小标、操作条青色电弧与瞄准预览金色刻线见[视野与界面手册](VISION_AND_UI.md)。表现参数在 `LDHitVfx`（`CardFxLookOf`、`CardAuraLookOf`、`CrossStroke*`）与 `LDHUD.cpp`（`HudQuickWitArc*`、`HudSweetTick*`）。
   `Scripts\CaptureDemoArt.ps1 -VfxProof cardlooks` 在演示图舞台身体上检查两种环出现、随身体移动、碎裂即消失与「×」4 s 后释放（只是表现探针，不是画面验收）。未实机验证画面。
+- **反弹窗口与反伤**（schema 51，2026-12 手感包，`ld.Feel.Legacy 1` 时两者都不画，与其他 `LDMechanicFeel` 表现一致）：
+  反弹窗口由公开 `CueFlags` / 本人 `OwnProtoFlags` 的 `ReflectWindow` 驱动，`ULDHumanoidVisualComponent` 与回春、补一脚同一套脚下循环（`LDHitVfx::CardAuraLookOf(ReflectWindow)`）：
+  碰瓷 / 打回去同色的冷白 `RingBand` 环带，半径 85 cm（比回春翠绿环宽），他人身上 ×0.75 亮度，窗口结束那一帧消失。
+  反伤回敬攻击者时（攻击者身上提交了 `bReflect` 命中且掉血或掉盾），服务器 `ALDCombatDirector::NoteThornReturn` 发 `ELDMechanicFx::ThornReturn`（`ALDGameMode::ShowBodyMechanicFx`，只发给看得见攻击者的观察者，持刺者本人按「推动者」得聚焦外观）：
+  攻击者胸口背离持刺者方向迸一簇锈红 `RamHit` 短条纹和一点 `CritBurst` 火花（不用 `ShardBurst`：它不吃染色，晶片散满半条街）、一声短促 `HitBasic`、身体短停；大小随回敬伤害占攻击者最大生命的千分比（`LDObservation::ThornStrengthOf`，约 8% 起满档），只有攻击者本人有镜头小抖。未实机验证画面。
 - **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
   只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；
   破风（1.25× 起）飞行体变细、身后拖一段金色 `DashWake`；超音速（1.6× 起）更细、拖白金尾迹，出手处（从起点看见时）横向爆一圈 `DustRing` 烟环。

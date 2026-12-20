@@ -9444,7 +9444,7 @@
       "name_text": "反弹板",
       "description_key": "build_escort.description",
       "description_text": "释放时面前立块板，飞来的东西照板面弹开。",
-      "detail_text": "按住拖动定板面朝向；走路能直接穿过这块板，被击退撞上来的人也照板面弹开",
+      "detail_text": "按住拖动定板面朝向；走路能直接穿过这块板，被击退撞上来的人也照板面弹开；你自己其他招的飞行物撞上也照板面弹开，弹回来打不到你",
       "icon_id": "icon_build_escort"
     },
     {

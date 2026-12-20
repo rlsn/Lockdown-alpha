@@ -214,20 +214,30 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     Ar << Unit.Handle << Unit.ObservationEpoch << Unit.StateRevision << Unit.AuthorizedFieldMask << Kind << Unit.Presentation;
     bool bFeet = true;
     Unit.FeetCm.NetSerialize(Ar, Map, bFeet);
-    // The high bit of the event byte announces the independent cleanse age, without growing ordinary samples.
+    // The high bit of the event byte announces the independent cleanse age, and the next one the cue flags' high byte
+    // (schema 51), without growing ordinary samples.
     constexpr uint8 HasCleanse = 0x80;
-    static_assert(LDObservation::MaxBodyEvent < HasCleanse);
-    uint8 EventByte = Unit.EventCue | (Unit.RecentCleanseAgePlusOneMs ? HasCleanse : 0);
+    constexpr uint8 HasHighCues = 0x40;
+    static_assert(LDObservation::MaxBodyEvent < HasHighCues);
+    uint8 CueLow = uint8(Unit.CueFlags & 0xFF);
+    uint8 CueHigh = uint8(Unit.CueFlags >> 8);
+    uint8 EventByte = Unit.EventCue | (Unit.RecentCleanseAgePlusOneMs ? HasCleanse : 0) | (CueHigh ? HasHighCues : 0);
     Ar << Unit.Facing << Cue << Unit.ActionCueAgeMs << Unit.ActionCueImpactDelayMs << HitLook
         << Unit.RecentHitAgePlusOneMs << Unit.RecentHitId << Unit.HitFlags << Unit.ActionAbility << Unit.ActionComboStep
-        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags << EventByte;
-    if (Ar.IsLoading()) { Unit.EventCue = EventByte & ~HasCleanse; }
+        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << CueLow << EventByte;
+    if (Ar.IsLoading()) { Unit.EventCue = EventByte & ~(HasCleanse | HasHighCues); }
     if (Unit.EventCue != 0) { Ar << Unit.EventCueAgePlusOneMs; }
     if (EventByte & HasCleanse)
     {
         Ar << Unit.RecentCleanseAgePlusOneMs;
         if (!Unit.RecentCleanseAgePlusOneMs) { return false; }
     }
+    if (EventByte & HasHighCues)
+    {
+        Ar << CueHigh;
+        if (!CueHigh) { return false; }
+    }
+    if (Ar.IsLoading()) { Unit.CueFlags = uint16(CueLow) | uint16(uint16(CueHigh) << 8); }
     if (Unit.ActionAbility != 0)
     {
         Ar << Unit.ActionCast.Delivery << Unit.ActionCast.Elements << Unit.ActionCast.Ops << Unit.ActionCast.Threat << Unit.ActionCast.Tier

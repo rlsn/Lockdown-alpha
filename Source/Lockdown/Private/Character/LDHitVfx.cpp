@@ -1171,7 +1171,7 @@ LDSliceVfx::FRecipe LDHitVfx::RefreshCrossOf(const FVector& Feet, const FCardFxL
     return Recipe;
 }
 
-LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag)
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint16 Flag)
 {
     FCardAuraLook Out;
     switch (Flag)
@@ -1180,12 +1180,15 @@ LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag)
     case LDObservation::MendAura: Out = {LDSliceVfx::ESystem::RingBand, FLinearColor(.25f, .95f, .55f), 70.f, 2.f}; break;
     // 补一脚: a bright orange dashed chase ring under the lifted body while a follow-up can still land.
     case LDObservation::ChaseRing: Out = {LDSliceVfx::ESystem::RingNext, FLinearColor(1.f, .5f, .05f), 60.f, 2.2f}; break;
+    // 打回去 / reflect_stance: the parry's cold-white guard band (CardParry's tint) held round the body while flights turn back,
+    // wider than the jade mend band so the two never read alike.
+    case LDObservation::ReflectWindow: Out = {LDSliceVfx::ESystem::RingBand, FLinearColor(.82f, .93f, 1.f), 85.f, 2.4f}; break;
     default: break;
     }
     return Out;
 }
 
-LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag, bool bOwnBody)
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint16 Flag, bool bOwnBody)
 {
     if (Flag != LDObservation::MendAura) { return CardAuraLookOf(Flag); }
     const FLinearColor Jade(.25f, .95f, .55f);

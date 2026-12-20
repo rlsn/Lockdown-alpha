@@ -234,7 +234,7 @@ struct FLDPassiveEffectRef
         {
         case ELDDemoEffectOp::DashContactReset: case ELDDemoEffectOp::EmpowerBasic: case ELDDemoEffectOp::DashSplit:
         case ELDDemoEffectOp::DashPhase: case ELDDemoEffectOp::DashIce: case ELDDemoEffectOp::GroundRelocate:
-        case ELDDemoEffectOp::DashRam: case ELDDemoEffectOp::RunawayTrain:
+        case ELDDemoEffectOp::DashRam:
             return true;
         default:
             return false;
@@ -357,15 +357,13 @@ struct FLDCombatActiveTerms
     FLDEmpowerShape EmpowerShape;
 };
 
-// Y08: a knockback whose source holds Y08 watches for its first real blocking fact (also a branch wall stun).
+// A watched knockback: its first real blocking fact answers once (a wall stun, the library push answers, a bouncy wall).
 struct FLDCombatHit;
 struct FLDCombatKnockbackImpact
 {
     FGuid EffectId;
     FLDCombatBodyRef Holder;
     FGuid CreditOwner;
-    FLDPassiveEffectRef Impact;
-    bool bCardImpact=false;
     FVector Direction=FVector::ZeroVector;
     FLDCombatSourceRef PushSource;
     int64 HolderADP2=0, HolderAPP2=0;
@@ -727,7 +725,7 @@ struct FLDBodyCombatState
     int64 TurfSinceMs=0;
     // #198 B12: the voluntary dash in flight (ResolveDashCompletions arms DashComplete empowers when it completes).
     TOptional<FLDCombatVoluntaryDash> VoluntaryDash;
-    // Card state of this life (LDCombatCards.cpp): Y08's watched knockback, per-release budgets, K04's marks, A12's focus
+    // Card state of this life (LDCombatCards.cpp): the watched knockback, per-release budgets, K04's marks, A12's focus
     // (target, hits, last hit), Y03's once-per-life stand, Y22's idle start and D05's open second dash segment.
     TOptional<FLDCombatKnockbackImpact> PendingImpact;
     TArray<FLDCombatSetupMark> SetupMarks;
@@ -1074,7 +1072,7 @@ struct FLDCombatHit
     int64 DeliveryScaleBp=10000;
     // #198 F workshop package multiplier (FLDDamageEvaluationInput::PackageScaleBp).
     int64 PackageScaleBp=10000;
-    // The exit a knockback of this hit belongs to (an active, A04's basic) for Y08 and the final bowling.
+    // The exit a knockback of this hit belongs to (an active, A04's basic) for its wall stun and the final bowling.
     FLDCombatSourceRef KnockbackSource;
     // Native direct damage of an active (spec §8 主动直接伤害): its damage segment, its zone pulses and the hits copied
     // from its payload (projectile, cone wave, impact, dash contact). B17 and B18 read it; component-added hits never set it.
@@ -1206,8 +1204,9 @@ struct FLDCombatBag
     bool bBouncy=false;
     int64 ReboundBp=0;
     int32 Rebounds=0;
-    // A board (escort_bag): an enemy flight that strikes it turns back as its owner's (ReflectFlight), and a knocked body
-    // that runs into it is turned back for the rest of its push.
+    // A board (escort_bag): an enemy flight that strikes it turns back as its owner's (ReflectFlight), its owner's own flight
+    // of another release turns off it too (staying the owner's), and a knocked body that runs into it is turned back for the
+    // rest of its push.
     bool bReflect=false;
     // Mechanics phase 2: a wall rises until RiseUntilMs (no blocker yet: a warning shows where it will stand); then it stands
     // (bRisen) and shoulders every body on its footprint out to the nearer face. A risen wall stops flights (its owner's too),
@@ -1342,6 +1341,9 @@ struct FLDCombatProjectile
     double PriorTravelCm=0;
     // The own bags this flight already touched (rule 2: it flies through them, each answers once).
     TArray<FGuid> OwnBagsTouched;
+    // The board (its ObservedKey) that turned this flight last: the flight passes it until it has flown clear of it, so a board
+    // never turns the same flight again while it still touches its face (no reflection loop).
+    FGuid LastBoardKey;
 };
 
 // A ground zone (EFFECT zone): Count pulses from StartMs+DelayMs every IntervalMs, and (#198) a slow check and a burn check
@@ -2062,7 +2064,9 @@ private:
     // A reflector (its stance or its bag) turns Flight at At: the flight becomes Reflector's (kills, assists and recap), keeps
     // ReflectKeepBp of its payload, can strike its first caster, pays its new owner no momentum and leaves no creation.
     // False when the flight was already reflected MaxFlightReflections times.
-    // A board (Mirror: its face normal) turns it about its face instead of straight back.
+    // A board (Mirror: its face normal) turns it about its face instead of straight back. Its owner's own board turns its
+    // owner's flight too, which stays the owner's whole (payload, credit, riders, landing, the bodies it already struck) and
+    // still never strikes its owner; a stance (no Mirror) turns only another body's flight.
     bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs,
         const FVector& Mirror=FVector::ZeroVector);
     // The share of another body's forced displacement Body keeps now: 0 inside its 扎马步 window (displace_resist, the only
@@ -2497,10 +2501,11 @@ private:
     // Whether the world lets an area at Anchor reach Point (false: blocked or out of sight range); a fault fails.
     bool AreaSees(const FVector& Anchor, const FVector& Point, bool& bSees, FString& Error) const;
     // The first live bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE: an enemy bag,
-    // or a bouncy bag of another of its owner's releases (EffectId: the flight's release). bCarried: a carrying flight pushes
-    // every wall and bag along instead (bouncy ones too), so only an enemy board (escort, reflecting) counts.
+    // or a bouncy bag, a standing wall or a board of another of its owner's releases (EffectId: the flight's release). bCarried:
+    // a carrying flight pushes every wall and bag along instead (bouncy ones too), so only a board (escort, reflecting) counts.
+    // PassBag: the board that turned the flight last, passed while the flight still touches it.
     int32 FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm, double& OutFraction,
-        const FGuid& EffectId=FGuid(), bool bCarried=false) const;
+        const FGuid& EffectId=FGuid(), bool bCarried=false, const FGuid& PassBag=FGuid()) const;
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;
     // Mechanics phase 2: whether a standing wall (risen, any owner's; Except aside) lies across From -> To, so a blast or area at
     // From never reaches To behind it.
@@ -2651,6 +2656,18 @@ private:
     bool DecayCardGrowth(const FGuid& Entity, int64 NowMs, FString& Error);
     // An action card's look on Body for every viewer that sees it (ALDGameMode::ShowBodyHitFx).
     void ShowCardFx(const FLDBodyCombatState& Body, ELDObservedBodyHitFx Kind);
+    // 反伤 presentation: a committed thorns reflection (Reflect, bReflect) that took DamageP2 from its attacker is shown on the
+    // attacker's body to every viewer that sees it (ELDMechanicFx::ThornReturn; the thorn holder's player as the one who did
+    // it). The count and the last one stay for the rule tests. Never a rule.
+    struct FThornReturnNote
+    {
+        FLDCombatBodyRef Attacker;
+        FLDCombatBodyRef Holder;
+        uint8 Strength=0;
+    };
+    void NoteThornReturn(const FLDCombatHit& Reflect, const FLDBodyCombatState& Attacker, const ALDCharacter& AttackerActor, int64 DamageP2);
+    uint32 ThornReturnsShown=0;
+    FThornReturnNote LastThornReturn;
     bool OnDamageDealtCards(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 ActualDamageP2, int64 NowMs, FString& Error);
     bool OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // D07: a dash (the innate D or a learned skill's) ramming Target deals the card's damage and pushes it away.
@@ -2698,14 +2715,10 @@ private:
     // K02/K04/K17 and K01 on one hit of a host skill (A03 counts a third basic step as one hit of every skill).
     bool OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCombatHit& Hit, const FLDCombatSourceRef& Host, int64 NowMs,
         FString& Error);
-    // Y08 (any knockback of its holder), or a knockback's wall stun: arms the knockback watch of a push.
+    // Arms the knockback watch of a push (its wall stun, the library push answers, a bouncy wall).
     bool WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit,
         const FVector& Direction, int64 NowMs, FString& Error);
-    // Y08: one watched push's first block: a static blocker stuns and hurts the pushed body; another legal enemy body takes the
-    // same package as the pushed one; anything else (the holder, a protected or other-group body) answers nothing.
-    bool ResolveKnockbackImpact(FLDBodyCombatState& Body, const FLDCombatKnockbackImpact& Impact, bool bBody,
-        const ALDCharacter* BlockerActor, int64 NowMs, FString& Error);
-    // Y08 watches and D05/K06 schedules due by NowMs (Effects).
+    // Knockback watches and D05/K06 schedules due by NowMs (Effects).
     bool AdvanceCards(int64 NowMs, FString& Error);
     // Phase 2C 重推钉墙壁咚: a wall stopped Impact's push with RemainingCm still to go (LDCombatSourceRules::WallImpactOutcome):
     // a pin queues the impact damage, holds the push window and shows the Surface's sparks; an upgrade queues a true Stun.
@@ -2749,10 +2762,12 @@ private:
 public:
     // C-10 prototype: whether this contender is in its agency guard now (always false without -LDProtoAgency).
     bool IsProtoAgencyGuarded(const FGuid& Entity) const;
-    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness; Phase 2E card looks).
-    uint8 OwnObservedFlags(const FGuid& Entity) const;
-    // ST-01: ControlImmune / PushSteady while this body's budget immunity or push steadiness lasts.
-    static uint8 ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs);
+    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness; Phase 2E card looks;
+    // the reflect window).
+    uint16 OwnObservedFlags(const FGuid& Entity) const;
+    // ST-01: ControlImmune / PushSteady while this body's budget immunity or push steadiness lasts, Shoved while a forced push
+    // moves it, ReflectWindow while its reflect_stance window is open (NowMs < ReflectUntilMs).
+    static uint16 ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs);
     // Phase 2E: the MendAura / ChaseRing card looks this body wears now (LDCombatSourceRules::CardAuraFlags; Actor's push
     // still moving it).
     static uint8 CardAuraFlagsOf(const FLDBodyCombatState& Body, const ALDCharacter* Actor, int64 NowMs);

@@ -2389,7 +2389,7 @@ TArray<LDHUD::FObservedCard::FStatusChip> LDHUD::KeyStatusChips(const FObservedC
         const bool bProtection=Chip.StatusId==uint8(ELDDemoStatusId::Braced)||Chip.StatusId==uint8(ELDDemoStatusId::RespawnProtection);
         (bProtection?Key:Rest).Add(Chip);
     }
-    const auto Cue=[&Key,&Card](uint8 Flag,const TCHAR* Name,const TCHAR* Glyph)
+    const auto Cue=[&Key,&Card](uint16 Flag,const TCHAR* Name,const TCHAR* Glyph)
     {
         if((Card.CueFlags&Flag)==0){return;}
         FChip& Chip=Key.AddDefaulted_GetRef();

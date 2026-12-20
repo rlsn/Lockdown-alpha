@@ -92,9 +92,11 @@ public:
     // C-09: the shown windup is a committing start (an observed unit's public commit tell).
     void SetCommitTell(bool bCommit) { bCommitTell = bCommit; }
     // Phase 2E card looks worn on the body (LDObservation::CardAuraMask bits of its cue flags; the own body's from its own
-    // flags): 回春's jade ring and 补一脚's orange chase ring follow the body at its feet while their bit lasts.
-    void SetCardAuras(uint8 CueFlags) { CardAuras = CueFlags & LDObservation::CardAuraMask; }
-    uint8 GetCardAuras() const { return CardAuras; }
+    // flags): 回春's jade ring and 补一脚's orange chase ring follow the body at its feet while their bit lasts, and so does the
+    // reflect window's cold-white guard ring (LDObservation::ReflectWindow; not under ld.Feel.Legacy).
+    void SetCardAuras(uint16 CueFlags) { CardAuras = CueFlags & WornLookMask; }
+    uint16 GetCardAuras() const { return CardAuras; }
+    static constexpr uint16 WornLookMask = LDObservation::CardAuraMask | LDObservation::ReflectWindow;
     // P1-D 免控霸体: the body is in its hard-control immunity (LDObservation::HoldsControlImmunity of its cue flags; the own
     // body's from its own flags): it wears the amber shell and hexagon anchor plate (LDHitVfx::ImmuneLookOf) and a knock-back
     // shows no flinch clip or lean.
@@ -227,9 +229,9 @@ private:
     static constexpr int32 GuardStates = 13;
     bool GuardOn[GuardStates] = {};
     UPROPERTY() TObjectPtr<UNiagaraComponent> GuardEffects[GuardStates];
-    // One looping card look per LDObservation::CardAuraMask bit (MendAura, ChaseRing), while it is set.
-    static constexpr int32 CardAuraLooks = 2;
-    uint8 CardAuras = 0;
+    // One looping worn look per WornLookMask bit (MendAura, ChaseRing, ReflectWindow), while it is set.
+    static constexpr int32 CardAuraLooks = 3;
+    uint16 CardAuras = 0;
     UPROPERTY() TObjectPtr<UNiagaraComponent> CardAuraEffects[CardAuraLooks];
     // P1-D 免控霸体 (SetControlImmune): when the amber shell next pulses, and the hexagon plate at the feet (made on first use).
     bool bControlImmune = false;

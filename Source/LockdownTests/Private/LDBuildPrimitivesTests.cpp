@@ -68,6 +68,7 @@
 #include "AI/LDOpponentPolicy.h"
 #include "Character/LDHitFeel.h"
 #include "Character/LDHitVfx.h"
+#include "Character/LDHumanoidVisualComponent.h"
 #include "Combat/LDCombatPreInput.h"
 #include "Combat/LDEffectOps.h"
 #include "Combat/LDMilestones.h"
@@ -94,6 +95,11 @@ struct FLDBuildPrimitivesAccess
     static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
         int64 NowMs, FString& Error, int64 ReturnMs=0) { return Driver.StartLeap(Body, Actor, To, DurationMs, NowMs, Error, ReturnMs); }
     static TArray<FLDCombatHit>& PendingHits(ALDCombatDirector& Driver) { return Driver.PendingHits; }
+    // Schema 51 presentation records: the thorn returns shown and the last one; a body's public observation facts.
+    static uint32 ThornReturnsShown(const ALDCombatDirector& Driver) { return Driver.ThornReturnsShown; }
+    static const ALDCombatDirector::FThornReturnNote& LastThornReturn(const ALDCombatDirector& Driver) { return Driver.LastThornReturn; }
+    static bool AppendObservedAction(const ALDCombatDirector& Driver, const ALDCharacter& Body, int64 NowMs, FLDObservedPublicFacts& Out,
+        FString& Error) { return Driver.AppendObservedAction(Body, NowMs, Out, Error); }
     static int64 NextDueMs(const ALDCombatDirector& Driver, int64 NowMs) { return Driver.NextDueMs(NowMs); }
     static auto& Flings(ALDCombatDirector& Driver) { return Driver.Flings; }
     static bool TryBlinkBack(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
@@ -406,9 +412,6 @@ struct FLDBuildPrimitivesAccess
     static bool Watch(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs,
         FString& Error)
     { return Driver.WatchKnockbackImpact(Target, Body, Hit, FVector::ForwardVector, NowMs, Error); }
-    static bool Impact(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatKnockbackImpact& Impact, bool bBody,
-        const ALDCharacter* Blocker, int64 NowMs, FString& Error)
-    { return Driver.ResolveKnockbackImpact(Body, Impact, bBody, Blocker, NowMs, Error); }
     // The three-noun world rules: a knocked body's flight, own hits on own creations.
     static bool FlightCrash(ALDCombatDirector& Driver, const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target,
         double FlownCm, FString& Error)
@@ -432,6 +435,62 @@ struct FLDBuildPrimitivesAccess
     }
     static void BindMotionWorld(ULDMapRegistry& Registry)
     { Registry.WorldRevision = {TEXT("motion_fixture"), 1, 1}; }
+    // Mechanics phase 2: fixture bodies moved by the real authority steps (as RunNativeMotion's arena moves its body): the match
+    // context and clock start at 0 and each body's life motion stream begins where it stands.
+    static bool BeginAuthorityMotion(UWorld& World, ALDGameMode& Mode, const TArray<TPair<FLDCombatBodyRef, ALDCharacter*>>& Moving,
+        FString& Error)
+    {
+        auto* Public = World.SpawnActor<ALDGameState>();
+        if (!Public) { Error = TEXT("GameState failed to spawn"); return false; }
+        Mode.GameState = Public;
+        World.CopyGameState(&Mode, Public);
+        Mode.bDemoWorld = Mode.bEntryAccepted = Mode.bAuthorityInitialized = true;
+        Mode.MatchPhase = ELDMatchPhase::Development;
+        Mode.MatchContext = {1, FGuid::NewGuid()};
+        for (const TPair<FLDCombatBodyRef, ALDCharacter*>& Each : Moving)
+        {
+            auto* Move = CastChecked<ULDCharacterMovementComponent>(Each.Value->GetCharacterMovement());
+            Move->bRunPhysicsWithNoController = true;
+            Move->SetComponentTickEnabled(false);
+            Move->SetMovementMode(MOVE_Walking);
+            Move->FindFloor(Each.Value->GetActorLocation(), Move->CurrentFloor, false);
+            Move->SetBaseFromFloor(Move->CurrentFloor);
+            if (!Move->CurrentFloor.IsWalkableFloor()) { Error = TEXT("A moving body starts off walkable ground."); return false; }
+            BindMotion(Mode, Each.Key, *Each.Value);
+            Mode.BeginLifeMotion(Mode.Lives.FindChecked(Each.Key.Victim.EntityId), Each.Key, *Each.Value);
+        }
+        Mode.AuthorityNowMs = 0;
+        Mode.AuthorityNowSeconds = 0.;
+        Mode.LastWorldClockSample = World.GetTimeSeconds();
+        Mode.AuthorityStep = {Mode.MatchContext, 1, 0., 0.};
+        return true;
+    }
+    // One authority step to EndMs: every moving body's native motion (no input), then the Effects boundary's bags, mechanics,
+    // projectiles, cards and hits in the server's order (ALDCombatDirector::RunEffects).
+    static bool StepAuthorityMotion(UWorld& World, ALDGameMode& Mode, ALDCombatDirector& Driver,
+        const TArray<TPair<FLDCombatBodyRef, ALDCharacter*>>& Moving, int64 EndMs, FString& Error)
+    {
+        World.Tick(LEVELTICK_TimeOnly, .035f);
+        const ELDCommitReject Begun = Mode.BeginAuthorityStep(Driver, Mode.MatchContext, EndMs);
+        if (Begun != ELDCommitReject::None) { Error = FString::Printf(TEXT("BeginAuthorityStep reject=%d"), int32(Begun)); return false; }
+        return Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Motion, [&](const FLDGameplayWritePermit& Permit)
+            {
+                for (const TPair<FLDCombatBodyRef, ALDCharacter*>& Each : Moving)
+                {
+                    Mode.Lives[Each.Key.Victim.EntityId].NativeMotion.Reset();
+                    auto* Move = CastChecked<ULDCharacterMovementComponent>(Each.Value->GetCharacterMovement());
+                    if (!Move->AdvanceAuthorityMovement(Mode.AuthorityStep, Each.Key, FVector::ZeroVector, Permit, Error)) { return false; }
+                }
+                return true;
+            }, Error)
+            && Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Actions, [](const FLDGameplayWritePermit&) { return true; }, Error)
+            && Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Effects, [&](const FLDGameplayWritePermit&)
+            {
+                return Driver.AdvanceSkillContent(EndMs, Error) && Driver.AdvanceMechanics(EndMs, Error) && Driver.AdvanceProjectiles(Error)
+                    && Driver.AdvanceCards(EndMs, Error) && Driver.ApplyPendingHits(EndMs, Error);
+            }, Error)
+            && Mode.FinishAuthorityStep(Driver, Error);
+    }
     static bool BagRiders(ALDCombatDirector& Driver, FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error)
     { return Driver.OwnBagRiders(Bag, Hit, NowMs, Error); }
     static bool StartChain(ALDCombatDirector& Driver, const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
@@ -5944,6 +6003,79 @@ bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
 });
 }
 
+// Schema 51 反伤 feedback: the reflection committed on its attacker, and only it, is shown on that body (ELDMechanicFx::ThornReturn
+// through ALDCombatDirector::NoteThornReturn) naming the attacker and the holder, with the share of the attacker's health it took.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSpikyHideFeedbackTest, "Lockdown.Rules.Combat.Cards.SpikyHideFeedback",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleSpikyHideFeedbackTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_spiky_hide"), ELDDemoEffectOp::Thorns, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
+    FString Error;
+    if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
+    bool bGood = TestEqual(TEXT("The hit on the holder is no thorn return"), int32(FAccess::ThornReturnsShown(*F.Driver)), 0);
+    const FLDCombatHit* Queued = FAccess::PendingHits(*F.Driver).FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
+    if (!TestNotNull(TEXT("The reflection is queued"), Queued)) { return false; }
+    const FLDCombatHit Reflect = *Queued;
+    FAccess::PendingHits(*F.Driver).Reset();
+    const FLDBodyCombatState& Struck = F.Body(Attacker);
+    const int64 BeforeP2 = Struck.Resources.HpP2 + Struck.Resources.ShieldP2;
+    if (!TestTrue(TEXT("The reflection resolves on the attacker: ") + Error, F.Apply(Reflect, Error))) { return false; }
+    const int64 TakenP2 = BeforeP2 - Struck.Resources.HpP2 - Struck.Resources.ShieldP2;
+    const auto& Note = FAccess::LastThornReturn(*F.Driver);
+    bGood &= TestTrue(FString::Printf(TEXT("扎手 x%d: the committed reflection (%lld) is shown once on its attacker at strength %d"), Copies,
+        TakenP2, int32(Note.Strength)), TakenP2 > 0 && FAccess::ThornReturnsShown(*F.Driver) == 1 && Note.Attacker == Attacker
+        && Note.Holder == Holder && Note.Strength == LDObservation::ThornStrengthOf(TakenP2, Struck.Resources.MaxHpP2));
+    return bGood;
+});
+}
+
+// Schema 51 ReflectWindow: the cue flag the server publishes (and the observer's own flags) holds exactly while the body's
+// reflect_stance window lies ahead of the authority clock, and clears the moment it ends.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDReflectWindowCueTest, "Lockdown.Rules.Combat.ReflectWindowCue",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDReflectWindowCueTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const auto Window = [&Body](int64 NowMs) { return int32(ALDCombatDirector::ControlWindowFlags(Body, NowMs) & LDObservation::ReflectWindow); };
+    const auto Published = [&](int64 NowMs) -> int32
+    {
+        F.Now(NowMs);
+        FLDObservedPublicFacts Facts;
+        FString Error;
+        if (!FAccess::AppendObservedAction(*F.Driver, F.Actor(Holder), NowMs, Facts, Error)) { AddError(TEXT("The public facts: ") + Error); return -1; }
+        return int32(Facts.CueFlags & LDObservation::ReflectWindow);
+    };
+    const auto Own = [&](int64 NowMs)
+    {
+        F.Now(NowMs);
+        return int32(F.Driver->OwnObservedFlags(Holder.Victim.EntityId) & LDObservation::ReflectWindow);
+    };
+    const int32 On = int32(LDObservation::ReflectWindow);
+    bool bGood = TestTrue(TEXT("Without a window no flag"), Window(1000) == 0 && Published(1000) == 0 && Own(1000) == 0);
+    Body.ReflectUntilMs = 1800;
+    bGood &= TestTrue(TEXT("The open window is public and own"), Window(1000) == On && Published(1000) == On && Own(1000) == On);
+    bGood &= TestTrue(TEXT("Its last millisecond still flags"), Window(1799) == On && Published(1799) == On && Own(1799) == On);
+    bGood &= TestTrue(TEXT("Its end clears the flag"), Window(1800) == 0 && Published(1800) == 0 && Own(1800) == 0);
+    bGood &= TestTrue(TEXT("After it no flag"), Window(2500) == 0 && Published(2500) == 0 && Own(2500) == 0);
+    // A camp member wears the window too (any body kind).
+    const FLDCombatBodyRef Member = F.AddBody(ELDVictimKind::CampMember);
+    F.Body(Member).ReflectUntilMs = 3000;
+    bGood &= TestEqual(TEXT("A camp member's open window flags"),
+        int32(ALDCombatDirector::ControlWindowFlags(F.Body(Member), 2000) & LDObservation::ReflectWindow), On);
+    // The body wears it as a look at its feet (ULDHumanoidVisualComponent's worn looks).
+    bGood &= TestTrue(TEXT("The reflect window has a worn look"),
+        LDHitVfx::CardAuraLookOf(LDObservation::ReflectWindow).System != LDSliceVfx::ESystem::Count
+        && (ULDHumanoidVisualComponent::WornLookMask & LDObservation::ReflectWindow) != 0);
+    return bGood;
+}
+
 // 黏上了 (chase_steal on the body): every primary basic on one target lays a layer (one set per holder, copies add their
 // shares); the holder runs faster and the target slower by the layers' share, the holder's own hits ignore their resistance
 // share, and a basic on another target starts over and frees the first.
@@ -8577,6 +8709,42 @@ bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
         { return false; }
         const FLDCombatBag* Stake = FAccess::Bags(*B.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
         bGood &= TestTrue(TEXT("The stake stands at its caster"), Stake && FVector::Dist2D(Stake->CentreCm, B.F.Foot(B.Owner)) < 1.);
+    }
+    // The stake's aim preview reads the owner's entry view (FLDCombatEntryView::StakeRadiusCm, bStakeAtFeet): the post it shows is
+    // the body of the stake the release places, on the aim point of a lone ground stake and at the caster's foot beside a wall
+    // (the block above places that one); a lone stake's line runs back to its owner.
+    {
+        const auto ViewOf = [](FBuild& B, const TCHAR* Host)
+        {
+            FLDCombatEntityRecord& Record = FAccess::Records(*B.F.Driver).FindChecked(B.Owner.Victim.EntityId);
+            Record.Projection = B.F.Body(B.Owner).AttributeProjection;
+            Record.Build.Actives.Reset();
+            Record.Build.Actives.Add({FName(Host), ELDCombatEntry::Q});
+            TrackOf(B.F, B.Owner, Host, 0);
+            return FAccess::EntryView(*B.F.Driver, Record, &B.F.Body(B.Owner), ELDCombatEntry::Q, 1000);
+        };
+        const auto PlacedStake = [](FBuild& B) { return FAccess::Bags(*B.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; }); };
+        FBuild Lone, Beside;
+        if (!Setup(Lone, TEXT("craft_q_ground"), {TEXT("build_gang")}, 900) || !Setup(Beside, TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_gang")}, 900))
+        { return false; }
+        const FLDCombatEntryView LoneView = ViewOf(Lone, TEXT("craft_q_ground"));
+        const FLDCombatEntryView BesideView = ViewOf(Beside, TEXT("craft_q_ground"));
+        bGood &= TestTrue(TEXT("A stake skill's entry view names its post: a lone ground stake on the aim point, one beside a wall at the feet"),
+            LoneView.StakeRadiusCm > 0 && BesideView.StakeRadiusCm == LoneView.StakeRadiusCm && !LoneView.bStakeAtFeet && BesideView.bStakeAtFeet);
+        const FVector Point = Lone.F.Foot(Lone.Owner) + FVector(300, 0, 0);
+        if (!TestTrue(TEXT("The lone ground release leaves its stake: ") + Lone.Error,
+            FAccess::ReleaseTerms(*Lone.F.Driver, Lone.F.Body(Lone.Owner), Lone.Source, Lone.Terms, Lone.F.Foot(Lone.Owner), Point, Lone.Error)))
+        { return false; }
+        const FLDCombatBag* Post = PlacedStake(Lone);
+        bGood &= TestTrue(TEXT("where its preview stands it, with the post's body"), Post && FVector::Dist2D(Post->CentreCm, Point) < 1.
+            && FMath::Abs(Post->BodyRadiusCm - double(LoneView.StakeRadiusCm)) < 1.);
+        // Its release's ledger carries the link_line route, as ReleaseAbility records it.
+        if (const FLDDemoEffectDefinition* Line = FindEffect(Lone.Terms.Values, ELDDemoEffectOp::LinkLine); Line && Post && Post->Payload.CastLedger)
+        { Post->Payload.CastLedger->Routes.Add(*Line); }
+        TArray<FLDCombatLinkSegment> Links;
+        FAccess::LinkSegments(*Lone.F.Driver, Links);
+        bGood &= TestTrue(TEXT("and its one line runs back to its owner"), Post && Links.Num() == 1 && Links[0].A.Equals(Post->CentreCm, 1.)
+            && FVector::Dist2D(Links[0].B, Lone.F.Foot(Lone.Owner)) < 1.);
     }
     // 站远点照样抽你 on a self skill takes its caster's own dash and recoil 30% farther at their speed, then 60% faster; 助跑
     // hurries a recoil as it hurries a dash.
@@ -14924,6 +15092,266 @@ bool FLDMechanicsPhase2ReturnOnBodyTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("turned home from the body it stopped on"), Back->bReturned && Back->Direction.Equals(FVector(-1, 0, 0), 1e-3)
         && FMath::IsNearlyEqual(Back->OriginCm.X, F.Foot(Far).X, 60.));
     bGood &= TestEqual(TEXT("with its launch pierce again for the way back (乒乓 per leg)"), Back->PierceRemaining, 1);
+    return bGood;
+}
+
+// Mechanics phase 2 反弹板 on its owner's own flights: a board turns its owner's flight of another release about its face too
+// (straight back end on, COMBAT.BoardEdgeOnRatio), and that flight stays its owner's whole and never strikes its owner. A board
+// never turns the same flight again while the flight still touches it: the mirror cases fly 50 cm below the board's centre, so
+// the mirror sends them back across its disc. An enemy flight still turns as the board's owner's, at ReflectKeepBp.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMechanicsPhase2OwnBoardReflectTest, "Lockdown.Rules.Combat.MechanicsPhase2.OwnBoardReflect",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMechanicsPhase2OwnBoardReflectTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    enum class ECase { OwnMirror, OwnEndOn, EnemyMirror };
+    bool bGood = true;
+    for (const ECase Case : {ECase::OwnMirror, ECase::OwnEndOn, ECase::EnemyMirror})
+    {
+        const bool bEndOn = Case == ECase::OwnEndOn, bEnemy = Case == ECase::EnemyMirror;
+        const FString Label = bEnemy ? TEXT("Enemy flight: ") : bEndOn ? TEXT("Own flight end on: ") : TEXT("Own flight: ");
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Thrower = F.AddBody(), Keeper = F.AddBody();
+        F.Place(Thrower, 0, 0);
+        F.Place(Keeper, 900, 900);
+        const FLDCombatBodyRef BoardOwner = bEnemy ? Keeper : Thrower;
+        FLDCombatBag& Board = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+        // Another release of the board's owner set it.
+        Board.Payload = FFixture::Hit(BoardOwner, BoardOwner, 0);
+        Board.ObservedKey = FGuid::NewGuid();
+        Board.bEscort = Board.bReflect = true;
+        Board.CentreCm = F.Foot(Thrower) + FVector(400, 0, 0);
+        // A face at 45 degrees (its normal (-1, 1)): a flight along +X leaves along +Y; end on, straight back along -X.
+        Board.Along = bEndOn ? FVector(1, 0, 0) : FVector(1, 1, 0).GetSafeNormal();
+        Board.BodyRadiusCm = 60;
+        Board.HpP2 = 12000;
+        Board.ExpiresAtMs = 30000;
+        const FGuid BoardKey = Board.ObservedKey;
+        FLDCombatProjectile Flight;
+        Flight.EffectId = FGuid::NewGuid();
+        Flight.FlightId = FGuid::NewGuid();
+        Flight.SourceBody = Thrower;
+        Flight.SourceEntity = Flight.CreditOwner = Thrower.Victim.EntityId;
+        Flight.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+        Flight.Payload = FFixture::Hit(Thrower, Keeper, 1000);
+        Flight.Payload.EffectId = Flight.EffectId;
+        Flight.Payload.DeliveryScaleBp = 10000;
+        Flight.OriginCm = F.Foot(Thrower) + FVector(0, bEndOn ? 0. : -50., 0);
+        Flight.Direction = FVector(1, 0, 0);
+        Flight.SpeedCmPerSec = 1000;
+        Flight.RangeCm = 1200;
+        Flight.RadiusCm = 30;
+        Flight.AdvancedThroughMs = 1000;
+        FAccess::Projectiles(*F.Driver).Add(Flight);
+        const auto Flying = [&F, &Flight]()
+        {
+            return FAccess::Projectiles(*F.Driver).FindByPredicate([&Flight](const FLDCombatProjectile& Row) { return Row.FlightId == Flight.FlightId; });
+        };
+        // It meets the board's disc 325 cm out (310 cm end on).
+        if (!Fly(*this, F, 1330)) { return false; }
+        const FLDCombatProjectile* Turned = Flying();
+        if (!TestNotNull(*(Label + TEXT("the turned flight flies on")), Turned)) { return false; }
+        const FVector Out = bEndOn ? FVector(-1, 0, 0) : FVector(0, 1, 0);
+        bGood &= TestTrue(Label + (bEndOn ? TEXT("a board met end on sends it straight back") : TEXT("the board turns it about its face")),
+            Turned->Direction.Equals(Out, 1e-3));
+        bGood &= TestEqual(Label + TEXT("one reflection"), Turned->Reflections, 1);
+        bGood &= TestTrue(Label + TEXT("the flight remembers the board that turned it"), Turned->LastBoardKey == BoardKey);
+        if (bEnemy)
+        {
+            bGood &= TestTrue(Label + TEXT("it belongs to the board's keeper now, at the reflect share"), Turned->SourceEntity == Keeper.Victim.EntityId
+                && Turned->Payload.DeliveryScaleBp == ALDCombatDirector::ReflectKeepBp);
+        }
+        else
+        {
+            bGood &= TestTrue(Label + TEXT("it stays its owner's whole"), Turned->SourceEntity == Thrower.Victim.EntityId
+                && Turned->CreditOwner == Thrower.Victim.EntityId && Turned->Payload.SourceEntity == Thrower.Victim.EntityId
+                && Turned->Payload.DeliveryScaleBp == 10000 && Turned->Payload.EffectId == Flight.EffectId);
+        }
+        // The next tick it still touches the board (the mirror heads back across its disc): it is not turned again.
+        if (!Fly(*this, F, 1346)) { return false; }
+        Turned = Flying();
+        if (!TestNotNull(*(Label + TEXT("the flight flies on the next tick")), Turned)) { return false; }
+        bGood &= TestTrue(Label + TEXT("the same board does not turn it again on the next tick"), Turned->Reflections == 1
+            && Turned->Direction.Equals(Out, 1e-3));
+        if (!Fly(*this, F, 1700)) { return false; }
+        Turned = Flying();
+        if (!TestNotNull(*(Label + TEXT("the flight is still flying past the board")), Turned)) { return false; }
+        bGood &= TestTrue(Label + TEXT("nor once it flies on past it"), Turned->Reflections == 1 && Turned->Direction.Equals(Out, 1e-3));
+        if (!bEnemy)
+        {
+            bGood &= TestFalse(Label + TEXT("the turned flight never strikes its own thrower"), FAccess::PendingHits(*F.Driver).ContainsByPredicate(
+                [&Thrower](const FLDCombatHit& Hit) { return Hit.Target == Thrower; }));
+        }
+    }
+    return bGood;
+}
+
+// Mechanics phase 2 弹弹乐: a flight with bounces left turns off any standing wall a player raised, its owner's own (of another
+// release) or an enemy's, mirrored on the wall's face and spending one bounce; with none left the same wall stops it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMechanicsPhase2BounceOffRaisedWallsTest, "Lockdown.Rules.Combat.MechanicsPhase2.BounceOffRaisedWalls",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMechanicsPhase2BounceOffRaisedWallsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = true;
+    for (const bool bEnemyWall : {false, true})
+    {
+        const FString Label = bEnemyWall ? TEXT("An enemy's wall: ") : TEXT("Its owner's own wall: ");
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Thrower = F.AddBody(), Enemy = F.AddBody();
+        F.Place(Thrower, 0, 0);
+        F.Place(Enemy, -900, 900);
+        const FLDCombatBodyRef Builder = bEnemyWall ? Enemy : Thrower;
+        FLDCombatBag& Wall = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+        Wall.Payload = FFixture::Hit(Builder, Builder, 0);
+        Wall.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Wall.ObservedKey = FGuid::NewGuid();
+        // A standing wall along Y through x = 400.
+        Wall.CentreCm = F.Foot(Thrower) + FVector(400, 0, 0);
+        Wall.Along = FVector(0, 1, 0);
+        Wall.HalfLengthCm = 220;
+        Wall.BodyRadiusCm = 30;
+        Wall.BlastRadiusCm = 220;
+        Wall.HpP2 = 100000;
+        Wall.ExpiresAtMs = 20000;
+        bGood &= TestTrue(Label + TEXT("the wall stands"), Wall.bRisen);
+        const FVector In = FVector(2, 1, 0).GetSafeNormal();
+        const auto Launch = [&F, &Thrower, &Enemy, &In](int32 Bounces, double OffsetY)
+        {
+            FLDCombatProjectile Flight;
+            Flight.EffectId = FGuid::NewGuid();
+            Flight.FlightId = FGuid::NewGuid();
+            Flight.SourceBody = Thrower;
+            Flight.SourceEntity = Flight.CreditOwner = Thrower.Victim.EntityId;
+            Flight.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+            Flight.Payload = FFixture::Hit(Thrower, Enemy, 1000);
+            Flight.Payload.EffectId = Flight.EffectId;
+            Flight.OriginCm = F.Foot(Thrower) + FVector(0, OffsetY, 0);
+            Flight.Direction = In;
+            Flight.SpeedCmPerSec = 1000;
+            Flight.RangeCm = 1200;
+            Flight.RadiusCm = 30;
+            Flight.AdvancedThroughMs = 1000;
+            Flight.WallBounces = Bounces;
+            FAccess::Projectiles(*F.Driver).Add(Flight);
+            return Flight.FlightId;
+        };
+        const FGuid Bouncing = Launch(1, 0.), Spent = Launch(0, 40.);
+        const auto Flying = [&F](const FGuid& Id)
+        { return FAccess::Projectiles(*F.Driver).FindByPredicate([&Id](const FLDCombatProjectile& Row) { return Row.FlightId == Id; }); };
+        // Both reach the wall's face (x = 340 for their centres) about 380 cm out.
+        if (!Fly(*this, F, 1400)) { return false; }
+        const FLDCombatProjectile* Turned = Flying(Bouncing);
+        if (!TestNotNull(*(Label + TEXT("the bouncing flight flies on")), Turned)) { return false; }
+        bGood &= TestTrue(Label + TEXT("it turns off the face, mirrored"), Turned->Direction.Equals(FVector(-2, 1, 0).GetSafeNormal(), 1e-3));
+        bGood &= TestEqual(Label + TEXT("spending its bounce"), Turned->WallBounces, 0);
+        bGood &= TestTrue(Label + TEXT("and stays its thrower's"), Turned->SourceEntity == Thrower.Victim.EntityId);
+        bGood &= TestNull(*(Label + TEXT("a flight with no bounce left is stopped by the same wall")), Flying(Spent));
+        // Heading away from the face, it is not turned again.
+        if (!Fly(*this, F, 1420)) { return false; }
+        Turned = Flying(Bouncing);
+        bGood &= TestTrue(Label + TEXT("it is not turned again as it leaves"), Turned && Turned->Direction.Equals(FVector(-2, 1, 0).GetSafeNormal(), 1e-3));
+    }
+    return bGood;
+}
+
+// Mechanics phase 2 筑墙: a body knocked into a wall's line while it rises (COMBAT.WallRiseSec) never ends inside the wall. The
+// rising wall already holds a body pushed at it off its footprint; a body it was set on walks through it, and when it stands is
+// shouldered (COMBAT.WallShoulderSec) out to the face nearer its feet. Driven through the authority's motion and Effects steps.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMechanicsPhase2WallRiseKnockTest, "Lockdown.Rules.Combat.MechanicsPhase2.WallRiseKnock",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMechanicsPhase2WallRiseKnockTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoGrammarParameters& Grammar = F.Catalog->Get().Parameters.Grammar;
+    const FLDCombatBodyRef Owner = F.AddBody(), Held = F.AddBody(), Crossed = F.AddBody(), Through = F.AddBody();
+    // The wall stands on the line x = 300 (along Y). Held starts west of it, off its footprint; Crossed and Through stand on its
+    // west half when it is set.
+    F.Place(Owner, 0, 0);
+    F.Place(Held, 150, -150);
+    F.Place(Crossed, 285, 0);
+    F.Place(Through, 285, 150);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}})
+        || !ActiveTerms(*this, F, Host, Terms)
+        || !TestTrue(TEXT("The wall host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)))
+    { return false; }
+    TArray<TPair<FLDCombatBodyRef, ALDCharacter*>> Moving;
+    // Every body steps through the authority's motion, the wall's owner standing still.
+    for (const FLDCombatBodyRef& Ref : {Owner, Held, Crossed, Through})
+    {
+        if (!TestTrue(TEXT("Movement configures: ") + Error, F.Actor(Ref).ConfigureDemoMovement(*F.Catalog, Error))) { return false; }
+        Moving.Emplace(Ref, &F.Actor(Ref));
+    }
+    if (!TestTrue(TEXT("The authority's motion starts: ") + Error, FAccess::BeginAuthorityMotion(*F.World, *F.Mode, Moving, Error))) { return false; }
+    int64 EndMs = 0;
+    const auto StepTo = [&](int64 UntilMs)
+    {
+        while (EndMs < UntilMs)
+        {
+            EndMs += 30;
+            if (!FAccess::StepAuthorityMotion(*F.World, *F.Mode, *F.Driver, Moving, EndMs, Error)) { return false; }
+        }
+        return true;
+    };
+    if (!TestTrue(TEXT("The bodies stand: ") + Error, StepTo(60))) { return false; }
+    {
+        F.Now(EndMs);
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Source = Source;
+        Action.TargetPoint = F.Foot(Owner) + FVector(300, 0, 0);
+        FLDCombatHit Hit = FFixture::Hit(Owner, Owner, 1000);
+        Hit.Source = Source;
+        Hit.CastLedger = MakeShared<FLDCombatCastLedger>();
+        bool bHandled = false;
+        if (!TestTrue(TEXT("The wall is raised: ") + Error, FAccess::Delivery(*F.Driver, F.Body(Owner), Terms.Values, Terms.Target, Action, Hit,
+            EndMs, bHandled, Error))) { return false; }
+    }
+    TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
+    if (!TestEqual(TEXT("One wall"), Bags.Num(), 1)) { return false; }
+    const FVector Centre = Bags[0].CentreCm;
+    const int64 RiseUntilMs = Bags[0].RiseUntilMs;
+    bool bGood = TestTrue(TEXT("It is rising"), !Bags[0].bRisen && RiseUntilMs == EndMs + Grammar.WallRiseMs && Grammar.WallRiseMs > 0);
+    bGood &= TestTrue(TEXT("Its line runs along Y through x = 300"), FMath::Abs(Bags[0].Along.X) < 1e-3
+        && FVector::Dist2D(Centre, F.Foot(Owner) + FVector(300, 0, 0)) < 5.);
+    bGood &= TestTrue(TEXT("The bodies it was set on walk through it; the one off it does not"),
+        Bags[0].Ghosts.Contains(TWeakObjectPtr<ALDCharacter>(&F.Actor(Crossed))) && Bags[0].Ghosts.Contains(TWeakObjectPtr<ALDCharacter>(&F.Actor(Through)))
+        && !Bags[0].Ghosts.Contains(TWeakObjectPtr<ALDCharacter>(&F.Actor(Held))));
+    // During the rise each is knocked east across or onto the line: Held 400 cm at it, Crossed 40 cm (it ends just east of the
+    // centre line, still on the footprint), Through 220 cm (out past the east face).
+    if (!TestTrue(TEXT("The rise goes on: ") + Error, StepTo(90))) { return false; }
+    struct FKnock { FLDCombatBodyRef Body; double Cm; };
+    for (const FKnock& Each : {FKnock{Held, 400.}, FKnock{Crossed, 40.}, FKnock{Through, 220.}})
+    {
+        FLDCombatHit Push = FFixture::Hit(Owner, Each.Body, 0);
+        Push.Source = Push.KnockbackSource = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+        Push.KnockbackCm = Each.Cm;
+        Push.KnockbackMs = 200;
+        Push.bKnockbackFromAnchor = true;
+        Push.KnockbackAnchorCm = F.Foot(Each.Body) - FVector(100, 0, 0);
+        FAccess::PendingHits(*F.Driver).Add(Push);
+    }
+    const int64 ShoulderMs = Grammar.WallShoulderMs > 0 ? Grammar.WallShoulderMs : 120;
+    if (!TestTrue(TEXT("The pushes, the rise and the shoulder run: ") + Error, StepTo(RiseUntilMs + ShoulderMs + 450))) { return false; }
+    bGood &= TestTrue(TEXT("The wall stands"), Bags.Num() == 1 && Bags[0].bRisen);
+    const auto Off = [&F, &Centre](const FLDCombatBodyRef& Ref) { return F.Foot(Ref).X - Centre.X; };
+    const auto Reach = [&F, &Bags](const FLDCombatBodyRef& Ref)
+    { return (Bags.IsEmpty() ? 30. : Bags[0].BodyRadiusCm) + F.Actor(Ref).GetCapsuleComponent()->GetScaledCapsuleRadius(); };
+    bGood &= TestTrue(FString::Printf(TEXT("A body pushed at the rising wall is held off its west face (off %.1f, reach %.1f)"), Off(Held), Reach(Held)),
+        Off(Held) <= -Reach(Held) + 2.);
+    bGood &= TestTrue(FString::Printf(TEXT("A body pushed just past the centre line while it rose is shouldered out of its east face (off %.1f, reach %.1f)"),
+        Off(Crossed), Reach(Crossed)), Off(Crossed) >= Reach(Crossed) - 2.);
+    bGood &= TestTrue(FString::Printf(TEXT("A body pushed through it while it rose ends past its east face (off %.1f, reach %.1f)"),
+        Off(Through), Reach(Through)), Off(Through) >= Reach(Through) - 2.);
+    bGood &= TestTrue(TEXT("No body is left walking through the standing wall"), Bags.Num() == 1 && Bags[0].Ghosts.IsEmpty());
     return bGood;
 }
 

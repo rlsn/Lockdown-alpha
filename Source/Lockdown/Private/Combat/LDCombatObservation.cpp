@@ -169,7 +169,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     { InOut.CueFlags|=LDObservation::ProtoAgencyGuard; }
     InOut.CueFlags|=ControlWindowFlags(*State,NowMs);
     InOut.CueFlags|=CardAuraFlagsOf(*State,&Body,NowMs)
-        &(State->Victim.Kind==ELDVictimKind::Contender ? LDObservation::CardAuraMask : uint8(LDObservation::ChaseRing));
+        &(State->Victim.Kind==ELDVictimKind::Contender ? LDObservation::CardAuraMask : uint16(LDObservation::ChaseRing));
     if (State->Cues.LastHitAtMs>0 && NowMs>=State->Cues.LastHitAtMs
         && NowMs-State->Cues.LastHitAtMs<LDCombatCues::HitHoldMs)
     {
@@ -270,17 +270,38 @@ bool ALDCombatDirector::PublicCastLook(const FLDBodyCombatState& Body, const FLD
     return true;
 }
 
-uint8 ALDCombatDirector::ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs)
+uint16 ALDCombatDirector::ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs)
 {
     // ST-01: public while the window lasts, on every body kind.
-    uint8 Flags=0;
+    uint16 Flags=0;
     if (NowMs<Body.ControlBudget.ImmuneUntilMs) { Flags|=LDObservation::ControlImmune; }
     if (NowMs<Body.Displacement.SteadyUntilMs) { Flags|=LDObservation::PushSteady; }
     if (NowMs<Body.ForcedPushUntilMs) { Flags|=LDObservation::Shoved; }
+    // reflect_stance: enemy flights reaching it now turn back, so everyone who sees it is told.
+    if (NowMs<Body.ReflectUntilMs) { Flags|=LDObservation::ReflectWindow; }
     return Flags;
 }
 
-uint8 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
+void ALDCombatDirector::NoteThornReturn(const FLDCombatHit& Reflect, const FLDBodyCombatState& Attacker, const ALDCharacter& AttackerActor,
+    int64 DamageP2)
+{
+    ++ThornReturnsShown;
+    LastThornReturn.Attacker=Reflect.Target;
+    LastThornReturn.Holder=Reflect.SourceBody;
+    LastThornReturn.Strength=LDObservation::ThornStrengthOf(DamageP2,Attacker.Resources.MaxHpP2);
+    ALDGameMode* FxMode=Core();
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_THORN_RETURN t=%lld attacker=%s holder=%s damage=%lld strength=%d"),FxMode ? FxMode->GetAuthorityNowMs() : int64(-1),
+        *LDLog::Id(Reflect.Target.Victim.EntityId),*LDLog::Id(Reflect.SourceEntity),DamageP2,int32(LastThornReturn.Strength));
+    if (!FxMode) { return; }
+    const FVector At=FootOf(AttackerActor);
+    ALDCharacter* HolderActor=nullptr;
+    FindBody(Reflect.SourceBody,&HolderActor);
+    const FVector From=HolderActor ? FootOf(*HolderActor) : At;
+    FxMode->ShowBodyMechanicFx(Reflect.Target,AttackerActor,ELDMechanicFx::ThornReturn,At,From,0,LastThornReturn.Strength,
+        Reflect.SourceEntity);
+}
+
+uint16 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
 {
     const auto* Mode=Core();
     if (!Mode) { return 0; }
@@ -289,7 +310,7 @@ uint8 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
     {
         const FLDBodyCombatState& Body=Pair.Value;
         if (Body.Victim.EntityId!=Entity || Body.bPendingDeath) { continue; }
-        uint8 Flags=ControlWindowFlags(Body,NowMs)|CardAuraFlagsOf(Body,Pair.Key.Get(),NowMs);
+        uint16 Flags=ControlWindowFlags(Body,NowMs)|CardAuraFlagsOf(Body,Pair.Key.Get(),NowMs);
         if (Proto.bAgency && NowMs<Body.Agency.GuardUntilMs) { Flags|=LDObservation::ProtoAgencyGuard; }
         return Flags;
     }

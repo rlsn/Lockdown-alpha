@@ -460,11 +460,15 @@ public:
     static ALDCharacter* NearestOther(ALDPlayerController& PC,double WithinCm=1.e6)
     {
         ALDCharacter* Self=SelfOf(PC);
+        const ALDCombatDirector* Combat=CombatOf(PC);
         ALDCharacter* Best=nullptr;double BestSq=WithinCm*WithinCm;
         for(TActorIterator<ALDCharacter> It(PC.GetWorld());It;++It)
         {
-            // Authority bodies other than the own stand hidden (proxies show them), so hidden is no test here.
+            // Authority bodies other than the own stand hidden (proxies show them), so hidden is no test here. Only a living
+            // combat body counts (a fallen member's actor can outlive its body; a creation handed to it would find no keeper).
             if(*It==Self||!IsValid(*It)){continue;}
+            const FLDBodyCombatState* State=Combat?Combat->StateFor(*It):nullptr;
+            if(Combat&&(!State||State->bPendingDeath)){continue;}
             const double Sq=FVector::DistSquared2D(It->GetActorLocation(),Self?Self->GetActorLocation():FVector::ZeroVector);
             if(Sq<BestSq){BestSq=Sq;Best=*It;}
         }
@@ -488,6 +492,17 @@ public:
             if(!World.LineTraceSingleByChannel(Floor,Under+FVector(0,0,200),Under-FVector(0,0,200),ECC_WorldStatic,Query)){bGround=false;break;}
         }
         return Run;
+    }
+    // How far a body's own capsule (the Pawn channel its movement and the server's push sweep use, so blocking volumes and
+    // low curbs count, other bodies not) runs from Foot along Way before something stops it, up to MaxCm.
+    static double BodyRun(UWorld& World,const FVector& Foot,const FVector& Way,double MaxCm)
+    {
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(LDMechBodyRun),false);
+        for(TActorIterator<APawn> It(&World);It;++It){Query.AddIgnoredActor(*It);}
+        FHitResult Hit;
+        const FVector Start=Foot+FVector(0,0,96);
+        return World.SweepSingleByChannel(Hit,Start,Start+Way*MaxCm,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(40.f,92.f),Query)
+            &&!Hit.bStartPenetrating?Hit.Distance:Hit.bStartPenetrating?0.:MaxCm;
     }
     static FVector FootOf(const ALDCharacter& Body)
     {
@@ -520,8 +535,19 @@ public:
                 const FVector Way=ScreenRight(PC).RotateAngleAxis(Turn*22.5,FVector::UpVector);
                 bool bGround=false;
                 const double Run=ClearRun(*World,Foot,Way,MaxCm+200.,bGround);
-                if(bWallEnds?(Run>=MinCm&&Run<=MaxCm&&bGround):(Run>=MaxCm&&bGround))
-                {MechOther=Member;MechPoint=Foot;MechDir=Way;return true;}
+                if(!(bWallEnds?(Run>=MinCm&&Run<=MaxCm&&bGround):(Run>=MaxCm&&bGround))){continue;}
+                // The body's own sweep agrees: it meets that wall (not a blocking volume sooner, nor nothing at all).
+                const double BodyCm=BodyRun(*World,Foot,Way,MaxCm+200.);
+                if(bWallEnds?FMath::Abs(BodyCm-Run)>60.:BodyCm<MaxCm){continue;}
+                // Nobody else on the way: the pushed member must meet the wall (or run its whole way), not another body.
+                bool bOpen=true;
+                for(ALDCharacter* Near:Others(PC))
+                {
+                    if(Near==Member){continue;}
+                    const FVector NearFoot=FootOf(*Near);
+                    if(FMath::PointDistToSegment(FVector(NearFoot.X,NearFoot.Y,0.),FVector(Foot.X,Foot.Y,0.),FVector(Foot.X,Foot.Y,0.)+Way*Run)<130.){bOpen=false;break;}
+                }
+                if(bOpen){MechOther=Member;MechPoint=Foot;MechDir=Way;return true;}
             }
         }
         return false;
@@ -655,7 +681,8 @@ public:
         TArray<FString> Lines;
         virtual void Serialize(const TCHAR* Text,ELogVerbosity::Type,const FName&) override
         {
-            if(!Text||(!FCString::Strstr(Text,TEXT("LD_COMBAT_TRAP_OWN_SETOFF"))&&!FCString::Strstr(Text,TEXT("LD_COMBAT_BOARD_REBOUND")))){return;}
+            if(!Text||(!FCString::Strstr(Text,TEXT("LD_COMBAT_TRAP_OWN_SETOFF"))&&!FCString::Strstr(Text,TEXT("LD_COMBAT_BOARD_REBOUND"))
+                &&!FCString::Strstr(Text,TEXT("LD_COMBAT_REFLECT"))&&!FCString::Strstr(Text,TEXT("LD_COMBAT_THORN_RETURN")))){return;}
             FScopeLock Guard(&Lock);Lines.Add(Text);
         }
         TArray<FString> Take(){FScopeLock Guard(&Lock);TArray<FString> Out=MoveTemp(Lines);Lines.Reset();return Out;}
@@ -850,7 +877,7 @@ public:
             {
                 const FVector Way=ScreenRight(PC).RotateAngleAxis(Turn*22.5,FVector::UpVector);
                 bool bGround=false;
-                if(ClearRun(*World,From,Way,560.,bGround)<560.||!bGround){continue;}
+                if(ClearRun(*World,From,Way,560.,bGround)<560.||!bGround||BodyRun(*World,From,Way,560.)<560.){continue;}
                 const FVector Stand=From+Way*450.;
                 for(const double Tilt:{40.,-40.})
                 {
@@ -859,7 +886,7 @@ public:
                     const FVector In=FVector(BoardAt-From).GetSafeNormal2D();
                     const FVector Out=(In-2.*FVector::DotProduct(In,Face)*Face).GetSafeNormal2D();
                     bool bOut=false;
-                    if(ClearRun(*World,BoardAt,Out,400.,bOut)<400.||!bOut){continue;}
+                    if(ClearRun(*World,BoardAt,Out,400.,bOut)<400.||!bOut||BodyRun(*World,BoardAt,Out,400.)<400.){continue;}
                     MechOther=Member;MechStand=Stand;MechFace=Face;MechDir=Way;
                     return true;
                 }
@@ -1030,7 +1057,7 @@ public:
         Add(TEXT("m05_trap_armed.png"),.6,-1,[this](ALDPlayerController& PC)
         {
             ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);
-            FVector TrapCentre,Launch;bool bSprung=false;
+            FVector TrapCentre=FVector::ZeroVector,Launch=FVector::ZeroVector;bool bSprung=false;
             const bool bThere=Combat&&Self&&Combat->DevOwnTrap(*Self,TrapCentre,Launch,bSprung);
             Check(bThere&&!bSprung,TEXT("the own trap lies armed"));
             if(bThere)
@@ -1052,7 +1079,7 @@ public:
         Wait(.1,[this](ALDPlayerController& PC)
         {
             ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);
-            FVector TrapCentre,Launch;bool bSprung=false;
+            FVector TrapCentre=FVector::ZeroVector,Launch=FVector::ZeroVector;bool bSprung=false;
             const bool bArmed=Combat&&Self&&Combat->DevOwnTrap(*Self,TrapCentre,Launch,bSprung)&&!bSprung;
             Check(!bArmed,TEXT("the pushed member sets the own trap off"));
         });
@@ -1068,7 +1095,8 @@ public:
             GoTo(PC,MechPoint);MechOther=NearestOther(PC);
         });
         Wait(1.,nullptr);
-        Wait(.25,[this](ALDPlayerController& PC)
+        // Settled past the throw's windup (about 0.4 s): the trap lies there before it is handed on.
+        Wait(.7,[this](ALDPlayerController& PC)
         {
             MechLaunch=MechDir;MechPoint=Feet(PC)+MechDir*330.;
             Aim(PC,MechPoint);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();
@@ -1077,7 +1105,7 @@ public:
         {
             PC.CancelArmedCombat();
             ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);ALDCharacter* Other=MechOther.Get();
-            FVector TrapCentre,Launch;bool bSprung=false;
+            FVector TrapCentre=FVector::ZeroVector,Launch=FVector::ZeroVector;bool bSprung=false;
             if(Combat&&Self&&Combat->DevOwnTrap(*Self,TrapCentre,Launch,bSprung)){MechPoint=TrapCentre;}
             Check(Combat&&Self&&Other&&Combat->DevHandCreationsTo(*Self,*Other)>0,TEXT("the armed trap passes to a camp member"));
             FrameOn(PC,MechPoint+MechLaunch*150.,2050.f);
@@ -1312,6 +1340,73 @@ public:
             FString Why;ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Other=MechOther.Get();
             Check(Combat&&Other&&SelfOf(PC)&&Combat->DevLaunchFlightAtBoard(*SelfOf(PC),*Other,Why,35.),TEXT("the own flight comes at the hostile board"),Why);
         });
+        // 11c. Mechanics closing: the own E flight (a real cast) mirrored off the own board, from a spot beside the board so it
+        // meets the face at an angle.
+        Group=TEXT("board_own_flight");
+        Fresh();
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetSkill,0,FName(TEXT("craft_e_directional")),2);});
+        Card(TEXT("build_escort"),1);
+        Wait(.3,[this](ALDPlayerController& PC){PC.CancelArmedCombat();if(!FindBoardScene(PC)){SkipCell(TEXT("no camp member with open ground round the board"));return;}GoTo(PC,MechStand);});
+        Wait(1.,nullptr);
+        Wait(.3,[this](ALDPlayerController& PC){Aim(PC,Feet(PC)+MechFace*300.);PC.PressSkill(ELDCombatEntry::W);});
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            Check(ReadBoard(PC),TEXT("the own board stands"));
+            FrameOn(PC,MechBoard,1750.f);
+            // Off to one side of the board's face: the shot back at the board meets it about 45 degrees off its normal.
+            const FVector Side=FVector::CrossProduct(MechFace,FVector::UpVector);
+            GoTo(PC,MechBoard-MechFace*220.+Side*220.);
+        });
+        Wait(.8,nullptr);
+        // The armed aim first: its path turns off the own board.
+        Add(TEXT("m16_board_own_flight_aim.png"),.5,-1,[this](ALDPlayerController& PC)
+        {
+            const FVector Way=FVector(MechBoard-Feet(PC)).GetSafeNormal2D();
+            Facts->SetNumberField(TEXT("board_own_flight_incidence_deg"),FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FMath::Abs(FVector::DotProduct(Way,MechFace)),0.,1.))));
+            Aim(PC,MechBoard+Way*200.);PC.ActivateCombatEntry(ELDCombatEntry::E);
+        });
+        Clip(TEXT("m16_board_own_flight"),20,[](ALDPlayerController& PC){PC.ConfirmArmedCombat();});
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();LogFacts();
+            Check(LogLines(TEXT("LD_COMBAT_REFLECT"))>0,TEXT("the own flight mirrors off the own board"));
+        });
+        // 17. The reflect window (打回去 on Q, a real cast): the worn ring while the window is open, then gone.
+        Group=TEXT("reflect_window");
+        Fresh();
+        Card(TEXT("build_hit_back"),0);
+        Wait(.3,[this](ALDPlayerController& PC){if(FindSpot(PC,0.,900.,false)){GoTo(PC,MechPoint);}});
+        Wait(1.,nullptr);
+        Wait(.2,[](ALDPlayerController& PC){Aim(PC,Feet(PC)+ScreenUp(PC)*300.);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();});
+        Add(TEXT("m17_reflect_window_open.png"),.15,-1,[](ALDPlayerController& PC){PC.CancelArmedCombat();});
+        Add(TEXT("m17_reflect_window_open_b.png"),.2,-1,nullptr);
+        Add(TEXT("m17_reflect_window_closed.png"),1.4,-1,nullptr);
+        // 18. Thorns (扎手 on the body): the room no longer peaceful and camp members striking back, the own Q on the nearest
+        // member; its blow back on the own body returns thorn damage to it (the rust-red burst on the member).
+        Group=TEXT("thorns");
+        Fresh();
+        Card(TEXT("card_spiky_hide"),4);
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetPeaceful,0);});
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetPracticeSparring,1);});
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();
+            ALDCharacter* Other=NearestOther(PC);
+            if(!Other){SkipCell(TEXT("no camp member to strike back"));return;}
+            MechOther=Other;
+            GoTo(PC,FootOf(*Other)+ScreenRight(PC)*260.);
+        });
+        Wait(1.,[this](ALDPlayerController& PC){if(ALDCharacter* Other=MechOther.Get()){FrameOn(PC,FootOf(*Other),1500.f);}});
+        // A dense strip (2.5 s of game time at 1/60 s): the members' blows back land at no fixed moment.
+        Clip(TEXT("m18_thorns"),150,[this](ALDPlayerController& PC)
+        {if(ALDCharacter* Other=MechOther.Get()){Aim(PC,FootOf(*Other));PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();}});
+        Wait(.1,[this](ALDPlayerController& PC)
+        {
+            LogFacts();
+            Check(LogLines(TEXT("LD_COMBAT_THORN_RETURN"))>0,TEXT("a camp member's blow returns thorn damage"));
+        });
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetPracticeSparring,0);});
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetPeaceful,1);});
         Wait(.3,[](ALDPlayerController& PC){PC.CancelArmedCombat();Dev(PC,ELDDevTestOp::ClearCards,0);});
     }
     struct FShot
@@ -1531,7 +1626,9 @@ public:
             {TEXT("aim_board"),TEXT("30_Aim_Board.png"),ELDCombatEntry::E,2,TEXT("build_escort"),EAimPlace::Open},
             {TEXT("aim_bounce"),TEXT("31_Aim_Bounce.png"),ELDCombatEntry::E,2,TEXT("build_bouncy"),EAimPlace::Wall},
             {TEXT("aim_knock"),TEXT("32_Aim_Knock.png"),ELDCombatEntry::E,2,TEXT("build_heavy"),EAimPlace::Knock},
-            {TEXT("aim_trap"),TEXT("33_Aim_Trap.png"),ELDCombatEntry::Q,0,TEXT("build_mine"),EAimPlace::Open}};
+            {TEXT("aim_trap"),TEXT("33_Aim_Trap.png"),ELDCombatEntry::Q,0,TEXT("build_mine"),EAimPlace::Open},
+            // Not in the -Smoke set (CaptureAimPreview.ps1 $smokeCells): run it with -Only aim_stake.
+            {TEXT("aim_stake"),TEXT("34_Aim_Stake.png"),ELDCombatEntry::Q,0,TEXT("build_gang"),EAimPlace::Open}};
         return List;
     }
     void BuildTailPlan()
@@ -1636,7 +1733,8 @@ public:
         // The creation aim shapes, a still each with the aim up (part of CaptureAimPreview.ps1 -Smoke): the
         // board's face line and normal tick (E with 反弹板), the bouncing flight's reflected path off the map's geometry (E with
         // 弹弹乐), a push's end point and wall-hit marker on a camp member before a wall (E with 重击), the trap's ring and
-        // launch arrow (Q with 弹簧陷阱). They run after every
+        // launch arrow (Q with 弹簧陷阱); outside the smoke set, the stake's post on the landing and its line back to the caster,
+        // its one end on a clean field (Q with 拉帮结派). They run after every
         // other smoke cell, so their casts, cards and spots never reach an accepted still before them; each starts from the
         // sunlit street spot on a clean field.
         for(const FAimShape& Shape:AimShapes())

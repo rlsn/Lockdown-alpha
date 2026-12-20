@@ -446,7 +446,10 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     // Schema 50 (mechanics feel pass): bit 128, the last unknown cue flag, is now Shoved (a forced push moving the body); every
     // bit of the byte is a known flag, so the refusal of an unknown one became the mask covering the whole byte, and a shoved
     // body encodes on a contender and a camp member alike.
-    static_assert(LDObservation::CueFlagsMask == 0xFF, "Every cue flag bit is allocated");
+    // Schema 51 widened the cue flags to 16 bits and allocated bit 256 (ReflectWindow): the low byte stays fully allocated and
+    // the mask now covers exactly the nine known bits, so the pinned value moved from 0xFF to 0x1FF (unknown high bits are
+    // refused in Lockdown.Rules.DemoVision.WideCueFlags).
+    static_assert(LDObservation::CueFlagsMask == 0x1FF, "Every low cue flag bit and ReflectWindow are allocated");
     TestTrue(TEXT("A shoved body encodes on any body kind"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[0].CueFlags = LDObservation::Shoved; V.Units[1].CueFlags = LDObservation::Shoved; })));
     // The same mask check, where unknown bits still exist: the observer's own flag byte takes only OwnFlagsMask, so a cue-only
@@ -665,6 +668,67 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An age without a reaction is refused"), Encodes(Reacted(0, 0, 10)));
     TestTrue(TEXT("No reaction is the plain death"), Encodes(Reacted(0, 0, 0)));
     return true;
+}
+
+// Schema 51: the cue flags and the observer's own flags are 16 bits; a unit's high byte travels only when set (the event byte's
+// HasHighCues bit), so an ordinary unit takes no more bytes, and every bit outside the known masks is refused.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionWideCueFlagsTest, "Lockdown.Rules.DemoVision.WideCueFlags",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionWideCueFlagsTest::RunTest(const FString& Parameters)
+{
+    const auto Frame = [](TFunctionRef<void(FLDWorldView&)> Change)
+    {
+        FLDWorldView Candidate = ActiveFrame(7, 3, 41);
+        Candidate.Units.Add(ContenderUnit());
+        Candidate.Units.Add(CampUnit());
+        Change(Candidate);
+        return Candidate;
+    };
+    // The reflect window with low bits beside it, on a contender, a camp member and as the own flag, with a body event and a
+    // cleanse on the same unit (the event byte carries all three markers at once).
+    FLDWorldView Sent = Frame([](FLDWorldView& V)
+    {
+        V.Units[0].CueFlags = LDObservation::ReflectWindow | LDObservation::ControlImmune | LDObservation::Shoved;
+        V.Units[0].EventCue = LDObservation::EventResisted;
+        V.Units[0].EventCueAgePlusOneMs = 20;
+        V.Units[0].RecentCleanseAgePlusOneMs = 30;
+        V.Units[1].CueFlags = LDObservation::ReflectWindow;
+        V.OwnProtoFlags = LDObservation::ReflectWindow | LDObservation::PushSteady;
+    });
+    FLDWorldView Read;
+    int64 WideBytes = 0;
+    bool bGood = TestTrue(TEXT("The reflect window round-trips with the widened flags"), Wire(Sent, Read, &WideBytes) && Read.Units.Num() == 2
+        && Read.Units[0].CueFlags == Sent.Units[0].CueFlags && Read.Units[1].CueFlags == Sent.Units[1].CueFlags
+        && Read.OwnProtoFlags == Sent.OwnProtoFlags && Read.Units[0].EventCue == LDObservation::EventResisted
+        && Read.Units[0].EventCueAgePlusOneMs == 20 && Read.Units[0].RecentCleanseAgePlusOneMs == 30);
+    // The same frame with only low bits: one byte per unit fewer (the high byte is absent, not zero).
+    FLDWorldView Low = Sent;
+    Low.Units[0].CueFlags = LDObservation::ControlImmune | LDObservation::Shoved;
+    Low.Units[1].CueFlags = 0;
+    FLDWorldView LowRead;
+    int64 LowBytes = 0;
+    bGood &= TestTrue(FString::Printf(TEXT("Low flags only travel without the high byte (%lld vs %lld bytes)"), LowBytes, WideBytes),
+        Wire(Low, LowRead, &LowBytes) && LowRead.Units[0].CueFlags == Low.Units[0].CueFlags && LowRead.Units[1].CueFlags == 0
+        && LowBytes > 0 && LowBytes < WideBytes);
+    // Unknown bits: every bit above ReflectWindow on a unit and on the own flags, and a cue-only bit among the own flags.
+    for (int32 Bit = 9; Bit < 16; ++Bit)
+    {
+        const uint16 Unknown = uint16(1u << Bit);
+        bGood &= TestFalse(FString::Printf(TEXT("An unknown cue flag bit %d on a unit is refused"), Bit),
+            Encodes(Frame([Unknown](FLDWorldView& V) { V.Units[0].CueFlags = Unknown | LDObservation::ReflectWindow; })));
+        bGood &= TestFalse(FString::Printf(TEXT("An unknown own flag bit %d is refused"), Bit),
+            Encodes(Frame([Unknown](FLDWorldView& V) { V.OwnProtoFlags = Unknown; })));
+    }
+    bGood &= TestFalse(TEXT("A frame without a living source has no own reflect window"), Encodes(Frame([](FLDWorldView& V)
+    {
+        V.Footprint = FLDObservedFootprint();
+        V.Footprint.SourceStatus = ELDObservationSource::NoLivingBody;
+        V.Units.Reset();
+        V.OwnProtoFlags = LDObservation::ReflectWindow;
+    })));
+    bGood &= TestTrue(TEXT("The masks hold the reflect window, public and own"),
+        (LDObservation::CueFlagsMask & LDObservation::ReflectWindow) != 0 && (LDObservation::OwnFlagsMask & LDObservation::ReflectWindow) != 0);
+    return bGood;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionPrivacyTest, "Lockdown.Rules.DemoVision.Privacy",

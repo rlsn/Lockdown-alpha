@@ -26,7 +26,7 @@ $roles = @('Host','Client1')
 $moments = @('wall','trap','board','tape','stake','wall_knock')
 $requiredChecks = @{
     Host = @('Net')
-    Client1 = @('Net','Proxy','Tint','Pose','Warning','Knock','Rubber')
+    Client1 = @('Net','Proxy','Tint','Pose','Warning','Knock','Rubber','Removal')
 }
 $fixtureSwitch = '-LDDevGrowthFixture'
 
@@ -56,7 +56,7 @@ try {
         $reports[$role] = $report
         if ($report.role -ne $role -or -not $report.dev_probe) { $problems.Add("$role report is not this probe's") }
         foreach ($row in @($report.checks | Where-Object { -not $_.passed })) {
-            $detail = if ($row.detail) { " ($($row.detail))" } else { '' }
+            $detail = if ($row.PSObject.Properties['detail'] -and $row.detail) { " ($($row.detail))" } else { '' }
             $problems.Add("$role [$($row.id)] $($row.name)$detail")
         }
         foreach ($id in $requiredChecks[$role]) {

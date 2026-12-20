@@ -101,7 +101,7 @@ namespace LDWorldLabels
     LOCKDOWN_API FLabel Build(const FLDObservedUnitView& Unit,const FString& RosterName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
     // The short windows a body shows with no status of their own (ST-01: 免控 while its control immunity lasts, 站稳 while
     // it ignores pushes; the C-10 prototype's 急眼了), from its cue flags, as helping marks.
-    LOCKDOWN_API TArray<FLabel::FStatusPart> CueParts(uint8 CueFlags);
+    LOCKDOWN_API TArray<FLabel::FStatusPart> CueParts(uint16 CueFlags);
     // 吨位碾压 (Phase 2E): whether the card's holder (bHolder) presses Unit now: its authorized health share stands below the
     // holder's own (OwnHpP2 / OwnMaxP2, LDCombatSourceRules::HealthShareLeads, the authority's own test). Never without a
     // known maximum on either side.
@@ -218,7 +218,7 @@ namespace LDWorldLabels
     // while the body holds its control immunity, LDObservation::HoldsControlImmunity of its cue flags or the own flags),
     // Boss (the Boss's tier frame), Target (a rival contender in focus or carrying the emblem); None otherwise.
     enum class EBarFrame : uint8 { None, Immune, Boss, Target };
-    LOCKDOWN_API EBarFrame BarFrameOf(uint8 CueFlags,bool bBoss,bool bTargetFrame);
+    LOCKDOWN_API EBarFrame BarFrameOf(uint16 CueFlags,bool bBoss,bool bTargetFrame);
     inline const FLinearColor ImmuneFrameInk=FLinearColor(1.f,.80f,.22f);
     inline const FLinearColor ImmuneFrameGlow=FLinearColor(1.f,.72f,.12f,.55f);
     constexpr float ImmuneFrameWidth=2.f;

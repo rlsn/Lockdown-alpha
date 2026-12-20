@@ -422,6 +422,13 @@ bool ALDCombatDirector::DevKnockback(ALDCharacter& Victim, ALDCharacter& Holder,
     Hit.KnockbackTransferBp=TransferBp;
     Hit.bKnockbackFromAnchor=true;
     Hit.KnockbackAnchorCm=FootOf(Victim)-Way*100.;
+    // A field contender's push interrupts its spray, which only a gameplay permit may commit: outside one (a probe's tick) the
+    // push is queued as a hit and lands in the next authority step's Effects phase, inside its permit.
+    if (Body->Victim.Kind==ELDVictimKind::Contender && !Mode->ActiveWritePermit)
+    {
+        PendingHits.Add(Hit);
+        return true;
+    }
     bool bApplied=false;
     return ApplyKnockback(Victim,*Body,Hit,Mode->GetAuthorityNowMs(),bApplied,Error);
 }

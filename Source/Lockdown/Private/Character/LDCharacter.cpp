@@ -211,7 +211,7 @@ void ALDCharacter::Tick(float Delta)
     }
     if (Step==LDHitFeel::ESwingStep::Withdrawn) { Body->Retract(); }
     // Phase 2E card looks on the own body: the observer's own flags of the current frame (this match and life).
-    uint8 OwnAuras=0;
+    uint16 OwnAuras=0;
     if (const ALDWorldViewRelay* Relay=bCurrentView ? PC->LocalView() : nullptr)
     {
         const FLDObservedFrameRead Read=Relay->ReadObservedFrame();

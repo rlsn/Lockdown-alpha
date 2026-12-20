@@ -1037,7 +1037,7 @@ namespace LDHUD
         // health), the public cue flags (免控 / 站稳, LDObservation::ECueFlags) and the contender's held milestone top tiers by
         // name (MilestoneTopMask, public; the lower tiers never reach an observer).
         float Shield=0.f;
-        uint8 CueFlags=0;
+        uint16 CueFlags=0;
         TArray<FString> TopMilestones;
     };
     // SC-07 whitelist only: name, level, HP, MP, public statuses and the Q/W/E actives.

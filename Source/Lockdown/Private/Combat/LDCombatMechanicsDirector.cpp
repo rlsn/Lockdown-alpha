@@ -519,9 +519,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     // caster's foot, so the line runs from the caster to it.
     if (const FLDDemoEffectDefinition* Line=FindOp(Values,ELDDemoEffectOp::LinkLine); Line && !bLandingDelivery)
     {
-        const bool bBeside=FindOp(Values,ELDDemoEffectOp::Bag) || FindOp(Values,ELDDemoEffectOp::ContactTrap)
-            || FindOp(Values,ELDDemoEffectOp::Zone) || FindOp(Values,ELDDemoEffectOp::Tape);
-        const bool bAtPoint=!bBeside && (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint || Terms.Target.Mode==ELDDemoTargetMode::Unit);
+        // The owner's aim preview reads the same rule (FLDCombatEntryView::bStakeAtFeet).
+        const bool bAtPoint=!LDCombatSourceRules::StakeAtCasterFoot(Terms.Target.Mode,Values);
         // A locked target's feet keep their own height (it may stand above or below its caster).
         const double SpotZ=Terms.Target.Mode==ELDDemoTargetMode::Unit ? TargetPoint.Z : OriginFoot.Z;
         const FVector Spot=bAtPoint ? FVector(TargetPoint.X,TargetPoint.Y,SpotZ) : OriginFoot;

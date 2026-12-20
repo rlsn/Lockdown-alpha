@@ -6798,6 +6798,16 @@ namespace LDAimCreationDetail
     FVector LineB(const FLDShownCreation& C){return C.Centre+FVector(C.Along.X,C.Along.Y,0.)*C.HalfLengthCm;}
     bool IsWall(const FLDShownCreation& C){return C.Look==ELDObservedProjectileLook::BagWall&&C.bStanding;}
     bool IsBoard(const FLDShownCreation& C){return C.Look==ELDObservedProjectileLook::Bag&&C.Creation==uint8(LDObservation::CreationBoard);}
+    bool IsStake(const FLDShownCreation& C){return C.Look==ELDObservedProjectileLook::Bag&&C.Creation==uint8(LDObservation::CreationStake);}
+    // What a stake's line can run to (ALDCombatDirector::LinkSegments): a bag, a wall, another stake, an unsprung trap or a tape
+    // (its middle); never a board or another line.
+    bool IsLinkEnd(const FLDShownCreation& C)
+    {
+        using ELook=ELDObservedProjectileLook;
+        if(C.Look==ELook::BagWall||C.Look==ELook::FlyerArming||C.Look==ELook::FlyerArmed){return true;}
+        if(C.Look==ELook::Bag){return C.Creation==uint8(LDObservation::CreationPlain)||C.Creation==uint8(LDObservation::CreationStake);}
+        return C.Look==ELook::CordonTape&&C.Creation==uint8(LDObservation::CreationTape);
+    }
     // Where a body of reach Reach moving from From along Step (its whole move) first comes within it of the centre line A-B (a
     // point when A == B), as the authority's bag sweep finds it (a first touch heading away passes): the share of Step, and
     // the planar way off the line there. False when it never does.
@@ -7284,6 +7294,34 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
         // the authority.
         LDAimCreationDetail::FShownCreations SeenCreations;
         if(bArmedEntry&&Source){LDAimCreationDetail::Gather(GetWorld(),SeenCreations);}
+        // 拉帮结派: the stake's post (its body radius) where the release stands it (Spot), and the lines it will draw
+        // (ALDCombatDirector::LinkSegments, no length limit): to the creation this same release lays (WithRelease) and to every
+        // other own creation in view, else back to its owner (a line that follows the caster). With one stake skill in the build
+        // the own stake in view is this skill's, which the new one replaces, so no line runs to it.
+        const auto AimStake=[&](const FVector& Spot,const FVector* WithRelease)
+        {
+            if(!Source||Source->StakeRadiusCm<=0){return;}
+            const FVector Post(Spot.X,Spot.Y,Spot.Z+4.);
+            if(!AimReach(Post,float(Source->StakeRadiusCm),Preview)){RangeRing(Post,float(Source->StakeRadiusCm),Preview,2.4f);}
+            const bool bOneStakeSkill=PC->CombatView.Entries.FilterByPredicate([](const FLDCombatEntryView& Each){return Each.StakeRadiusCm>0;}).Num()==1;
+            TArray<FVector,TInlineAllocator<8>> Ends;
+            if(WithRelease){Ends.Add(*WithRelease);}
+            for(const FLDShownCreation& Seen:SeenCreations)
+            {
+                if(!Seen.bOwn||!LDAimCreationDetail::IsLinkEnd(Seen)||(bOneStakeSkill&&LDAimCreationDetail::IsStake(Seen))){continue;}
+                Ends.Add(Seen.Centre);
+            }
+            Ends.RemoveAll([&Spot](const FVector& At){return FVector::Dist2D(At,Spot)<1.;});
+            if(Ends.IsEmpty()){Ends.Add(Feet);}
+            for(const FVector& LinkEnd:Ends)
+            {
+                const FVector Run(LinkEnd.X-Spot.X,LinkEnd.Y-Spot.Y,0.);
+                const double RunCm=Run.Size2D();
+                if(RunCm<1.){continue;}
+                if(!AimFootprint(FVector(Spot.X,Spot.Y,Spot.Z),Run/RunCm,RunCm,LDAimCreationDetail::TapeHalfWidthCm,Preview,.75f))
+                {DashedSegment(Post,FVector(LinkEnd.X,LinkEnd.Y,LinkEnd.Z+4.),Preview.CopyWithNewOpacity(Preview.A*.7f),1.8f);}
+            }
+        };
         // A unit skill (or the attack-move's basic) locks what its quick cast would strike (ResolveQuickCastUnit: the unit within
         // QuickCastSnapPx of the pointer, else the latest attack target): its feet ring in range or out of it.
         if(bUnitTarget&&RangeCm>0)
@@ -7303,6 +7341,12 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                 if(bArmedEntry&&!AimLock(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,bInRange?SkillInk:ReachInk,bInRange,&Feet))
                 {RangeRing(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,ReachInk,2.4f);}
                 else if(bArmedEntry&&Marks){OwnLockHandle=Handle;OwnLockFrame=GFrameCounter;}
+                // A locked stake stands at the target's feet, or at the caster's with a creation of its own there.
+                if(bArmedEntry&&Source&&Source->StakeRadiusCm>0)
+                {
+                    const FVector LockedFeet(Locked.FeetCm);
+                    if(Source->bStakeAtFeet){AimStake(AuthorityFeet,&LockedFeet);}else{AimStake(LockedFeet,nullptr);}
+                }
                 // Mechanics phase 2: a pushing skill shows where its push leaves the target: an arrow to the end ring on open
                 // ground, or stopped on the wall it will reach, with a strike ring there and the short rebound.
                 if(bArmedEntry&&Source&&Source->KnockCm>0&&GetWorld())
@@ -7373,6 +7417,13 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                 RangeRing(Tip,float(Self->GetCapsuleComponent()->GetScaledCapsuleRadius()),Preview.CopyWithNewOpacity(Preview.A*.8f),1.6f);
             }
         }
+        // Every delivery but a ground point, a locked target or a flight (drawn with their aim below) stands its stake at the feet.
+        if(bArmedEntry&&Source&&Source->StakeRadiusCm>0)
+        {
+            const ELDDemoTargetMode StakeMode=ELDDemoTargetMode(Source->TargetMode);
+            if(StakeMode!=ELDDemoTargetMode::GroundPoint&&StakeMode!=ELDDemoTargetMode::Unit&&StakeMode!=ELDDemoTargetMode::DirectionProjectile)
+            {AimStake(AuthorityFeet,nullptr);}
+        }
         FVector AimWorldPoint=FVector::ZeroVector;
         if(bDirection&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,AimWorldPoint))
         {
@@ -7406,7 +7457,7 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
             }
             // Mechanics phase 2: a bouncing flight's path off the walls it will meet (its real bounce count, the same reach), and a
             // returning one's way home. The first leg is the corridor below; the later ones fade. A skill flight also meets the
-            // creations in sight: a standing wall stops it (a bounce turns it off one too), another's board turns it off its face.
+            // creations in sight: a standing wall stops it (a bounce turns it off one too), a board (its own too) turns it off its face.
             double FirstLegCm=ReachCm;
             const bool bBounceAim=bArmedEntry&&Source&&(Source->FlightBounces>0||Source->bFlightReturns);
             const bool bFlightAim=bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::DirectionProjectile;
@@ -7416,6 +7467,7 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                 FVector LegDir=Dir;
                 double LeftCm=ReachCm;
                 int32 BouncesLeft=bBounceAim?int32(Source->FlightBounces):0;
+                int32 LastBoard=INDEX_NONE;
                 const FCollisionQueryParams PathQuery(SCENE_QUERY_STAT(LDAimBouncePath),false,Self);
                 for(int32 Leg=0;Leg<8&&LeftCm>20.;++Leg)
                 {
@@ -7436,8 +7488,10 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                         for(int32 Index=0;Index<SeenCreations.Num();++Index)
                         {
                             const FLDShownCreation& Seen=SeenCreations[Index];
-                            const bool bBoard=LDAimCreationDetail::IsBoard(Seen)&&!Seen.bOwn;
-                            if(!LDAimCreationDetail::IsWall(Seen)&&!bBoard){continue;}
+                            // Any board turns it, its owner's own too; the board that turned the last leg is passed (as the
+                            // authority passes it until the flight is clear, FLDCombatProjectile::LastBoardKey).
+                            const bool bBoard=LDAimCreationDetail::IsBoard(Seen);
+                            if((!LDAimCreationDetail::IsWall(Seen)&&!bBoard)||Index==LastBoard){continue;}
                             double Share=0.;FVector Off=FVector::ZeroVector;
                             if(!LDAimCreationDetail::FirstTouch(LegFrom,LegDir*LegCm,LDAimCreationDetail::LineA(Seen),LDAimCreationDetail::LineB(Seen),
                                 double(HalfWidthCm)+Seen.RadiusCm,Share,Off)||Share*LegCm<1.){continue;}
@@ -7468,6 +7522,7 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                     const bool bTurnsOffBoard=Struck!=INDEX_NONE&&LDAimCreationDetail::IsBoard(SeenCreations[Struck]);
                     if(Normal.IsNearlyZero()||(!bTurnsOffBoard&&BouncesLeft<=0)){break;}
                     if(!bTurnsOffBoard){--BouncesLeft;}
+                    LastBoard=bTurnsOffBoard?Struck:INDEX_NONE;
                     // The bounce: a short flash ring where it strikes, then mirrored off the surface.
                     AimReach(FVector(LegFrom.X,LegFrom.Y,Feet.Z)+FVector(0,0,4.),26.f,Preview.CopyWithNewOpacity(.8f));
                     LegDir=(LegDir-2.*FVector::DotProduct(LegDir,Normal)*Normal).GetSafeNormal2D();
@@ -7530,6 +7585,7 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                 if(!bArmedEntry||!Source){return false;}
                 const auto Near=[Candidate](double Cm){return Cm>0.&&FMath::Abs(double(Candidate)-Cm)<3.;};
                 return Near(double(Source->WallThickCm)*.5)||Near(double(Source->BoardWidthCm)*.5)||Near(double(Source->TrapRadiusCm))
+                    ||Near(double(Source->StakeRadiusCm))
                     ||((Source->WallLengthCm>0||Source->TapeLengthCm>0)&&Near(LDAimCreationDetail::TapeHalfWidthCm));
             };
             for(const float Ring:EndpointRadiiCm)
@@ -7627,6 +7683,8 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
             if(bPoint&&bArmedEntry)
             {
                 const double LineCm=PC->LineAimLengthCm(Armed);
+                // Where the release lays its creation: the landing, or a dragged line's pinned centre.
+                FVector ReleaseAt(Land.X,Land.Y,Land.Z-4.);
                 if(LineCm>0.)
                 {
                     FVector Anchor;
@@ -7649,6 +7707,7 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                             PinPlan==LDOrderRules::EGroundCast::Approach?FVector::Dist2D(AuthorityFeet,PinAsked)+1.:double(RangeCm));
                         Centre=FVector::Dist2D(PinLegal,PinAsked)<1.?PinAsked:PinLegal;
                     }
+                    ReleaseAt=Centre;
                     const FVector Drag(AimWorldPoint.X-(bPinned?Anchor.X:Centre.X),AimWorldPoint.Y-(bPinned?Anchor.Y:Centre.Y),0.);
                     const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
                     const bool bDragged=bPinned&&Drag.Size2D()>=40.;
@@ -7688,6 +7747,11 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                     }
                     if(bPinned){DrawWorldSegment(Centre+FVector(0,0,4.f),FVector(AimWorldPoint.X,AimWorldPoint.Y,AimWorldPoint.Z+4.f),Preview.CopyWithNewOpacity(Preview.A*.4f),1.4f);}
                 }
+                // The stake on the landing, or at the caster's feet with a line to what this release lays there.
+                if(Source&&Source->StakeRadiusCm>0)
+                {
+                    if(Source->bStakeAtFeet){AimStake(AuthorityFeet,&ReleaseAt);}else{AimStake(ReleaseAt,nullptr);}
+                }
             }
             else if(bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::DirectionProjectile)
             {
@@ -7716,6 +7780,15 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                     const double Width=double(Source->BoardWidthCm);
                     if(!AimFootprint(Spot-Face*Width*.5,Face,Width,7.,Preview)){DrawWorldSegment(Spot-Face*Width*.5,Spot+Face*Width*.5,Preview,3.f);}
                     if(!AimFootprint(Spot,Dir,45.,5.,Preview)){DrawWorldSegment(Spot,Spot+Dir*45.,Preview,2.f);}
+                }
+                // A flight's stake stands at the feet as it leaves, its line to the wall, trap or zone it lands (else its tape's
+                // middle); a board is no line's end.
+                if(Source->StakeRadiusCm>0)
+                {
+                    const FVector Landed(End.X,End.Y,AuthorityFeet.Z);
+                    const FVector TapeMiddle=AuthorityFeet+Dir*TapeCm*.5;
+                    const bool bLands=WallCm>0.||Source->TrapRadiusCm>0||Source->ZoneRadiusCm>0.f;
+                    AimStake(AuthorityFeet,bLands?&Landed:(TapeCm>0.?&TapeMiddle:nullptr));
                 }
             }
         }

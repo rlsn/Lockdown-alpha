@@ -481,7 +481,7 @@ bool ALDGameMode::ReadObservedPublicFacts(const FLDMatchContext& Match, const FL
         Candidate.Statuses.Add({Protection,1,Life->ProtectedUntilMs});
     }
     // P4-B 脱战保护: everyone who sees the parked body sees it 重连中 (derived from the core's park, never stored by Combat).
-    Candidate.CueFlags&=uint8(~LDObservation::Reconnecting);
+    Candidate.CueFlags&=uint16(~LDObservation::Reconnecting);
     if (Body.Victim.Kind==ELDVictimKind::Contender && IsContenderParked(Body.Victim.EntityId)) { Candidate.CueFlags|=LDObservation::Reconnecting; }
     Out=MoveTemp(Candidate);
     Error.Reset();

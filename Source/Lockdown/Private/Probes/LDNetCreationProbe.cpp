@@ -4,9 +4,11 @@
 #include "Probes/LDProbeSession.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
+#include "Character/LDImpactFx.h"
 #include "Combat/LDCombatDirector.h"
 #include "Components/CapsuleComponent.h"
 #include "Containers/Ticker.h"
+#include "Development/LDDemoContentIds.h"
 #include "Development/LDDevTestProtocol.h"
 #include "Dom/JsonObject.h"
 #include "Engine/GameViewportClient.h"
@@ -19,6 +21,7 @@
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "ImageCore.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -108,6 +111,10 @@ public:
     double Deadline = 0, NextCommandAt = 0, NextReadyAt = 0, BlockedSince = 0, NextSkipAt = 0, FieldAt = 0;
     bool Passed = true, Written = false, bJoined = false, bLobbyConfigured = false, bPlaceSent = false;
     double PlaceAt = 0;
+    // Consecutive client frames under 100 ms since the client stood on its spot: the scene waits for a steady client, about
+    // 10 s without a hitch (its first seconds hitch for over a second while shaders compile, longer than a wall's 0.3 s rise
+    // warning, and a lagging client opens each moment late).
+    int32 SteadyFrames = 0;
     TArray<TSharedPtr<FJsonValue>> Checks, Moments, Stills;
     enum class EStage : uint8 { Join, Lobby, Field, Run, Done };
     EStage Stage = EStage::Join;
@@ -238,7 +245,12 @@ public:
                     PlaceAt = NetNow;
                     return true;
                 }
-                if (NetNow - PlaceAt < 1.5) { return true; }
+                SteadyFrames = FApp::GetDeltaTime() < .1 ? SteadyFrames + 1 : 0;
+                // The client's effect pack loaded too: in an uncooked game its async load runs ~20 s, and the first effect
+                // that needs it meanwhile waits for it on the game thread (LD_VFX_LATE_SYNC, a multi-second stall).
+                const ULDImpactFxSubsystem* ClientFx = NetWorld->GetSubsystem<ULDImpactFxSubsystem>();
+                const bool bFxReady = !ClientFx || ClientFx->IsLoaded();
+                if (NetNow - PlaceAt < 1.5 || ((SteadyFrames < 300 || !bFxReady) && NetNow - PlaceAt < 90.)) { return true; }
                 if (!Mark(TEXT("ClientPlaced.json"))) { return Finish(); }
                 StillHook = UGameViewportClient::OnScreenshotCaptured().AddLambda([this](int32 Width, int32 Height, const TArray<FColor>& Bitmap)
                 { OnStill(Width, Height, Bitmap); });
@@ -509,8 +521,10 @@ public:
         {
             CloseHostMoment();
             if (ALDCombatDirector* Director = DirectorOf(PC)) { Director->DevClearCreations(); }
-            return Mark(TEXT("NetMomentsDone.json"));
+            return true;
         });
+        // The done marker once the clearing had time to reach the client (it checks the last moment's creation is gone).
+        Then(1.5, [this](ALDPlayerController&) { return Mark(TEXT("NetMomentsDone.json")); });
     }
     bool TickHost(double NetNow, ALDPlayerController& PC)
     {
@@ -664,6 +678,10 @@ public:
         }
         if (PC.CombatView.bHasBody)
         {
+            // The own body's knockback reaches its client as the Knockback status of its owner view (the motion itself runs on
+            // the authority only, ULDCharacterMovementComponent::StartDemoDash): the status ALDCharacter::PresentationKnockback poses.
+            M.bKnockSeen |= PC.CombatView.Statuses.ContainsByPredicate([](const FLDCombatStatusView& Status)
+                { return !Status.bIsPassive && Status.StatusId == uint8(ELDDemoStatusId::Knockback); });
             if (M.HpStart < 0) { M.HpStart = PC.CombatView.HPP2; }
             M.HpMin = FMath::Min(M.HpMin, PC.CombatView.HPP2);
         }
@@ -712,6 +730,33 @@ public:
         Moments.Add(MakeShared<FJsonValueObject>(Row));
         M.Index = -1;
     }
+    // The moment just watched is over once the Host has cleared the field (DevClearCreations, before the next marker or the
+    // done marker is written): nothing of its kind may still reach the client or stand presented near where it was.
+    void CheckRemoved(ALDPlayerController& PC)
+    {
+        const FMomentWatch& M = Watch;
+        if (M.Index < 0) { return; }
+        int32 Views = 0, Proxies = 0;
+        const ALDWorldViewRelay* Relay = PC.LocalView();
+        const FLDObservedFrameRead Read = Relay ? Relay->ReadObservedFrame() : FLDObservedFrameRead();
+        if (Read.Frame)
+        {
+            for (const FLDObservedProjectileView& View : Read.Frame->Projectiles)
+            {
+                if (LDNetCreationDetail::NetKindMatches(M.Kind, View.Look, View.Creation)
+                    && FVector::Dist2D(FVector(View.PositionCm), M.Centre) <= LDNetCreationDetail::NetMatchRadiusCm) { ++Views; }
+            }
+        }
+        for (TActorIterator<ALDObservedProjectileProxy> It(PC.GetWorld()); It; ++It)
+        {
+            if (It->IsHidden()) { continue; }
+            FLDShownCreation Shown;
+            if (It->ReadShownCreation(Shown) && LDNetCreationDetail::NetKindMatches(M.Kind, Shown.Look, Shown.Creation)
+                && FVector::Dist2D(Shown.Centre, M.Centre) <= LDNetCreationDetail::NetMatchRadiusCm) { ++Proxies; }
+        }
+        Check(Views == 0 && Proxies == 0, TEXT("Removal"), FString::Printf(TEXT("%02d %s (%s): the cleared creation leaves the client's view and its presentation"),
+            M.Index, *M.Name, *M.Kind), FString::Printf(TEXT("views=%d proxies=%d"), Views, Proxies));
+    }
     bool TickClient(double NetNow, ALDPlayerController& PC)
     {
         if (Watch.Index >= 0)
@@ -732,12 +777,14 @@ public:
         if (!bLong) { return true; }
         if (Exists(FString::Printf(TEXT("NetMoment-%02d.json"), NextMoment)))
         {
+            CheckRemoved(PC);
             CloseMoment();
             if (OpenMoment(NextMoment, NetNow)) { ++NextMoment; }
             return true;
         }
         if (Exists(TEXT("NetMomentsDone.json")))
         {
+            CheckRemoved(PC);
             CloseMoment();
             Stage = EStage::Done;
             Check(NextMoment >= 6, TEXT("Net"), TEXT("The client watched every moment"), FString::Printf(TEXT("%d moments"), NextMoment));

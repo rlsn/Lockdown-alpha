@@ -446,9 +446,9 @@ namespace LDHitVfx
     constexpr float CrossStrokeSeconds = .12f;
     constexpr float CrossStrokeWidthCm = 16.f;
     LOCKDOWN_API LDSliceVfx::FRecipe RefreshCrossOf(const FVector& Feet, const FCardFxLook& Look);
-    // Phase 2E card looks worn on a body while their cue bit lasts (LDObservation::MendAura, ChaseRing; one bit per call):
-    // one generated System looping at its feet and following it, in Tint, sized Width (the ring's radius, cm) at Intensity;
-    // another body's at CardAuraOtherDim of it. ESystem::Count for any other bit.
+    // Phase 2E card looks worn on a body while their cue bit lasts (LDObservation::MendAura, ChaseRing, and the reflect
+    // window's ReflectWindow; one bit per call): one generated System looping at its feet and following it, in Tint, sized
+    // Width (the ring's radius, cm) at Intensity; another body's at CardAuraOtherDim of it. ESystem::Count for any other bit.
     struct FCardAuraLook
     {
         LDSliceVfx::ESystem System = LDSliceVfx::ESystem::Count;
@@ -456,13 +456,13 @@ namespace LDHitVfx
         float Width = 0.f;
         float Intensity = 0.f;
     };
-    LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint8 Flag);
+    LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint16 Flag);
     // P3-C (FFA 回春): the look as the viewer sees it. 回春 on the own body is the caster's inward dashed jade ring (RingNext at
     // MendOwnRingCm); on another body it is only a soft jade glow hugging the ankles (OwnMark's wash, MendOtherGlowCm across),
     // never a ground ring another contender could read as a pad or a zone. Every other bit looks the same to everyone.
     constexpr float MendOwnRingCm = 70.f;
     constexpr float MendOtherGlowCm = 60.f;
-    LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint8 Flag, bool bOwnBody);
+    LOCKDOWN_API FCardAuraLook CardAuraLookOf(uint16 Flag, bool bOwnBody);
     constexpr float CardAuraOtherDim = .75f;
 
     // A visible skill effect (ELDObservedProjectileLook): a ground zone's looping particles (NS_LDZone) sized to its

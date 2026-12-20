@@ -235,7 +235,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
         {276, 279}, {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {314, 315}, {322, 322}, {338, 339}, {341, 341},
         {344, 349}, {351, 351}, {356, 356}, {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {382, 382}, {384, 385},
         {392, 392}, {398, 398}, {400, 400}, {404, 404}, {407, 407}, {414, 414}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {282, 282}, {285, 285}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {314, 314}, {316, 317}, {328, 328}, {330, 330}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {268, 269}, {274, 275}, {282, 282}, {285, 285}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {314, 314}, {316, 317}, {328, 328}, {330, 330}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -1455,17 +1455,6 @@ constexpr FOpMask OpBit(ELDDemoEffectOp Op)
 constexpr uint32 TemporaryStats = ~(Bit(ELDDemoBonusStat::MaxHPFlat) | Bit(ELDDemoBonusStat::HPRegenFlat)
     | Bit(ELDDemoBonusStat::MomentumRegenFlat));
 
-bool DamageTerms(FFields& F, FLDDemoEffectDefinition& Out, FCheck& Check, const FString& Path)
-{
-    if (!F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-        || !F.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
-        || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp))
-    {
-        return false;
-    }
-    return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0, Path, TEXT("ineffective effect"));
-}
-
 uint32 StatMask(const TArray<FLDDemoStatBonus>& Stats)
 {
     uint32 Result = 0;
@@ -1877,10 +1866,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0
                 || Out.MultiplierBp > 0, Path,
                 TEXT("a craft cost names at least one positive momentum, cooldown, windup, health, self slow or self vulnerability"))) { return false; }
-        break;
-    case ELDDemoEffectOp::KnockbackImpact:
-        if (!DamageTerms(F, Out, Check, Path)
-            || !F.Fixed(TEXT("stun_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)) { return false; }
         break;
     case ELDDemoEffectOp::StatScale:
     {

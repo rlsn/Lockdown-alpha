@@ -1,5 +1,6 @@
-Lockdown creation props (player-made wall, trap, board, tape and stake)
+Lockdown creation props (player-made wall, trap, board, tape and stake) and wall-slam stone chips
 
 License: Project-owned. Original geometry and base-colour images made for Lockdown on 2026-12-20 by
 make_creation_props.py in this folder (headless Blender 5.2, procedural shaders and numpy tiles).
 No third-party model, texture, scan or brand mark was used. Re-run the script to regenerate every file here.
+The stone chips (creation_chip_*) were added the same day by the same script in headless Blender 5.3.

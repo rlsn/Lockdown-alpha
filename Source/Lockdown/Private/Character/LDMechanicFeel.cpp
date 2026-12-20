@@ -5,6 +5,7 @@
 #include "Character/LDHitVfx.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDImpactFx.h"
+#include "Character/LDWallChips.h"
 #include "Combat/LDCombatElements.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDUIInks.h"
@@ -142,13 +143,16 @@ void ALDPlayerController::PresentMechanicFx(ELDMechanicFx Kind, const FVector& A
         const FVector Back = Contact - Push * 60.;
         const float Size = bSlam ? 1.f : .55f;
         // Metal rings with the ram's warm sparks; concrete and stone throw grey grit (the physical hit's streaks take the
-        // tint, which they multiply about threefold: a dark grey lands as stone grey).
+        // tint, which they multiply about threefold: a dark grey lands as stone grey). A slam on concrete throws real stone
+        // chips off the face instead of the grey streaks (LDWallChips); the streaks stay while the chip meshes are missing.
+        ULDWallChipsSubsystem* WallChips = bSlam && Surface == 0 ? World->GetSubsystem<ULDWallChipsSubsystem>() : nullptr;
+        const bool bChips = WallChips && WallChips->Burst(Contact, -Push, Hard, Look.EffectScale, Floor.Z);
         if (Surface == 1)
         {
             Impacts->PlayFree(LDSliceVfx::ESystem::RamHit, Contact, Back, GritOf(Surface), (bSlam ? 120.f : 70.f) * (.7f + .3f * Hard), bSlam ? .55f : .35f, Look);
             Impacts->PlayFree(LDSliceVfx::ESystem::CritBurst, Contact, Back, GritOf(Surface), 60.f * Size, .35f, Look);
         }
-        else
+        else if (!bChips)
         {
             Impacts->PlayFree(bSlam ? LDSliceVfx::ESystem::HitFinisher : LDSliceVfx::ESystem::HitBasic, Contact + Push * 30., Back,
                 GritOf(Surface) * .32f, (bSlam ? 110.f : 65.f) * (.7f + .3f * Hard), bSlam ? .5f : .35f, Look);
@@ -222,6 +226,26 @@ void ALDPlayerController::PresentMechanicFx(ELDMechanicFx Kind, const FVector& A
         Impacts->PlayFree(LDSliceVfx::ESystem::HitBasic, From, From + (To - From).GetSafeNormal() * 40., Ink * .9f, 40.f, .25f, Look);
         Impacts->PlayFree(LDSliceVfx::ESystem::HitBasic, To - (To - From).GetSafeNormal() * 40., To, Ink * .9f, 55.f, .3f, Look);
         Sound(*this, ELDAudioCue::HitBasic, bYouPushed, To, .5f, 1.25f);
+        return;
+    }
+    case ELDMechanicFx::ThornReturn:
+    {
+        // 反伤: the attacker's own blow pricks it back. A spray of rust-red streaks bursts off its chest away from the thorn
+        // holder, a small sharp spark in it, a quick prick of a sound and a short stop of the struck body; bigger as the share
+        // of its health it lost grows (8% of its maximum or more is the full prick; LDObservation::ThornStrengthOf).
+        const FVector Floor = Impacts->FloorUnder(At);
+        const FVector Chest(At.X, At.Y, Floor.Z + 95.);
+        const FVector Away = (At - Other).GetSafeNormal2D();
+        const FVector Out = Away.IsNearlyZero() ? FVector(1., 0., 0.) : Away;
+        const float Share = FMath::Clamp(float(Strength) / 80.f, 0.f, 1.f);
+        const FLinearColor Thorn(1.f, .36f, .2f);
+        // RamHit's short tinted streaks, not ShardBurst: the shard system ignores the tint and scatters metre-long crystals
+        // across the street (seen in the mechanics-closing capture).
+        Impacts->PlayFree(LDSliceVfx::ESystem::RamHit, Chest - Out * 20., Chest + Out * 70., Thorn, 60.f + 40.f * Share, .3f, Look);
+        Impacts->PlayFree(LDSliceVfx::ESystem::CritBurst, Chest, Chest + Out * 50., FLinearColor(1.f, .72f, .5f), 30.f + 20.f * Share, .22f, Look);
+        Sound(*this, ELDAudioCue::HitBasic, bOwnBody, Chest, .5f + .3f * Share, 1.4f);
+        if (Body) { Body->MechanicImpact(.025f + .04f * Share, .3f + .4f * Share); }
+        if (bOwnBody) { Kick(Out, 3.f + 4.f * Share); }
         return;
     }
     default: return;

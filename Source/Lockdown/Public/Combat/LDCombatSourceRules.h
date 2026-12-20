@@ -119,6 +119,10 @@ namespace LDCombatSourceRules
         double SelfScale, double GrowScale);
     // One zone layer's radius as the authority lays it: its compiled radius grown by 越杀越大 (FLDReleaseGeometry::GrowScale).
     LOCKDOWN_API double GrownZoneCm(const FLDDemoEffectDefinition& Zone, double GrowScale);
+    // link_line: whether the release's stake stands at its caster's foot (every delivery but a ground point or a locked target,
+    // and any release that also leaves a bag, wall, trap, zone or tape, so the line runs from the caster to it) rather than
+    // on its ground point or its locked target's feet. The authority's placement and the owner's aim preview both read it.
+    LOCKDOWN_API bool StakeAtCasterFoot(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Values);
     // build_wall 筑墙 (SKILL.WallLengthCap): the whole length a wall of the composed Values may grow to under its area terms
     // (its run plus a body thickness at each end, as ShapeBagBlocker stands it): CapBp of its composed whole length, exact;
     // zero (Numerator 0) without a wall or a cap.

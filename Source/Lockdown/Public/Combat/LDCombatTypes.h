@@ -512,6 +512,11 @@ struct FLDCombatEntryView
     UPROPERTY() uint8 FlightBounces=0;
     UPROPERTY() bool bFlightReturns=false;
     UPROPERTY() int32 KnockCm=0;
+    // A link_line stake (拉帮结派) as the release would place it now: its post's body radius (0 without one), and whether it
+    // stands at the caster's foot rather than on the aim point or the locked target's feet (LDCombatSourceRules::
+    // StakeAtCasterFoot). Its line runs to every other live creation of its owner, else back to the owner, at any length.
+    UPROPERTY() int32 StakeRadiusCm=0;
+    UPROPERTY() bool bStakeAtFeet=false;
     // P1-B 地面投掷超射程规则: a ground skill whose release places a standing creation the player sets on a spot (a wall, a
     // mine, a tape, a stake: LDSkillCraft::PrecisePlacement of its composed effects). Under the Smart overreach rule it walks
     // into range and lands on the clicked point; every other ground skill casts at once on its range's rim.

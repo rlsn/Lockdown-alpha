@@ -881,15 +881,17 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
     }
     // P1-D 免控霸体 over the guards: the amber shell and the hexagon anchor plate while the immunity lasts.
     UpdateImmuneStance(bShow && bControlImmune, Feet, EffectScale);
-    // Phase 2E card looks worn at the feet (回春's ring, 补一脚's chase ring): re-placed under the body every frame so they
-    // follow it, gone the frame their cue bit clears (a broken mend's shards are their own body effect).
-    static constexpr uint8 AuraBits[CardAuraLooks] = {LDObservation::MendAura, LDObservation::ChaseRing};
+    // Phase 2E card looks worn at the feet (回春's ring, 补一脚's chase ring) and the reflect window's guard ring: re-placed
+    // under the body every frame so they follow it, gone the frame their cue bit clears (a broken mend's shards are their own
+    // body effect). The reflect ring belongs to the 2026-12 feel pass: ld.Feel.Legacy shows the window as before (nothing).
+    static constexpr uint16 AuraBits[CardAuraLooks] = {LDObservation::MendAura, LDObservation::ChaseRing, LDObservation::ReflectWindow};
     const FVector AuraFloor = bShow && CardAuras != 0 ? Impacts->FloorUnder(Feet) + FVector(0, 0, 2.f) : Feet;
     for (int32 Index = 0; Index < CardAuraLooks; ++Index)
     {
         // P3-C (FFA 回春): only the own body wears the inward dashed ring; another body's mend is an ankle glow.
         const LDHitVfx::FCardAuraLook Look = LDHitVfx::CardAuraLookOf(AuraBits[Index], bOwnBody);
-        if (!bShow || (CardAuras & AuraBits[Index]) == 0 || Look.System == LDSliceVfx::ESystem::Count)
+        if (!bShow || (CardAuras & AuraBits[Index]) == 0 || Look.System == LDSliceVfx::ESystem::Count
+            || (AuraBits[Index] == LDObservation::ReflectWindow && LDMechanicFeel::Legacy()))
         {
             LDHumanoidVisualDetail::Rest(CardAuraEffects[Index]);
             continue;

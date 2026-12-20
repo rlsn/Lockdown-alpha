@@ -128,7 +128,7 @@
   （`LDSkillCraft::CopyShareBp`）。打折只动 `LDEffectOps::ScaleCopy` 认定的加性强度字段：基值、系数与比例（不含门槛、`hp_below`、自减速与 ×1 以上的倍率）、`distance`、
   眩晕与减速的 `duration`；层数、半径、间隔、角度、速度与形状倍率（`reshape`、`flight`）、成本（`craft_cost`、`hp_cost`、`control_guard`）与 `all_in` 不动。
   自定义字段的 op（Review1-A）在 `ScaleCopy` 里逐个列出强度项：`stat_scale` 的比例与助跑推距上限、`self_buff` 的减伤 / 属性 / `by_stat` 包、`empower_basic`、
-  `triggered_shield`、`knockback_impact`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与成长牌的属性；元素与落点 / 陷阱的形状比例不动。
+  `triggered_shield`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与成长牌的属性；元素与落点 / 陷阱的形状比例不动。
   连珠炮第 2 张的 `ratio` 也按份额，编译时各张的每发份额相加（不超过整发），发数与窗口取第一张。
   技能载荷在 `LDSkillCraft::Compose`，修饰与本体牌在 `CollectCardEffects`，HUD 本体普攻拆解与 AI 走同一编译。
   **二阶形态**：没有配方要求时一个技能上 2 张同名牌即为二阶（`LDSkillCraft::SkillEvolved` / `HasEvolvedPair`），施法外观带 `LDCastLook::Evolved`（观察 schema 45）。
@@ -299,7 +299,10 @@
   - 弹簧陷阱（原地雷 `contact_trap`）：踩中后 `delay` 0.1 s 弹起，把半径内的人沿放置时拖动的方向（不拖则沿扔出方向）弹飞 `COMBAT.TrapLaunchCm` 2 m /
     `COMBAT.TrapLaunchSec` 0.2 s（包内更长的推取长者），走普通击退，因此会撞墙、撞人；不再炸书包和道具。再放不会引爆旧的，同一技能每份最多 3 个，超出时最早的悄悄消失。
   - 反弹板（`escort_bag`）：立在施法者前方 `distance` 处，板面沿拖动方向（不拖则垂直于瞄准方向），多份沿板面并排，不再跟随；飞行物和被推的身体都按板面镜面反弹，
-    几乎贴着板面方向（约 11° 内）撞上的从板边直接弹回。
+    几乎贴着板面方向（约 11° 内）撞上的从板边直接弹回。主人自己其他释放的飞行物（立板的那次释放除外）撞上自己的板同样镜面反弹，仍算主人的
+    （载荷、记功、附带、落点、已打中的人都不变，不打折），且永远打不到主人自己；敌方飞行物照旧变成板主的并按 `ReflectKeepBp` 打折。一次反弹后飞行物离开这块板之前
+    不会再被它反弹（`FLDCombatProjectile::LastBoardKey`），总次数仍受 `MaxFlightReflections` 限制；次数用完时自己的板挡下它（不伤板）。反弹姿态仍只反弹别人的飞行物。
+    瞄准的弹道预览也按自己的板折线。
   - 弹弹乐的飞行物撞任何人立的墙都反弹（每撞一次用一次）；回旋镖在任何停下的地方折回（射程尽头、打中人没穿透、墙、摆件、道具），回程重新拿到发射时的穿透数，
     所以乒乓的穿透是去程、回程各算。
   - 击退曲线“快出、硬停”（`LDDashCurve::KnockProgress`）：同样距离同样时间，出手按原起速，末端仍以平均速度的 `KnockEndSpeedRatio` 0.6 倍运动后停下，

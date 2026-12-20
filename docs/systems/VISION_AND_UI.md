@@ -36,6 +36,9 @@
   本人身体同样从 `OwnProtoFlags` 读；只有看得见该单位的观察者收到。
   P4-B 脱战保护（schema 48）：`Reconnecting` 是公开位，只出现在断线后撑过 `LIFE.DisconnectSettleSec` 清算窗的选手身上（核心 `ALDGameMode::IsContenderParked` 推导，Combat 不存）；
   看得见他的观察者在头顶画金字「重连中」小牌（`ULDHUD::PaintReconnectTags`），本人从不收到（他正离线）。
+  schema 51：原 8 位 `CueFlags` 已用满，`CueFlags` 与 `OwnProtoFlags` 加宽为 16 位（`LDObservation::ECueFlags : uint16`）；单位的高字节只在非零时随事件字节的 `HasHighCues`（0x40）位下发，普通样本不变长。
+  新增公开位 `ReflectWindow`：身体的 `reflect_stance` 反弹窗口（`FLDBodyCombatState::ReflectUntilMs`，打回去 / 重甲 / 假摔配方）打开期间置位，任何身体都可带，本人也从 `OwnProtoFlags` 读（`ALDCombatDirector::ControlWindowFlags`）；
+  身上表现见[特效手册](VFX.md)。反伤（`thorns`）回敬攻击者不走帧位，而是一次性的机制表现事件 `ELDMechanicFx::ThornReturn`，只发给看得见攻击者的观察者。
 - **候补席（P4-B Bench Spectator）**：开局后连入、真人加候补不超过 8 人的好友进候补席，无身体、无席位、无观察账本。
   `ALDVisionDirector::PublishBench` 只镜像一个跟播焦点（`ALDGameMode::ReadBenchFocus`：持章者 → 押运箱持有者 → 存活的上热搜者 → 房主）的观察者刚发布的合法帧：
   同样的单位、造物、地面状态、补给与覆盖（`LDObservation::BenchView`），去掉只属于焦点本人的 `IncomingLocks`、`OwnProtoFlags`、`OwnRuneFlags` 与自有造物标记，

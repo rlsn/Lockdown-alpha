@@ -587,7 +587,7 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
 }
 
 int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm,
-    double& OutFraction, const FGuid& EffectId, bool bCarried) const
+    double& OutFraction, const FGuid& EffectId, bool bCarried, const FGuid& PassBag) const
 {
     int32 First = INDEX_NONE;
     OutFraction = 1;
@@ -603,8 +603,12 @@ int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& F
         // a rising one stops nothing yet.
         const bool bOwnWall = !bCarried && EffectId.IsValid() && Bag.HalfLengthCm > 0 && !Bag.bStake && Bag.Payload.SourceEntity == Source
             && Bag.Payload.EffectId != EffectId;
+        // Mechanics phase 2: a board turns its owner's own flights too (carrying ones as well), all but the release that set it;
+        // the board that just turned this flight is passed while the flight still touches it (PassBag, no reflection loop).
+        if (PassBag.IsValid() && Bag.ObservedKey == PassBag) { continue; }
+        const bool bOwnBoard = EffectId.IsValid() && Bag.bReflect && Bag.Payload.SourceEntity == Source && Bag.Payload.EffectId != EffectId;
         const bool bEnemy = BagIsEnemyOf(Bag, Source) && (!bCarried || Bag.bEscort || Bag.bReflect);
-        if (Bag.HpP2 <= 0 || (!bEnemy && !bOwnBouncy && !bOwnWall) || (Bag.HalfLengthCm > 0 && !Bag.bRisen)) { continue; }
+        if (Bag.HpP2 <= 0 || (!bEnemy && !bOwnBouncy && !bOwnWall && !bOwnBoard) || (Bag.HalfLengthCm > 0 && !Bag.bRisen)) { continue; }
         const double Reach = RadiusCm + Bag.BodyRadiusCm;
         const auto GapAt = [&](double T) { return FVector::Dist2D(BagNearest(Bag, From + Way * T), From + Way * T); };
         double Entry = 0;

@@ -833,6 +833,12 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         else if (Effect.GetOp()==ELDDemoEffectOp::ProjectileReturn) { View.bFlightReturns=true; }
         else if (Effect.GetOp()==ELDDemoEffectOp::Knockback)
         { View.KnockCm=FMath::Max(View.KnockCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
+        // The stake's post: PlaceStake's bag body (its radius, not grown) where StakeAtCasterFoot stands it.
+        else if (Effect.GetOp()==ELDDemoEffectOp::LinkLine && View.StakeRadiusCm==0)
+        {
+            View.StakeRadiusCm=FMath::Max(int32(FMath::RoundToDouble(Cm(Effect.RadiusCm))),1);
+            View.bStakeAtFeet=LDCombatSourceRules::StakeAtCasterFoot(Target->Mode,*Values);
+        }
         // The first fan row is the one the release spreads with (StartSkillDelivery's FindOp).
         else if (Effect.GetOp()==ELDDemoEffectOp::ProjectileFan && Target->Mode==ELDDemoTargetMode::GroundPoint && View.GroundFanCount==0)
         {

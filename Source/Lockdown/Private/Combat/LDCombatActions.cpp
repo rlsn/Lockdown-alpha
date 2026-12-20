@@ -2285,12 +2285,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         {
             // The innate D dash or a skill's dash. Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase
             // strikes, D07 ram).
-            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Rams, Trains;
+            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Rams;
             if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactReset,Source,Resets,Error,true)
                 || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,Hastes,Error)
                 || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashPhase,Source,Phases,Error,true)
-                || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Source,Rams,Error,true)
-                || !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
+                || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Source,Rams,Error,true))
             { return false; }
             double Distance=LDCA::ToDouble(bInnate ? Innate.DistanceCm : Effect.DistanceCm);
             // Spec §8.3: a dash from an enemy's ice goes GROUND.IceDisplacementScale as far.
@@ -2343,8 +2342,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (!bInnate && !ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
             Shove.PushScaleBp=Terms.PushScaleBp;
             Shove.PushAddCm=Terms.PushAddCm;
-            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Rams.IsEmpty() || !Trains.IsEmpty()
-                || !Shove.Shoves.IsEmpty();
+            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Rams.IsEmpty() || !Shove.Shoves.IsEmpty();
             // 碰碰车: the innate D dash knocks the contenders it runs into (ResolveDashContacts).
             const bool bBumper=bInnate && Mode->HasDaily(ELDDailyModifier::Bumper);
             if (bCards || bEmpowerMove || bPierceDash || bCrashDash || bBumper)
@@ -2808,7 +2806,7 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     // Abilities trigger no on-hit effects.
     if (!SnapshotOnHit(Body,0,Template,Error)) { return false; }
     FillMechanicsTemplate(Values,ReleaseFoot,Template);
-    // Y08 reads the push of this exit; its wall stun rides on it.
+    // The push of this exit: its wall stun rides on it.
     if (Template.KnockbackCm>0) { Template.KnockbackSource=Source; }
     // The knockback's own wall stun and impact join what push_crash and impact_magic already set above (never replace them).
     if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback))

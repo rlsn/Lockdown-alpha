@@ -177,14 +177,14 @@
     },
     {
       "id": "lockdown-creations",
-      "name": "Lockdown creation props (wall, trap, board, tape, stake)",
+      "name": "Lockdown creation props (wall, trap, board, tape, stake, wall-slam chips)",
       "author": "Made for the Lockdown project (make_creation_props.py)",
       "page_url": "",
       "download_url": "",
       "downloaded": "2026-12-20",
       "license": "Project-owned",
       "license_file": "LockdownCreations/LICENSE.txt",
-      "license_sha256": "2043796578d74279e6d5ec1e7906532cfabc9171ac9712ac6100c7ddfceda536"
+      "license_sha256": "b1cb376aabc48c67f69caf3b5d5f8879059b47087d0c1f165b80085c7c7e6a3a"
     }
   ],
   "files": [
@@ -992,6 +992,90 @@
       "pack_path": "make_creation_props.py",
       "sha256": "45986f288360b3c596e0f8c4ee1476e45f4f625dc11561d64fb83d59f8ca947a",
       "purpose": "Creation prop creation_board_Board"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_a.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "d4e185a90101eae17612584da46984a32e6d11cdb92ecc8d176543374aa4c4a3",
+      "purpose": "Wall-slam stone chip creation_chip_a"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_a.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "3435ae5933d5722cddc1cfdfe073d69c7c872774accfa09e2fb40283631c6e09",
+      "purpose": "Wall-slam stone chip creation_chip_a"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_a_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "5bf0634c7a5f19f79c3360046c76a3ca00786a7c04e4bb91c038a8afaae8d111",
+      "purpose": "Wall-slam stone chip creation_chip_a_Chip"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_b.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f6f0f0795e4899e45e21eb140ab13b94863c5dedbfe48161e6788d613bb315c9",
+      "purpose": "Wall-slam stone chip creation_chip_b"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_b.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "feab203f0d415cb50026a1f598ff175503830254f537381d7ec965b555c8adc3",
+      "purpose": "Wall-slam stone chip creation_chip_b"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_b_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f37bcb4a05405da641b9b9e6d64c12aa5efd7670386acf794f0471afcf0bd3ea",
+      "purpose": "Wall-slam stone chip creation_chip_b_Chip"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_c.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "701a0af6d7ef1d92f7b96a1d1ce48cfe43bd8b6f091ea00f3bdbd51bb9b25f2d",
+      "purpose": "Wall-slam stone chip creation_chip_c"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_c.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "74a39eec1c13943f84e48f21be401f0e1096f4308e362863721d1b155e5ae0e8",
+      "purpose": "Wall-slam stone chip creation_chip_c"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_c_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f31145f7d5c0012f657bdc09bb02897e555febab5cebc8b5c8e8bb9db651da18",
+      "purpose": "Wall-slam stone chip creation_chip_c_Chip"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_d.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "a5b3f23644e5c112bcea881f5322ed990e6eaa4ffa5502406b36d354c22ebd6b",
+      "purpose": "Wall-slam stone chip creation_chip_d"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_d.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "5266e02eddb34d20453f1c93438e7318f7052cfb652ee18a239ff8d821de334d",
+      "purpose": "Wall-slam stone chip creation_chip_d"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_d_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "14db8ac73e75f28ab45b673712c76f68df1604e90c3ede68091c205bc5a42f8c",
+      "purpose": "Wall-slam stone chip creation_chip_d_Chip"
     },
     {
       "path": "LockdownCreations/creation_rope.bin",
@@ -2172,6 +2256,26 @@
     {
       "id": "creation_board",
       "source": "LockdownCreations/creation_board.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_a",
+      "source": "LockdownCreations/creation_chip_a.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_b",
+      "source": "LockdownCreations/creation_chip_b.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_c",
+      "source": "LockdownCreations/creation_chip_c.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_d",
+      "source": "LockdownCreations/creation_chip_d.gltf",
       "scale": 1.0
     },
     {

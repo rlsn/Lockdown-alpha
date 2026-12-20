@@ -526,7 +526,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         App.SourceEntity=Hit.SourceEntity;
         App.SourceBody=Hit.SourceBody;
         App.CreditOwner=Hit.CreditOwner;
-        // The exit this control belongs to (an active, Y08's wall stun).
+        // The exit this control belongs to (an active, a knockback's wall stun).
         App.Source=Hit.Source;
         App.DurationMs=DurationMs;
         App.RatioBp=RatioBp;
@@ -817,6 +817,9 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     // The reaction's setters hear of it only now that its hit on this body fully committed with an effect.
     if (Hit.ReactionKind!=ELDCombatReaction::None && (Damage.DamageP2>0 || bControlled)
         && !NotifyReactionAssists(Hit,Error)) { return false; }
+    // 反伤: thorns returned part of a direct hit to its attacker (only a thorns reflection is bReflect); seen on that body.
+    if (Hit.bReflect && !bProtected && (Damage.HPLostP2>0 || Damage.ShieldAbsorbedP2>0))
+    { NoteThornReturn(Hit,*Body,*Actor,Damage.HPLostP2+Damage.ShieldAbsorbedP2); }
     if (bShowFrostTick)
     {
         if (ALDGameMode* GameMode = Core()) { GameMode->ShowBodyHitFx(Hit.Target, *Actor, ELDObservedBodyHitFx::FrostTick); }
@@ -1016,8 +1019,15 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         // only a reflecting board still stops or turns it.
         double BagFraction=1;
         const FVector Clear=FMath::Lerp(From,To,ClearFraction);
+        // The board that turned this flight last is passed until the flight has flown clear of it (it never turns the same
+        // flight again while that flight still touches its face).
+        if (Projectile.LastBoardKey.IsValid())
+        {
+            const FLDCombatBag* LastBoard=Bags.FindByPredicate([&Projectile](const FLDCombatBag& Bag) { return Bag.ObservedKey==Projectile.LastBoardKey; });
+            if (!LastBoard || BagGap2D(*LastBoard,From)>Projectile.RadiusCm+1.) { Projectile.LastBoardKey.Invalidate(); }
+        }
         const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction,Projectile.EffectId,
-            Projectile.bCarry);
+            Projectile.bCarry,Projectile.LastBoardKey);
         const FVector Stop=BagStruck!=INDEX_NONE ? FMath::Lerp(From,Clear,BagFraction) : Clear;
         const auto CarryEnemyBags=[&](const FVector& SegmentStart, const FVector& SegmentEnd)
         {
@@ -1249,14 +1259,19 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Finished.Add(Index);
             continue;
         }
-        // A reflecting enemy bag (a board) turns the flight about its face as its owner's (Mechanics phase 2: a mirror, not
-        // straight back).
+        // A reflecting bag (a board) turns the flight about its face (Mechanics phase 2: a mirror, not straight back): an enemy's
+        // flight as the board's owner's, the owner's own flight as still its own. The flight passes that board until it is clear.
         if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].bReflect)
         {
             const FLDCombatBag& Board=Bags[BagStruck];
+            const FGuid BoardKey=Board.ObservedKey;
             const FLDBodyCombatState* BagOwner=FindBody(Board.Payload.SourceBody);
             if (BagOwner && ReflectFlight(Projectile,*BagOwner,Stop,NowMs,FVector(-Board.Along.Y,Board.Along.X,0.)))
-            { Projectile.AdvancedThroughMs=NowMs; continue; }
+            {
+                Projectile.LastBoardKey=BoardKey;
+                Projectile.AdvancedThroughMs=NowMs;
+                continue;
+            }
         }
         // wall_bounce on a bag: the flight turns off the face it struck, whoever threw it, for the reach it has left. Mechanics
         // phase 2: a flight with bounces left turns off any standing wall too (its owner's own, or an enemy's), spending one.
@@ -1292,8 +1307,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             }
         }
         // Its owner's own bouncy bag that this flight just set off no longer stands: the flight flies on through (its own wall
-        // stops it).
-        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && !bWallBag && !BagIsEnemyOf(Bags[BagStruck],Projectile.SourceEntity))
+        // stops it, and so does its own board once the flight has no reflection left).
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && !bWallBag && !Bags[BagStruck].bReflect
+            && !BagIsEnemyOf(Bags[BagStruck],Projectile.SourceEntity))
         {
             Projectile.TravelledCm+=FVector::Dist2D(From,Stop);
             Projectile.AdvancedThroughMs=NowMs;
@@ -1378,30 +1394,38 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
 bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs,
     const FVector& Mirror)
 {
-    if (Flight.Reflections>=MaxFlightReflections || Reflector.bPendingDeath || Reflector.Victim.EntityId==Flight.SourceEntity) { return false; }
+    // Mechanics phase 2: its owner's own board (a Mirror) turns its owner's flight too; a stance turns only another's.
+    const bool bOwnTurn=Reflector.Victim.EntityId==Flight.SourceEntity;
+    if (Flight.Reflections>=MaxFlightReflections || Reflector.bPendingDeath || (bOwnTurn && Mirror.IsNearlyZero())) { return false; }
     ++Flight.Reflections;
-    const FLDCombatBodyRef Taker{Reflector.Victim,Reflector.Identity};
-    const FGuid Credit=Reflector.Victim.Kind==ELDVictimKind::Contender ? Reflector.Victim.EntityId : FGuid();
     const FGuid FirstOwner=Flight.SourceEntity;
-    Flight.SourceBody=Taker;
-    Flight.SourceEntity=Reflector.Victim.EntityId;
-    Flight.CreditOwner=Credit;
-    FLDCombatHit& Payload=Flight.Payload;
-    Payload.SourceBody=Taker;
-    Payload.SourceEntity=Reflector.Victim.EntityId;
-    Payload.CreditOwner=Credit;
-    // The release's snapshot at ReflectKeepBp, a derived step of the reflector's chain; the reflector paid nothing, so it
-    // takes no refund, and the first caster's once-per-release terms (its ledger) stay with that release.
-    Payload.DeliveryScaleBp=Payload.DeliveryScaleBp/10000*ReflectKeepBp+Payload.DeliveryScaleBp%10000*ReflectKeepBp/10000;
-    Payload.CastLedger.Reset();
-    if (Payload.ChainDepth<MAX_uint8) { ++Payload.ChainDepth; }
-    Flight.Landing.Reset();
-    Flight.Bounce.Reset();
-    Flight.Riders.Reset();
-    Flight.bComboCast=false;
-    Flight.PierceRemaining=0;
-    // It can strike its first caster; it flies straight back for its whole reach.
-    Flight.Struck.Reset();
+    // An own flight turned by its own board stays its owner's whole (like a wall bounce): the same payload, credit, riders,
+    // landing and pierces, and the bodies it already struck stay struck; it never strikes its owner (AdvanceProjectiles skips
+    // the source body).
+    if (!bOwnTurn)
+    {
+        const FLDCombatBodyRef Taker{Reflector.Victim,Reflector.Identity};
+        const FGuid Credit=Reflector.Victim.Kind==ELDVictimKind::Contender ? Reflector.Victim.EntityId : FGuid();
+        Flight.SourceBody=Taker;
+        Flight.SourceEntity=Reflector.Victim.EntityId;
+        Flight.CreditOwner=Credit;
+        FLDCombatHit& Payload=Flight.Payload;
+        Payload.SourceBody=Taker;
+        Payload.SourceEntity=Reflector.Victim.EntityId;
+        Payload.CreditOwner=Credit;
+        // The release's snapshot at ReflectKeepBp, a derived step of the reflector's chain; the reflector paid nothing, so it
+        // takes no refund, and the first caster's once-per-release terms (its ledger) stay with that release.
+        Payload.DeliveryScaleBp=Payload.DeliveryScaleBp/10000*ReflectKeepBp+Payload.DeliveryScaleBp%10000*ReflectKeepBp/10000;
+        Payload.CastLedger.Reset();
+        if (Payload.ChainDepth<MAX_uint8) { ++Payload.ChainDepth; }
+        Flight.Landing.Reset();
+        Flight.Bounce.Reset();
+        Flight.Riders.Reset();
+        Flight.bComboCast=false;
+        Flight.PierceRemaining=0;
+        // It can strike its first caster; it flies straight back for its whole reach.
+        Flight.Struck.Reset();
+    }
     const FVector Heading=FVector(Flight.Direction.X,Flight.Direction.Y,0.).GetSafeNormal2D();
     // A board turns it about its face (a mirror); a stance straight back.
     const FVector Face=FVector(Mirror.X,Mirror.Y,0.).GetSafeNormal2D();

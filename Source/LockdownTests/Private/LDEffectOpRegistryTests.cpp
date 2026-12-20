@@ -33,7 +33,7 @@ namespace LDEffectOpRegistryDetail
         {TEXT("ZoneRow"),
             TEXT("zone zone_slow zone_damage zone_burn zone_wet ")},
         {TEXT("CardOnly"),
-            TEXT("lifesteal thorns triggered_shield basic_element idle_ready_amp knockback_impact skill_lifesteal ")
+            TEXT("lifesteal thorns triggered_shield basic_element idle_ready_amp skill_lifesteal ")
             TEXT("hit_haste_other setup_mark reaction_haste combo_momentum basic_cooldown_cut combo_skill_hit ")
             TEXT("combo_knockback combo_double overcap_extra_hit basic_ap_rider focus_attack_speed skill_hit_momentum ")
             TEXT("auto_recast skill_damage_factor hp_cost skill_ad_rider skill_growth skill_element dash_contact_reset ")
@@ -42,7 +42,7 @@ namespace LDEffectOpRegistryDetail
             TEXT("control_growth idle_charge element_aura element_keep reaction_factor burn_cap dash_ice ")
             TEXT("ground_relocate double_stall ground_growth basic_projectile combo_sweep combo_cast speed_factor ")
             TEXT("hit_growth control_amp reshape shield_spend recent_cast_amp dash_ram tally brain_speed ")
-            TEXT("spellblade_echo heavy_mallet projectile_flight_amp eagle_stance runaway_train skate_blade ")
+            TEXT("spellblade_echo heavy_mallet projectile_flight_amp eagle_stance skate_blade ")
             TEXT("tonnage_crush hulking_presence iron_hedgehog fuel_the_fire rogue_works martial_scholar craft_cost ")
             TEXT("delivery_amp bag_burst crit_heal armor_to_ad hit_refund stat_scale flight projectile_return ")
             TEXT("wall_bounce reflect_stance displace_resist bleed control_guard all_in slide_on lock_break ")
@@ -69,14 +69,14 @@ namespace LDEffectOpRegistryDetail
             TEXT("chase_steal element_handoff juggle bulk_shove hp_paid_damage ")
             TEXT("rapid_fire sweet_spot head_on hp_lead guard_rebound crowd_surge quick_wit ")},
         {TEXT("Body"),
-            TEXT("lifesteal empower_basic thorns triggered_shield breach knockback_impact shield_burst_break ")
+            TEXT("lifesteal empower_basic thorns triggered_shield breach shield_burst_break ")
             TEXT("combo_momentum basic_cooldown_cut combo_skill_hit combo_knockback combo_double overcap_extra_hit ")
             TEXT("basic_ap_rider focus_attack_speed dash_contact_reset dash_split dash_phase takedown_reset last_stand ")
             TEXT("reaction_momentum reaction_element skill_crit lifesteal_skills armor_to_hp overheal_shield ")
             TEXT("missing_hp_attack_speed haste_momentum kill_growth control_growth idle_charge element_aura ")
             TEXT("element_keep reaction_factor burn_cap dash_ice ground_relocate double_stall ground_growth ")
             TEXT("basic_projectile combo_sweep combo_cast speed_factor hit_growth control_amp dash_ram tally ")
-            TEXT("brain_speed spellblade_echo heavy_mallet projectile_flight_amp eagle_stance runaway_train ")
+            TEXT("brain_speed spellblade_echo heavy_mallet projectile_flight_amp eagle_stance ")
             TEXT("skate_blade tonnage_crush hulking_presence iron_hedgehog rogue_works martial_scholar delivery_amp ")
             TEXT("bag_burst crit_heal armor_to_ad chase_steal fuel_the_fire hp_damage bleed tally_double ")},
         {TEXT("DeliversSelf"),
@@ -133,7 +133,7 @@ namespace LDEffectOpRegistryDetail
         {TEXT("Known"),
             TEXT("damage shield lifesteal dash slow self_area stun empower_basic thorns triggered_shield dispel_slow ")
             TEXT("knockback zone zone_slow zone_damage breach burn zone_burn ground_impact contact_trap wet electrify ")
-            TEXT("chain_bounce zone_wet basic_element idle_ready_amp knockback_impact skill_lifesteal ")
+            TEXT("chain_bounce zone_wet basic_element idle_ready_amp skill_lifesteal ")
             TEXT("projectile_pierce hit_haste_other setup_mark reaction_haste pull momentum_gain momentum_steal ")
             TEXT("dash_back self_buff shield_burst_break combo_momentum basic_cooldown_cut combo_skill_hit ")
             TEXT("combo_knockback combo_double overcap_extra_hit basic_ap_rider focus_attack_speed skill_hit_momentum ")
@@ -143,7 +143,7 @@ namespace LDEffectOpRegistryDetail
             TEXT("control_growth idle_charge element_aura element_keep reaction_factor burn_cap rot chill dash_ice ")
             TEXT("ground_relocate double_stall ground_growth bag basic_projectile combo_sweep combo_cast speed_factor ")
             TEXT("hit_growth control_amp reshape shield_spend recent_cast_amp dash_ram tally brain_speed ")
-            TEXT("spellblade_echo heavy_mallet projectile_flight_amp eagle_stance runaway_train skate_blade ")
+            TEXT("spellblade_echo heavy_mallet projectile_flight_amp eagle_stance skate_blade ")
             TEXT("tonnage_crush hulking_presence iron_hedgehog fuel_the_fire rogue_works martial_scholar craft_cost ")
             TEXT("heal delivery_amp bag_burst crit_heal armor_to_ad swap cleanse hp_damage hit_refund stat_scale ")
             TEXT("flight projectile_return wall_bounce reflect_stance displace_resist bleed control_guard all_in ")

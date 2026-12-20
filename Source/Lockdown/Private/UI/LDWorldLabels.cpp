@@ -263,7 +263,7 @@ bool LDWorldLabels::ElementDisc(uint8 StatusId,FString& OutGlyph,FLinearColor& O
     return true;
 }
 
-TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint8 CueFlags)
+TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint16 CueFlags)
 {
     TArray<FLabel::FStatusPart> Parts;
     // Each by the character that says what it does: 急 (enraged), 免 (immune to control), 稳 (steady against pushes).
@@ -278,7 +278,7 @@ TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint8 CueFlag
     return Parts;
 }
 
-LDWorldLabels::EBarFrame LDWorldLabels::BarFrameOf(uint8 CueFlags,bool bBoss,bool bTargetFrame)
+LDWorldLabels::EBarFrame LDWorldLabels::BarFrameOf(uint16 CueFlags,bool bBoss,bool bTargetFrame)
 {
     return LDObservation::HoldsControlImmunity(CueFlags)?EBarFrame::Immune:bBoss?EBarFrame::Boss:bTargetFrame?EBarFrame::Target:EBarFrame::None;
 }
@@ -2319,7 +2319,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         // 吨位碾压: the own health share presses this unit (its holder only).
         bool bHammer=false;
         // P1-D 免控霸体: the unit's public cue flags, for its bar's gilded frame (LDWorldLabels::BarFrameOf).
-        uint8 CueFlags=0;
+        uint16 CueFlags=0;
         // P3-B CrowdLOD: a heavy windup is read now (CommitWindup, or a committing cast in its windup); the label is in the
         // focus layer (focused, a carrier or a heavy windup); it folds to the crowd's thin bar this frame.
         bool bHeavyWindup=false;

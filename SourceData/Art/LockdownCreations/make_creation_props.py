@@ -9,6 +9,8 @@ Outputs, per prop id, next to this script: <id>.gltf + <id>.bin + <id>_<Slot>.pn
 slot), the same layout SketchfabP5A uses. Units: metres (Unreal imports centimetres). Blender +X becomes Unreal +X,
 Blender -Y Unreal +Y, +Z stays up. Ground props stand with their bottom centre on the origin and face +X; the strip
 props (tape, rope) start at the origin and run 1 m along +X so they can be scaled or repeated along a line.
+The wall-slam stone chips (creation_chip_*) are the exception: loose debris a few centimetres across, centred on their
+bounding box so the runtime can spin them about the origin.
 Material slots named Accent or BannerCloth are near-white on purpose: the runtime multiplies them by a team tint.
 """
 
@@ -1304,6 +1306,71 @@ def prop_stake(report):
     finish(obj, "creation_stake", {"Stake": (1024, 1024), "BannerCloth": (256, 256)}, report)
 
 
+# Wall-slam debris: (seed, length, width, thickness in metres, hull points). A concrete flake knocked off a wall's face,
+# its one flat side the old weathered face, the rest fresh fracture.
+CHIPS = {
+    "creation_chip_a": (101, 0.046, 0.034, 0.016, 16),
+    "creation_chip_b": (202, 0.036, 0.030, 0.020, 14),
+    "creation_chip_c": (303, 0.028, 0.021, 0.011, 12),
+    "creation_chip_d": (404, 0.055, 0.024, 0.015, 14),
+}
+
+
+def prop_chip(report, prop_id):
+    """A stone chip: a low-poly convex hull of jittered points, cut flat on +Z (the wall's weathered face)."""
+    reset()
+    seed, L, W, T, n = CHIPS[prop_id]
+    rng = np.random.default_rng(seed)
+    bm = bmesh.new()
+    for k in range(n):
+        a = rng.uniform(0, 2 * math.pi)
+        e = rng.uniform(-1.0, 1.0)
+        rr = math.sqrt(max(0.0, 1 - e * e)) * rng.uniform(0.75, 1.0)
+        bm.verts.new((0.5 * L * rr * math.cos(a), 0.5 * W * rr * math.sin(a), 0.5 * T * e * rng.uniform(0.7, 1.0)))
+    # The weathered face: a few points on one tilted plane near the top, so the hull keeps a broad flat facet there.
+    tilt = rng.uniform(-0.15, 0.15)
+    for k in range(4):
+        a = 2 * math.pi * k / 4 + rng.uniform(-0.4, 0.4)
+        x, y = 0.42 * L * math.cos(a), 0.42 * W * math.sin(a)
+        bm.verts.new((x, y, 0.5 * T + tilt * x))
+    hull = bmesh.ops.convex_hull(bm, input=bm.verts[:], use_existing_faces=False)
+    bmesh.ops.delete(bm, geom=list({g for g in hull["geom_interior"] + hull["geom_unused"] if isinstance(g, bmesh.types.BMVert)}), context="VERTS")
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0008)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    # The broad facets facing up (the old wall face) are pid 1, fracture pid 0.
+    pids = []
+    for f in bm.faces:
+        pids.append(1.0 if f.normal.z > 0.8 else 0.0)
+    obj = obj_from_bm(prop_id, bm)
+    obj.data.attributes["pid"].data.foreach_set("value", pids)
+    # Bake lifted clear of the bake ground, then centre on the bounding box.
+    obj.data.transform(Matrix.Translation((0, 0, 0.2)))
+    make_slots(obj, ["Chip"])
+    shade(obj, 20)
+    uv_per_slot(obj, margin=0.02)
+    tone = (0x8E8B84, 0x9A968D, 0x84817A, 0x928E86)[seed // 101 - 1]
+    nb = NB(bpy.data.materials["Chip"])
+    fresh = nb.mix(nb.mr(nb.noise(120.0, 6, 0.7), 0.35, 0.7), srgb(tone), srgb(0xB3AEA3))
+    fresh = nb.specks(fresh, 0x5E5A53, 260.0, 0.7, 0.7)
+    fresh = nb.specks(fresh, 0xC9C3B5, 340.0, 0.74, 0.5)
+    old = nb.mix(nb.mr(nb.noise(60.0, 6, 0.65), 0.3, 0.75), srgb(0x6B6862), srgb(0x7E7A72))
+    old = nb.mix(nb.mr(nb.noise(25.0, 4, 0.6), 0.55, 0.75, 0, 0.6), old, srgb(0x55514A))
+    col = nb.mix(nb.is_pid(1), fresh, old)
+    col = nb.mix(nb.edge(0.002, 0.02, 0.3), col, srgb(0xC4BFB3))
+    nb.emit(nb.ao_mul(col, 0.01, 0.7))
+    paths = bake(obj, prop_id, {"Chip": (128, 128)})
+    co = np.array([v.co[:] for v in obj.data.vertices])
+    lo, hi = co.min(0), co.max(0)
+    obj.data.transform(Matrix.Translation(Vector(-(lo + hi) / 2)))
+    co = np.array([v.co[:] for v in obj.data.vertices])
+    lo, hi = co.min(0), co.max(0)
+    tris = tri_count(obj)
+    export_prop(obj, prop_id, paths)
+    report.append({"id": prop_id, "tris": tris, "min_cm": [round(x * 100, 1) for x in lo], "max_cm": [round(x * 100, 1) for x in hi],
+                   "slots": {"Chip": [128, 128]}})
+
+
 PROPS = {
     "creation_barrier": prop_barrier,
     "creation_trap_armed": lambda r: prop_trap(r, False),
@@ -1314,6 +1381,7 @@ PROPS = {
     "creation_stake": prop_stake,
     "creation_rope": prop_rope,
 }
+PROPS.update({chip: (lambda r, chip=chip: prop_chip(r, chip)) for chip in CHIPS})
 
 
 def main():
