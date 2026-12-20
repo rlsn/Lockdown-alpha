@@ -5572,7 +5572,8 @@ bool FLDFlightPathPreviewTest::RunTest(const FString& Parameters)
     double Fraction=-1.;
     const bool bFound=LDFlightPath::Bisect([](const FVector&,const FVector& B){return B.X<300.?ESight::Clear:ESight::Stopped;},From,To,Fraction);
     TestTrue(TEXT("The bisection finds the wall"),bFound);
-    TestTrue(TEXT("It stops just short of the wall"),Fraction*800.<=300.&&Fraction*800.>300.-800./double(1<<LDFlightPath::Bisections));
+    // Every clear probe lies before the wall, and the last halving leaves one step (800 cm / 2^Bisections) to it at most.
+    TestTrue(TEXT("It stops just short of the wall"),Fraction*800.<300.&&Fraction*800.>=300.-800./double(1<<LDFlightPath::Bisections));
     TestFalse(TEXT("A faulting sight finds no stop"),LDFlightPath::Bisect([](const FVector&,const FVector&){return ESight::Fault;},From,To,Fraction));
     // A wall bounce: 45 degrees in, 45 degrees out; no wall normal sends it straight back.
     const FVector In=FVector(1.,1.,0.).GetSafeNormal();
