@@ -5848,8 +5848,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPoints(Effect.LimitP2),*Meters(Effect.ExtraDistanceCm,1)));
             break;
         case ELDDemoEffectOp::HpPaidDamage:
-            Out.Lines.Add(FString::Printf(TEXT("第一下命中时，这次付的血 × %s 变成伤害%s"),*HudPercent(Effect.RatioBp),
-                Copies>1?TEXT("（多张只算一次）"):TEXT("")));
+            Out.Lines.Add(FString::Printf(TEXT("第一下命中时，这次付的血 × %s 变成伤害（付的血最多算生命上限的 %s）%s"),
+                *HudPercent(Effect.RatioBp),*HudPercent(LDSkillCraft::MaxPaidHealthDamageBp),Copies>1?TEXT("（多张只算一次）"):TEXT("")));
             break;
         // Body cards.
         case ELDDemoEffectOp::ComboKnockback:

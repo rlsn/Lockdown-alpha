@@ -792,7 +792,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 12600,
+          "p2": 18900,
           "unit": "points"
         },
         "attack_interval_ms": 1667,
@@ -1098,7 +1098,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 12600,
+          "p2": 18900,
           "unit": "points"
         },
         "attack_interval_ms": 1667,
@@ -1251,7 +1251,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 12600,
+          "p2": 18900,
           "unit": "points"
         },
         "attack_interval_ms": 1667,
@@ -1863,7 +1863,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 18200,
+          "p2": 27300,
           "unit": "points"
         },
         "attack_interval_ms": 1819,
@@ -2169,7 +2169,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 18200,
+          "p2": 27300,
           "unit": "points"
         },
         "attack_interval_ms": 1819,
@@ -2934,7 +2934,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 18200,
+          "p2": 27300,
           "unit": "points"
         },
         "attack_interval_ms": 1819,
@@ -3845,7 +3845,7 @@
       "effects": [
         {
           "damage_ratio": {
-            "bp": 6000,
+            "bp": 5000,
             "unit": "ratio"
           },
           "delay": {
@@ -3984,7 +3984,7 @@
           "op": "skill_growth",
           "opcode": 209,
           "ratio": {
-            "bp": 300,
+            "bp": 75,
             "unit": "ratio"
           }
         },
@@ -5395,7 +5395,7 @@
             "unit": "points"
           },
           "max_hp_ratio": {
-            "bp": 900,
+            "bp": 500,
             "unit": "ratio"
           },
           "op": "damage",
@@ -5714,7 +5714,7 @@
           "op": "rapid_fire",
           "opcode": 342,
           "ratio": {
-            "bp": 4000,
+            "bp": 2500,
             "unit": "ratio"
           },
           "threshold": {
@@ -9581,7 +9581,7 @@
     },
     {
       "description_key": "recipe_bloodletting.description",
-      "description_text": "这次付的血，在第一下命中时加倍变成伤害；你的血越少，这个技能打得越疼。",
+      "description_text": "这次付的血（有上限），在第一下命中时变成等量伤害；你的血越少，这个技能打得越疼。",
       "icon_id": "icon_recipe_bloodletting",
       "id": "recipe_bloodletting",
       "name_key": "recipe_bloodletting.name",
@@ -13237,7 +13237,7 @@
           "op": "hp_paid_damage",
           "opcode": 341,
           "ratio": {
-            "bp": 20000,
+            "bp": 10000,
             "unit": "ratio"
           }
         },

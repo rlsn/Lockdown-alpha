@@ -2572,7 +2572,7 @@
           },
           "damage_ratio": {
             "unit": "ratio",
-            "value": 0.6
+            "value": 0.5
           }
         },
         {
@@ -2681,7 +2681,7 @@
           "op": "skill_growth",
           "ratio": {
             "unit": "ratio",
-            "value": 0.03
+            "value": 0.0075
           }
         },
         {
@@ -3938,7 +3938,7 @@
           },
           "max_hp_ratio": {
             "unit": "ratio",
-            "value": 0.09
+            "value": 0.05
           }
         },
         {"op": "hp_lead", "distance": {"unit": "cm", "value": 160}, "slow": {"unit": "ratio", "value": 0.3}, "slow_duration": {"unit": "s", "value": 1.5}},
@@ -4165,7 +4165,7 @@
         "skill_hit"
       ],
       "effects": [
-        {"op": "rapid_fire", "count": 3, "max_count": 4, "threshold": {"unit": "attacks/s", "value": 1.2}, "window": {"unit": "s", "value": 0.3}, "ratio": {"unit": "ratio", "value": 0.4}, "break_ratio": {"unit": "ratio", "value": 1.2}},
+        {"op": "rapid_fire", "count": 3, "max_count": 4, "threshold": {"unit": "attacks/s", "value": 1.2}, "window": {"unit": "s", "value": 0.3}, "ratio": {"unit": "ratio", "value": 0.25}, "break_ratio": {"unit": "ratio", "value": 1.2}},
         {
           "op": "craft_cost",
           "momentum": {
@@ -5899,7 +5899,7 @@
         {"id": "recipe_thunderstorm", "delivery": "any", "cards": [{"card": "build_soak", "copies": 1}, {"card": "build_spark", "copies": 1}], "layer_card": "build_spark", "effects": [{"op": "zone", "radius": {"unit": "cm", "value": 300}, "duration": {"unit": "s", "value": 4}, "interval": {"unit": "s", "value": 0.5}, "delay": {"unit": "s", "value": 0}, "count": 8}, {"op": "zone_wet"}, {"op": "zone_damage", "base": {"unit": "points", "value": 15}, "ad_ratio": {"unit": "ratio", "value": 0}, "ap_ratio": {"unit": "ratio", "value": 0.15}}, {"op": "chain_bounce", "count": 3, "radius": {"unit": "cm", "value": 450}, "ratio": {"unit": "ratio", "value": 0.5}, "interval": {"unit": "s", "value": 0.15}}]},
         {"id": "recipe_shatter", "delivery": "any", "cards": [{"card": "build_spark", "copies": 1}, {"card": "build_frost", "copies": 1}], "ground_element": "chill", "effects": [{"op": "reaction_factor", "ratio": {"unit": "ratio", "value": 1}, "radius": {"unit": "cm", "value": 300}}, {"op": "ground_mark"}, {"op": "slide_on", "distance": {"unit": "cm", "value": 150}}]},
         {"id": "recipe_vampire", "delivery": "any", "cards": [{"card": "build_leech", "copies": 2}], "effects": [{"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.05}, "resist_ratio": {"unit": "ratio", "value": 0.02}, "max_stacks": 50, "radius": {"unit": "cm", "value": 700}, "duration": {"unit": "s", "value": 3}, "window": {"unit": "s", "value": 5}}, {"op": "overheal_shield", "cap_ratio": {"unit": "ratio", "value": 0.25}, "duration": {"unit": "s", "value": 4}}]},
-        {"id": "recipe_bloodletting", "delivery": "any", "cards": [{"card": "build_blood_pact", "copies": 1}, {"card": "build_leech", "copies": 1}], "effects": [{"op": "hp_paid_damage", "ratio": {"unit": "ratio", "value": 2}}, {"op": "low_hp_amp", "ratio": {"unit": "ratio", "value": 0.08}}]},
+        {"id": "recipe_bloodletting", "delivery": "any", "cards": [{"card": "build_blood_pact", "copies": 1}, {"card": "build_leech", "copies": 1}], "effects": [{"op": "hp_paid_damage", "ratio": {"unit": "ratio", "value": 1}}, {"op": "low_hp_amp", "ratio": {"unit": "ratio", "value": 0.08}}]},
         {"id": "recipe_guerrilla", "delivery": "any", "cards": [{"card": "build_recoil", "copies": 1}, {"card": "build_snare", "copies": 1}], "effects": [{"op": "blink_back", "window": {"unit": "s", "value": 4}}, {"op": "hit_refund", "ratio": {"unit": "ratio", "value": 0.5}, "fresh_ratio": {"unit": "ratio", "value": 0.85}, "mark": {"unit": "s", "value": 4}, "window": {"unit": "s", "value": 4}}]},
         {"id": "recipe_heavy_armor", "delivery": "any", "cards": [{"card": "build_guard", "copies": 1}, {"card": "build_heavy", "copies": 1}], "effects": [{"op": "reflect_stance", "duration": {"unit": "s", "value": 2.5}}, {"op": "self_buff", "duration": {"unit": "s", "value": 2.5}, "cut": {"unit": "ratio", "value": 0.3}}]},
         {"id": "recipe_battering_ram", "delivery": "Self", "cards": [{"card": "build_bolt", "copies": 1}, {"card": "build_heavy", "copies": 1}], "effects": [{"op": "projectile_pierce", "count": 8, "damage_ratio": {"unit": "ratio", "value": 1}}, {"op": "push_crash", "wall_stun": {"unit": "s", "value": 0.8}, "body_stun": {"unit": "s", "value": 0.8}, "base": {"unit": "points", "value": 40}, "ad_ratio": {"unit": "ratio", "value": 0.4}}]},
@@ -6217,7 +6217,7 @@
         },
         "attack": {
           "unit": "points",
-          "value": 126
+          "value": 189
         },
         "attack_speed": {
           "unit": "attacks/s",
@@ -6897,7 +6897,7 @@
         },
         "attack": {
           "unit": "points",
-          "value": 126
+          "value": 189
         },
         "attack_speed": {
           "unit": "attacks/s",
@@ -7033,7 +7033,7 @@
         },
         "attack": {
           "unit": "points",
-          "value": 126
+          "value": 189
         },
         "attack_speed": {
           "unit": "attacks/s",
@@ -7169,7 +7169,7 @@
         },
         "attack": {
           "unit": "points",
-          "value": 182
+          "value": 273
         },
         "attack_speed": {
           "unit": "attacks/s",
@@ -7305,7 +7305,7 @@
         },
         "attack": {
           "unit": "points",
-          "value": 182
+          "value": 273
         },
         "attack_speed": {
           "unit": "attacks/s",
@@ -7441,7 +7441,7 @@
         },
         "attack": {
           "unit": "points",
-          "value": 182
+          "value": 273
         },
         "attack_speed": {
           "unit": "attacks/s",
@@ -10280,7 +10280,7 @@
     {"id": "recipe_thunderstorm", "namespace": "DemoContent", "name_key": "recipe_thunderstorm.name", "name_text": "雷暴", "description_key": "recipe_thunderstorm.description", "description_text": "命中处下一大片雷雨：区里的人一直是湿的、每跳挨电；方向和锁定释放时，命中还会连锁跳到附近几个敌人。", "icon_id": "icon_recipe_thunderstorm"},
     {"id": "recipe_shatter", "namespace": "DemoContent", "name_key": "recipe_shatter.name", "name_text": "碎冰", "description_key": "recipe_shatter.description", "description_text": "触发反应时爆得更狠、波及更远；命中处结一片冰面，站在上面的敌人被推得更远；这招自己推人时，被推的人还会再滑一大段。", "icon_id": "icon_recipe_shatter"},
     {"id": "recipe_vampire", "namespace": "DemoContent", "name_key": "recipe_vampire.name", "name_text": "吸血鬼", "description_key": "recipe_vampire.description", "description_text": "命中后咬住他：更长一段时间里你每一拳都偷他移速，越打越破防；吸到溢出的血化为护盾。", "icon_id": "icon_recipe_vampire"},
-    {"id": "recipe_bloodletting", "namespace": "DemoContent", "name_key": "recipe_bloodletting.name", "name_text": "放血", "description_key": "recipe_bloodletting.description", "description_text": "这次付的血，在第一下命中时加倍变成伤害；你的血越少，这个技能打得越疼。", "icon_id": "icon_recipe_bloodletting"},
+    {"id": "recipe_bloodletting", "namespace": "DemoContent", "name_key": "recipe_bloodletting.name", "name_text": "放血", "description_key": "recipe_bloodletting.description", "description_text": "这次付的血（有上限），在第一下命中时变成等量伤害；你的血越少，这个技能打得越疼。", "icon_id": "icon_recipe_bloodletting"},
     {"id": "recipe_guerrilla", "namespace": "DemoContent", "name_key": "recipe_guerrilla.name", "name_text": "游击", "description_key": "recipe_guerrilla.description", "description_text": "撤开后再按一次，冲回这个技能打出去的东西旁边；命中会返还这个技能的冷却。", "icon_id": "icon_recipe_guerrilla"},
     {"id": "recipe_heavy_armor", "namespace": "DemoContent", "name_key": "recipe_heavy_armor.name", "name_text": "重甲", "description_key": "recipe_heavy_armor.description", "description_text": "释放后一段时间里，把撞到你的东西弹回去，你受到的伤害大幅降低。", "icon_id": "icon_recipe_heavy_armor"},
     {"id": "recipe_battering_ram", "namespace": "DemoContent", "name_key": "recipe_battering_ram.name", "name_text": "撞城锤", "description_key": "recipe_battering_ram.description", "description_text": "冲刺一路撞到的每个敌人都挨一下；被撞飞的人撞上墙或别人时两边都受伤并眩晕。", "icon_id": "icon_recipe_battering_ram"},

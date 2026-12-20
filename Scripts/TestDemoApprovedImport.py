@@ -1047,8 +1047,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 84, 1429),
             ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 128, 1539),
             ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 140, 1667),
-            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 395, 1667),
-            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 700, 1819),
+            ("monster_advisor", "Elite", 1, 4050, 30, 189, ".60", 500, 175, 208, 1050, 4000, 395, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 273, ".55", 500, 175, 208, 1050, 4000, 700, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))

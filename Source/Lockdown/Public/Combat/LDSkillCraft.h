@@ -192,6 +192,9 @@ namespace LDSkillCraft
     // (MinCastHealthLeftP2), so it always casts and never kills.
     constexpr int64 MaxCastHealthBp=9000;
     constexpr int64 MinCastHealthLeftP2=100;
+    // hp_paid_damage converts at most this share of the caster's max health (10%), however much the release paid: the
+    // 2026-12-20 numbers review keeps 放血 near two blank skill hits instead of a third of a same-level body.
+    constexpr int64 MaxPaidHealthDamageBp=1000;
     // The domain a composed flight shape factor (speed, radius, reach) is held to however many copies multiply: the authored
     // bounds of one flight factor (x0.1 .. x10, LDEffectOps), so stacked slowing copies clamp instead of refusing.
     constexpr int64 MinFlightFactorBp=1000;

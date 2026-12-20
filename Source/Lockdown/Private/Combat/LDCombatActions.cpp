@@ -2156,7 +2156,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
     // hp_paid_damage: the health this release paid becomes damage on its first native hit, converted once (extra copies
-    // add their health cost, not their ratio: the largest copy's ratio counts).
+    // add their health cost, not their ratio: the largest copy's ratio counts). Only the paid health up to
+    // LDSkillCraft::MaxPaidHealthDamageBp of max health converts.
     if (PaidHealthP2>0 && Source.Kind==ELDCombatSourceKind::Learned)
     {
         TArray<FLDPassiveEffectRef> Paid;
@@ -2165,7 +2166,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         for (const FLDPassiveEffectRef& Ref : Paid) { PaidBp=FMath::Max(PaidBp,Ref.Effect.RatioBp); }
         if (PaidBp>0)
         {
-            CastLedger->PaidHealthDamageP2=PaidHealthP2/10000*PaidBp+PaidHealthP2%10000*PaidBp/10000;
+            const int64 CountedP2=FMath::Min(PaidHealthP2,
+                LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,LDSkillCraft::MaxPaidHealthDamageBp));
+            CastLedger->PaidHealthDamageP2=CountedP2/10000*PaidBp+CountedP2%10000*PaidBp/10000;
             CastLedger->PaidHealthCard=Paid[0].Source;
         }
     }
