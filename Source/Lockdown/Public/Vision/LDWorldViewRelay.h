@@ -16,6 +16,8 @@ class ALDPlayerController;
 class ALDRecoveryOrbMarker;
 class UTexture2D;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UMeshComponent;
 class UDecalComponent;
 class FLDDemoContentSnapshot;
 struct FLDLocalGroundFog;
@@ -292,6 +294,23 @@ private:
     void PresentRestDummy();
 };
 
+// A creation a projectile proxy shows now, in plan (ULDHUD's aim preview reads its own and others' creations from it):
+// Centre on the ground; a wall's or a line's centre line runs Centre +- Along * HalfLengthCm (a wall's body capsule: the
+// authority's half length without its end caps); RadiusCm a wall's half thickness, a board's or a stake's body reach, a trap's
+// trigger ring. Along is a board's face line and a trap's launch.
+struct FLDShownCreation
+{
+    ELDObservedProjectileLook Look = ELDObservedProjectileLook::Chalk;
+    uint8 Creation = 0;
+    bool bOwn = false;
+    // False while a wall still rises (it stops nothing yet).
+    bool bStanding = true;
+    FVector Centre = FVector::ZeroVector;
+    FVector2D Along = FVector2D(1, 0);
+    double HalfLengthCm = 0.;
+    double RadiusCm = 0.;
+};
+
 // Client-only presentation of one visible skill effect. Only a bag or a wall collides, and only on a remote client (its
 // prediction meets what the authority's blocker holds); nothing is a target. Flights finish their
 // last authorized samples on the presentation clock (bounded by EndSeconds); areas disappear with their authorized
@@ -331,6 +350,9 @@ public:
     // A bag's or a wall's plan (false for every other look): the pointer picks an own wall in it, and a remote client whose
     // prediction collides with it (CollidesLocally) walks round it (LDPathSteering::RouteAroundCreations).
     bool ReadFootprint(FLDCreationFootprint& Out) const;
+    // A wall, a bag look (a board, a stake), a spring trap or a tape or link line shown now (false for every other look, a
+    // parked or hidden proxy).
+    bool ReadShownCreation(FLDShownCreation& Out) const;
     bool CollidesLocally() const { return bCollides; }
     const ULDFlightTrailComponent* GetTrail() const { return Trail; }
     // Its decoration under the relay's budget (LDImpactFx::DecorShown): a flight's wake and dust, an area's interior. False
@@ -413,11 +435,21 @@ private:
     // The wall's visible body: its barrier modules when the pack is there, else its plain segments.
     UInstancedStaticMeshComponent* WallBody() const;
     bool bWallArt=false;
+    // The Accent draws creation_board (Present keeps it turned to its face line).
+    bool bBoardArt=false;
     void LayStrings();
     // A spring trap that went off: its sprung plate stands where it snapped for SpringShowSeconds.
     static constexpr double SpringShowSeconds = .6;
     double SpringStartSec=-1.;
     void LayElements(const TArray<FVector>& Feet, double TopCm, float WidthCm);
+    // Creation paint (presentation only): one dynamic instance per prop material for this proxy's whole life (SlotPaints, kept
+    // across pooled effects, never made per frame). Accent parts (a wall's band, a board's sheeting, a stake's pennant) wear the
+    // side ink with a little glow, a rope the link ink; side parts (a tape's posts) carry the side ink as a trim glow.
+    UPROPERTY(Transient) TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> SlotPaints;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> AccentPaints;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> SidePaints;
+    UMaterialInstanceDynamic* PaintSlot(UMeshComponent& Part, const UStaticMesh& Mesh, const TCHAR* Name, bool bAccent);
+    void RefreshPaints();
     void ReleaseGhost();
     FVector LaidAt=FVector(TNumericLimits<double>::Max());
     float LaidYaw=0.f;

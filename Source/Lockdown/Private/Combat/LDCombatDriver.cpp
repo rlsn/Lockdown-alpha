@@ -123,6 +123,9 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
         Error=TEXT("Native CMC has no representable positive simulation step.");
         return false;
     }
+    // COMBAT.KnockEndSpeedRatio: every push this authority starts eases to it (each push carries it to its clients).
+    if (const FLDDemoContentSnapshot* Content=Catalog())
+    { LDDashCurve::SetKnockEndSpeedRatio(double(Content->Get().Parameters.Grammar.KnockEndSpeedBp)/10000.); }
     TGuardValue<bool> Advancing(bAdvancing,true);
     while (Mode->IsGameplayWriteOpen(Match) && (Mode->IsCloseAwaitingSettlement() || Mode->GetAuthorityNowMs()<ThroughMs))
     {

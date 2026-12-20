@@ -12,7 +12,8 @@ param([string]$EngineRoot,[string]$PackageRoot,[ValidateRange(120,3600)][int]$Ti
 # The fast check (docs/systems/VFX.md, 快速检查): every cell, or -Only <cell,cell>, as JPEG stills of its key frames (no frame
 # sequence, showcase or ffmpeg); a cell whose precondition fails is reported skipped, only a failed check fails the run.
 # -Smoke: the fixed hand-off gate (the four deliveries' own view, the ground warning charging with its cracks, fog on a killed
-# unit and an overload on a living one with the aim up, the action bar), -Review
+# unit and an overload on a living one with the aim up, the action bar, and the creation aim shapes: the
+# board's face line, the bounce path, a push's end and wall-hit marker, the trap's ring and arrow), -Review
 # always, into Artifacts/AimSmoke (overwritten) with smoke.html. -Video: the full frame sequences, the 8 s showcase
 # (AimShowcase.mp4) and one mp4 per sequence (with -Only: those cells' clips).
 # -Trace (with any mode): an Unreal Insights CPU trace of the whole run (AimCapture.utrace, as RunPerfBudget.ps1 -Trace records)
@@ -47,7 +48,7 @@ if($AcceptSmoke){
 Assert-LDDemoInputs
 if($Smoke -and ($Video -or $Only)){throw '-Smoke is a fixed set of stills; it takes neither -Video nor -Only.'}
 if($Perf -and ($Smoke -or $Video -or $Only -or $Review)){throw '-Perf measures the fixed scenarios alone; it takes no other mode.'}
-$smokeCells='ground_own,directional_own,targeted_own,self_own,ground_enemy,reaction_fog,reaction_overload,icons'
+$smokeCells='ground_own,directional_own,targeted_own,self_own,ground_enemy,reaction_fog,reaction_overload,icons,aim_board,aim_bounce,aim_knock,aim_trap'
 if($Smoke){
     $Review=$true;$Only=$smokeCells
     $output=Join-Path (Get-LDProjectRoot) 'Artifacts/AimSmoke'
@@ -139,6 +140,17 @@ try {
             if($LASTEXITCODE -eq 0){Remove-Item -LiteralPath $png.FullName}
         }
         if(Test-Path -LiteralPath $user){Remove-Item -LiteralPath $user -Recurse -Force}
+        # Each mechanics clip's strip (<stem>_NN.jpg, a frame about 50 ms of game time apart) as one mp4 beside it, at
+        # 20 fps (about real time), when ffmpeg is on the path.
+        if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
+            $strips=@(Get-ChildItem -LiteralPath $output -Filter *_??.jpg -File | Where-Object {$_.BaseName -match '^(.+)_(\d\d)$'} |
+                Group-Object {$_.BaseName -replace '_\d\d$',''} | Where-Object {$_.Count -ge 6})
+            foreach($strip in $strips){
+                $clip=Join-Path $output ($strip.Name+'.mp4')
+                & ffmpeg -y -loglevel error -framerate 20 -start_number 0 -i (Join-Path $output ($strip.Name+'_%02d.jpg')) -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p $clip
+                if($LASTEXITCODE -ne 0){Write-Warning "The $($strip.Name) clip did not encode."}
+            }
+        }
     }
     $wall=((Get-Date)-$started).TotalSeconds
     Write-Host ('Phases (s): ' + (($r.phases.PSObject.Properties | ForEach-Object {'{0} {1:N1}' -f $_.Name,[double]$_.Value}) -join ', ') + ('; script wall {0:N0}' -f $wall))
@@ -148,13 +160,23 @@ try {
         Write-Host ('  {0,-22} {1,-8} {2,6:N1}s {3}' -f $cell.Name,$cell.Value.status,[double](Get-CellField $cell.Value 'seconds'),(Get-CellField $cell.Value 'reason'))
     }
     $changed=$false
+    # A smoke still with no accepted counterpart yet (a cell added since the last -AcceptSmoke) is new: listed, never a change.
+    $newStills=@()
+    if($Smoke){
+        $acceptedRoot=Join-Path (Get-LDProjectRoot) 'Artifacts/AimSmoke-Accepted'
+        if(Test-Path -LiteralPath $acceptedRoot){
+            $newStills=@(Get-ChildItem -LiteralPath $output -Filter *.jpg -File | Where-Object {$_.Name -notmatch '_diff' -and -not (Test-Path -LiteralPath (Join-Path $acceptedRoot $_.Name))} | ForEach-Object {$_.Name})
+        }
+        foreach($still in $newStills){Write-Host ('  {0,-28} new      no accepted still yet (take it with -AcceptSmoke once looked at)' -f $still)}
+    }
     if($Smoke -and $r.passed){
         & python -B (Join-Path $PSScriptRoot 'AimSmokeCompare.py') --current $output
         if($LASTEXITCODE -eq 2){$changed=$true}elseif($LASTEXITCODE -ne 0){throw "The smoke comparison failed ($LASTEXITCODE). Evidence: $output"}
     }
     if($Smoke){
         $compare=Join-Path $output 'compare.json'
-        $diffRows=if(Test-Path -LiteralPath $compare){foreach($row in @(Get-Content -LiteralPath $compare -Raw | ConvertFrom-Json)){'<tr><td>{0}</td><td class="{1}">{1}</td><td>{2}</td></tr>' -f $row.still,$(if($row.status -eq 'same'){'passed'}else{'failed'}),[Net.WebUtility]::HtmlEncode("$($row.mean) / $($row.share_over_48) %")}}
+        $diffRows=@(if(Test-Path -LiteralPath $compare){foreach($row in @(Get-Content -LiteralPath $compare -Raw | ConvertFrom-Json)){'<tr><td>{0}</td><td class="{1}">{1}</td><td>{2}</td></tr>' -f $row.still,$(if($row.status -eq 'same'){'passed'}else{'failed'}),[Net.WebUtility]::HtmlEncode("$($row.mean) / $($row.share_over_48) %")}})
+        $diffRows+=@(foreach($still in $newStills){'<tr><td>{0}</td><td class="skipped">new</td><td>无已接受版本</td></tr>' -f $still})
         $rows=foreach($cell in $r.cells.PSObject.Properties){'<tr><td>{0}</td><td class="{1}">{1}</td><td>{2:N1} s</td><td>{3}</td></tr>' -f $cell.Name,$cell.Value.status,[double](Get-CellField $cell.Value 'seconds'),[Net.WebUtility]::HtmlEncode([string](Get-CellField $cell.Value 'reason'))}
         $tiles=foreach($image in @(Get-ChildItem -LiteralPath $output -Filter *.jpg -File | Sort-Object Name)){'<figure><img src="{0}"><figcaption>{0}</figcaption></figure>' -f $image.Name}
         $phases=($r.phases.PSObject.Properties | ForEach-Object {'{0} {1:N1} s' -f $_.Name,[double]$_.Value}) -join ' · '

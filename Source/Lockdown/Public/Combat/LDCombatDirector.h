@@ -1503,8 +1503,6 @@ public:
     // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
     static constexpr int32 MaxFlightReflections=2;
     static constexpr int64 ReflectKeepBp=7000;
-    // A rising wall shoulders the bodies on its footprint out over this long (a slide, not a control).
-    static constexpr double ShoulderSeconds=.12;
     // An assist refreshes the skill that took part (once per AssistRefreshMs for one skill) and returns AssistMomentumP2; a
     // kill refreshes every skill and fills the bar. One target refreshes a dash at most once per DashTargetRefreshMs.
     static constexpr int64 AssistMomentumP2=3000;
@@ -1718,11 +1716,29 @@ public:
     // ApplyKnockback (watched, blocked and answered as any push; TransferBp hands it on to a body run into), a hit from By on
     // the creations round At (HitBagsInCircle), and a flight of Shooter's at BoardOwner's first board.
     bool DevKnockback(ALDCharacter& Victim, ALDCharacter& Holder, const FVector& Direction, double Cm, int64 Ms, int64 TransferBp, FString& Error);
-    bool DevStrikeCreations(ALDCharacter& By, const FVector& At, double RadiusCm, int64 DamageP2, FString& Error);
-    bool DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharacter& BoardOwner, FString& Error);
+    // Element (ELDCombatElement, 0 none): the strike carries it, so it reacts with an elemented creation it reaches.
+    bool DevStrikeCreations(ALDCharacter& By, const FVector& At, double RadiusCm, int64 DamageP2, FString& Error, uint8 Element=0);
+    // AngleDeg: the flight comes in that far round from straight through the board's far side (a mirror, not head-on);
+    // OutWay: the way it was launched along (the first of the tried ways with a clear line).
+    bool DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharacter& BoardOwner, FString& Error, double AngleDeg=0., FVector* OutWay=nullptr);
     // Captures only: From's newest standing wall handed to To (its owner, credit and source body), so a single-player room
     // shows a wall another seat raised.
     bool DevHandWallTo(ALDCharacter& From, ALDCharacter& To, FString& Error);
+    // Captures only: every creation of From (bags, walls, boards, stakes, traps and other ground effects, tapes, zones) handed
+    // to To the same way; the number handed.
+    int32 DevHandCreationsTo(ALDCharacter& From, ALDCharacter& To);
+    // Captures only: every creation of the match ends now (bags, walls, boards, stakes, traps and other ground effects, tapes
+    // and link lines, zones, flights in the air and the re-emitted ones waiting, ground states, blasts and creation cues), so
+    // a capture cell starts on a clean field. The number of entries removed.
+    int32 DevClearCreations();
+    // Captures only: Owner's newest live creation of each kind. A board's centre and face line; a trap's centre, launch way and
+    // whether it was set off; a wall's centre, line, half length and whether it stands risen.
+    bool DevOwnBoard(const ALDCharacter& Holder, FVector& OutCentre, FVector& OutAlong) const;
+    bool DevOwnTrap(const ALDCharacter& Holder, FVector& OutCentre, FVector& OutLaunch, bool& bOutTriggered) const;
+    bool DevOwnWall(const ALDCharacter& Holder, FVector& OutCentre, FVector& OutAlong, double& OutHalfLengthCm, bool& bOutRisen) const;
+    bool DevOwnTape(const ALDCharacter& Holder, FVector& OutA, FVector& OutB) const;
+    // Captures only: the living body's HP to its maximum (a remote victim kept alive through a capture).
+    bool DevTopUp(ALDCharacter& Body);
     // DEV: the living body's HP to Percent (1..100) of its maximum, at least 1 P2.
     bool DevSetHealthPercent(const FGuid& Contender, int64 Percent, const FLDGameplayWritePermit& Permit, FString& Detail);
     // DEV: Element (ELDCombatElement 1..5) on the living body from nobody. False when the body holds an element it would

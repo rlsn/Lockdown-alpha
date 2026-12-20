@@ -10682,6 +10682,10 @@
       "numerator": 400,
       "unit": "cm"
     },
+    "COMBAT.BoardEdgeOnRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
     "COMBAT.BodyCarryRatio": {
       "bp": 2500,
       "unit": "ratio"
@@ -10816,6 +10820,10 @@
     "COMBAT.FrostbiteSec": {
       "ms": 4000,
       "unit": "ms"
+    },
+    "COMBAT.KnockEndSpeedRatio": {
+      "bp": 6000,
+      "unit": "ratio"
     },
     "COMBAT.MeltRatio": {
       "bp": 20000,
@@ -10955,6 +10963,10 @@
     },
     "COMBAT.WallRiseSec": {
       "ms": 300,
+      "unit": "ms"
+    },
+    "COMBAT.WallShoulderSec": {
+      "ms": 120,
       "unit": "ms"
     },
     "COMBAT.WetSec": {

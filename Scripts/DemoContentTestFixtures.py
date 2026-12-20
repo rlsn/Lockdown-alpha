@@ -206,6 +206,7 @@ def content_fixture():
         ("COMBAT.PinImpactADRatio", "ratio", 0.3), ("COMBAT.PassivePushKeepFloor", "ratio", 0.58),
         ("COMBAT.WallReboundRatio", "ratio", 0.2), ("COMBAT.BodyCarryRatio", "ratio", 0.25), ("COMBAT.WallRiseSec", "s", 0.3),
         ("COMBAT.TrapLaunchCm", "cm", 200), ("COMBAT.TrapLaunchSec", "s", 0.2), ("COMBAT.DashWallStrikeADRatio", "ratio", 1),
+        ("COMBAT.WallShoulderSec", "s", 0.12), ("COMBAT.KnockEndSpeedRatio", "ratio", 0.6), ("COMBAT.BoardEdgeOnRatio", "ratio", 0.2),
         ("COMBAT.PreInputCooldownTailSec", "s", 0.2), ("COMBAT.PreInputControlTailSec", "s", 0.25),
         ("COMBAT.ConductRatio", "ratio", 1.25),
         ("COMBAT.OverloadRatio", "ratio", 1.75),

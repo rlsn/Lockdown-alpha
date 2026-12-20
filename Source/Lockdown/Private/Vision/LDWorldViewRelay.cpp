@@ -1133,16 +1133,29 @@ namespace LDCreationArtDetail
         { if (Slots[Index].MaterialSlotName.ToString().Contains(Name) || Slots[Index].ImportedMaterialSlotName.ToString().Contains(Name)) { return Index; } }
         return INDEX_NONE;
     }
-    // A slot's own material through the catalog's tint (its texture times Ink).
-    void TintSlot(UMeshComponent& Part, const UStaticMesh& Mesh, const TCHAR* Name, const FLinearColor& Ink)
-    {
-        const int32 Index=SlotOf(Mesh,Name);
-        if (Index==INDEX_NONE) { return; }
-        if (UMaterialInstanceDynamic* Paint=Part.CreateDynamicMaterialInstance(Index)) { Paint->SetVectorParameterValue(ULDArtCatalog::TintParameter,Ink); }
-    }
     // Own creations wear the own blue, another's the threat red.
     FLinearColor SideInk(bool bOwn) { return bOwn ? FLinearColor(.16f,.58f,1.f) : FLinearColor(1.f,.2f,.08f); }
     const FLinearColor LinkInk(.62f,.36f,1.f);
+    // creation_board's whole width (its steel frame, 124 cm); the authority's board is 2 x its body radius wide.
+    constexpr double BoardMeshWidthCm = 124.;
+    // Emissive shares (ULDArtCatalog::FlashParameter) of an accent's ink, so it reads from the gameplay camera on a sunlit
+    // street: a board's sheeting, any other side-ink accent, and a tape's posts (which carry the side alone).
+    constexpr float BoardGlow = .32f;
+    constexpr float AccentGlow = .16f;
+    constexpr float SideTrimGlow = .12f;
+    // The stake drawn this much larger than authored (its pole and pennant read at gameplay zoom); the rope ties on at its
+    // lashing (stake local space: the 2.5 degree lean puts it 4.4 cm toward +Y at 99.9 cm), scaled with it.
+    constexpr double StakeScale = 1.25;
+    const FVector StakeTie(0.,4.4,99.9);
+    // A tape's strip turned to face the camera and this much taller (its 9 cm print), and a rope this much thicker.
+    constexpr double TapeFaceScale = 1.6;
+    constexpr double RopeThickScale = 1.8;
+    // The local yaw that turns creation_board (sheeting +X, width along Y) to lie along a proxy facing ActorYaw with its
+    // sheeting toward the gameplay camera's side of the face line (the camera looks north from the south: world +Y).
+    float BoardFaceYaw(float ActorYaw)
+    {
+        return FMath::Cos(FMath::DegreesToRadians(ActorYaw))>=0.f ? 90.f : -90.f;
+    }
 }
 
 ALDObservedProjectileProxy::ALDObservedProjectileProxy()
@@ -1219,6 +1232,10 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     bShownReturning=(Effect.FlightVisual & LDObservation::ReturningSkillFlight)!=0;
     ShownColor=Color;
     ShownHeading=FRotator(0,float(Effect.Heading)/65536.f*360.f,0);
+    // The prop parts painted below (and by LayLine, LayStrings) take their inks afresh; the instances themselves are kept.
+    AccentPaints.Reset();
+    SidePaints.Reset();
+    bBoardArt=false;
     // A tape or a link line stands as its posts, strip or rope (LayStrings, laid where it is presented); nothing else does.
     if (Effect.Look!=ELook::CordonTape || LDMechanicFeel::Legacy()) { HidePropArt(); }
     else { LaidAt=FVector(TNumericLimits<double>::Max()); }
@@ -1410,13 +1427,28 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
             ? LDCreationArtDetail::Mesh(*this,bBoard ? TEXT("creation_board") : TEXT("creation_stake")) : nullptr)
         {
             Chalk->SetVisibility(false);
+            Accent->SetHiddenInGame(false);
             Accent->SetVisibility(true);
             Accent->SetStaticMesh(Creation);
             Accent->EmptyOverrideMaterials();
             Accent->SetRelativeLocation(FVector(0,0,-4.));
-            Accent->SetRelativeRotation(FRotator(0,bBoard ? 90.f : 0.f,0));
-            Accent->SetRelativeScale3D(FVector(bBoard ? Effect.RadiusCm/60. : 1.));
-            LDCreationArtDetail::TintSlot(*Accent,*Creation,bBoard ? TEXT("Accent") : TEXT("BannerCloth"),LDCreationArtDetail::SideInk(Effect.bOwn));
+            // The board's mesh faces +X with its width along Y: turned a quarter so its width runs along the face line (the
+            // heading), its sheeting toward the camera's side (Present keeps it so as the escort turns); as wide as
+            // the authority's board (2 x radius) and as tall as authored.
+            if (bBoard)
+            {
+                bBoardArt=true;
+                Accent->SetRelativeRotation(FRotator(0,LDCreationArtDetail::BoardFaceYaw(GetActorRotation().Yaw),0));
+                Accent->SetRelativeScale3D(FVector(1.,FMath::Max(double(Effect.RadiusCm)*2./LDCreationArtDetail::BoardMeshWidthCm,.2),1.));
+            }
+            else
+            {
+                Accent->SetRelativeRotation(FRotator::ZeroRotator);
+                Accent->SetRelativeScale3D(FVector(LDCreationArtDetail::StakeScale));
+            }
+            PaintSlot(*Accent,*Creation,bBoard ? TEXT("Accent") : TEXT("BannerCloth"),true);
+            PaintSlot(*Accent,*Creation,bBoard ? TEXT("Board") : TEXT("Stake"),false);
+            RefreshPaints();
         }
         Trail->SetVisibility(false,true);
         LayLine();
@@ -1566,6 +1598,25 @@ bool ALDObservedProjectileProxy::ReadFootprint(FLDCreationFootprint& Out) const
     return true;
 }
 
+bool ALDObservedProjectileProxy::ReadShownCreation(FLDShownCreation& Out) const
+{
+    using ELook=ELDObservedProjectileLook;
+    const bool bWall=ShownLook==ELook::BagWall, bBag=ShownLook==ELook::Bag, bLine=ShownLook==ELook::CordonTape;
+    const bool bTrap=ShownLook==ELook::FlyerArming || ShownLook==ELook::FlyerArmed;
+    if ((!bWall && !bBag && !bLine && !bTrap) || !bPlaced || IsHidden() || EndedAt>=0. || ShownRadius<0.f) { return false; }
+    const double Yaw=FMath::DegreesToRadians(double(GetActorRotation().Yaw));
+    Out.Look=ShownLook;
+    Out.Creation=ShownCreation;
+    Out.bOwn=bShownOwn;
+    Out.bStanding=!bWall || WarningAtServerSec<=PresentedAtServerSec;
+    Out.Centre=GetActorLocation()-FVector(0,0,LDProjectileProxyDetail::Lift);
+    Out.Along=FVector2D(FMath::Cos(Yaw),FMath::Sin(Yaw));
+    // A wall's published length holds its two end caps (the authority's (HalfLength + BodyRadius) x 2).
+    Out.HalfLengthCm=bWall ? FMath::Max(double(ShownLength)*.5-double(ShownRadius),0.) : bLine ? double(ShownLength)*.5 : 0.;
+    Out.RadiusCm=bTrap && ShownInnerRadius>0.f ? double(ShownInnerRadius) : double(ShownRadius);
+    return true;
+}
+
 void ALDObservedProjectileProxy::ReleaseGhost()
 {
     if (ACharacter* Body=Ghost.Get()) { Body->GetCapsuleComponent()->IgnoreActorWhenMoving(this,false); }
@@ -1612,8 +1663,8 @@ UInstancedStaticMeshComponent* ALDObservedProjectileProxy::PropPart(TObjectPtr<U
         Part->SetCastShadow(true);
         Part->RegisterComponent();
     }
-    if (Part->GetStaticMesh()!=Mesh) { Part->SetStaticMesh(Mesh); }
-    Part->EmptyOverrideMaterials();
+    // Its paint (PaintSlot's instances) stays while it shows the same mesh, so a line laid again as it moves makes none.
+    if (Part->GetStaticMesh()!=Mesh) { Part->SetStaticMesh(Mesh); Part->EmptyOverrideMaterials(); }
     Part->ClearInstances();
     Part->SetRelativeLocation(FVector::ZeroVector);
     Part->SetRelativeRotation(FRotator::ZeroRotator);
@@ -1627,6 +1678,43 @@ void ALDObservedProjectileProxy::HidePropArt()
     for (UInstancedStaticMeshComponent* Part : {PropArt.Get(),PropArtB.Get()})
     { if (IsValid(Part)) { Part->ClearInstances(); Part->SetVisibility(false); } }
     bWallArt=false;
+}
+
+UMaterialInstanceDynamic* ALDObservedProjectileProxy::PaintSlot(UMeshComponent& Part, const UStaticMesh& Mesh, const TCHAR* Name, bool bAccent)
+{
+    const int32 Index=LDCreationArtDetail::SlotOf(Mesh,Name);
+    UMaterialInterface* Parent=Index!=INDEX_NONE ? Mesh.GetMaterial(Index) : nullptr;
+    if (!Parent) { return nullptr; }
+    TObjectPtr<UMaterialInstanceDynamic>& Paint=SlotPaints.FindOrAdd(TObjectPtr<UMaterialInterface>(Parent));
+    if (!IsValid(Paint)) { Paint=UMaterialInstanceDynamic::Create(Parent,this); }
+    UMaterialInstanceDynamic* Made=Paint.Get();
+    if (!Made) { return nullptr; }
+    if (Part.GetMaterial(Index)!=Made) { Part.SetMaterial(Index,Made); }
+    if (bAccent) { AccentPaints.AddUnique(Made); }
+    else { SidePaints.AddUnique(Made); }
+    return Made;
+}
+
+void ALDObservedProjectileProxy::RefreshPaints()
+{
+    if (AccentPaints.IsEmpty() && SidePaints.IsEmpty()) { return; }
+    const FLinearColor Side=LDCreationArtDetail::SideInk(bShownOwn);
+    const bool bLink=ShownLook==ELDObservedProjectileLook::CordonTape && ShownCreation==uint8(LDObservation::CreationLinkLine);
+    const bool bBoard=ShownLook==ELDObservedProjectileLook::Bag && ShownCreation==uint8(LDObservation::CreationBoard);
+    const FLinearColor AccentInk=bLink ? LDCreationArtDetail::LinkInk : Side;
+    const FLinearColor AccentGlowInk=AccentInk*(bBoard ? LDCreationArtDetail::BoardGlow : LDCreationArtDetail::AccentGlow);
+    for (UMaterialInstanceDynamic* Paint : AccentPaints)
+    {
+        if (!IsValid(Paint)) { continue; }
+        Paint->SetVectorParameterValue(ULDArtCatalog::TintParameter,AccentInk.CopyWithNewOpacity(1.f));
+        Paint->SetVectorParameterValue(ULDArtCatalog::FlashParameter,AccentGlowInk.CopyWithNewOpacity(1.f));
+    }
+    for (UMaterialInstanceDynamic* Paint : SidePaints)
+    {
+        if (!IsValid(Paint)) { continue; }
+        Paint->SetVectorParameterValue(ULDArtCatalog::TintParameter,FLinearColor::White);
+        Paint->SetVectorParameterValue(ULDArtCatalog::FlashParameter,(Side*LDCreationArtDetail::SideTrimGlow).CopyWithNewOpacity(1.f));
+    }
 }
 
 UInstancedStaticMeshComponent* ALDObservedProjectileProxy::WallBody() const
@@ -1648,7 +1736,7 @@ void ALDObservedProjectileProxy::LayStrings()
     const FVector Way=GetActorForwardVector().GetSafeNormal2D();
     const double Half=double(ShownLength)*.5;
     // Each end on the ground under it; the tape hangs at the posts' clips (90 cm, 5.7 cm in from each post's centre), the rope
-    // at the stake's 100 cm lashing.
+    // at its ends' ties (below).
     FVector Ends[2]={LaidAt-Way*Half,LaidAt+Way*Half};
     for (FVector& End : Ends)
     {
@@ -1661,22 +1749,47 @@ void ALDObservedProjectileProxy::LayStrings()
     {
         for (const FVector& End : Ends) { Posts->AddInstance(FTransform(FRotator::ZeroRotator,Space.InverseTransformPosition(End))); }
     }
-    const double Hang=bLink ? 100. : 90., Inset=bLink ? 0. : 5.7;
-    const FVector From=Ends[0]+Way*Inset+FVector(0,0,Hang), To=Ends[1]-Way*Inset+FVector(0,0,Hang);
+    // A rope ties on at a stake's lashing (LDCreationArtDetail::StakeTie: the stake stands world-aligned, scaled) where a
+    // shown stake stands at its end, else 100 cm up (another creation of its owner, or the owner itself).
+    FVector Ties[2]={FVector(0,0,90.),FVector(0,0,90.)};
+    if (bLink)
+    {
+        Ties[0]=Ties[1]=FVector(0,0,100.);
+        for (TActorIterator<ALDObservedProjectileProxy> It(World); It; ++It)
+        {
+            FLDShownCreation Stake;
+            if (*It==this || !It->ReadShownCreation(Stake) || Stake.Look!=ELDObservedProjectileLook::Bag
+                || Stake.Creation!=uint8(LDObservation::CreationStake)) { continue; }
+            for (int32 Side=0; Side<2; ++Side)
+            { if (FVector::Dist2D(Stake.Centre,Ends[Side])<20.) { Ties[Side]=LDCreationArtDetail::StakeTie*LDCreationArtDetail::StakeScale; } }
+        }
+    }
+    const double Hang=FMath::Max(Ties[0].Z,Ties[1].Z), Inset=bLink ? 0. : 5.7;
+    const FVector From=Ends[0]+Way*Inset+Ties[0], To=Ends[1]-Way*Inset+Ties[1];
     const FVector Run=To-From;
     const double Length=Run.Size();
     UInstancedStaticMeshComponent* Line=PropPart(PropArt,Strip);
     if (Length<=1.) { return; }
+    // A tape's strip turns about its own length to face the gameplay camera (its 9 cm print reads from above whichever way
+    // it runs), drawn TapeFaceScale taller; a rope is round and only thicker.
+    const FVector Axis=Run/Length;
+    const FVector View=FRotator(LDCamera::Pitch,LDCamera::Yaw,0.f).Vector();
+    const FVector Toward=-(View-Axis*FVector::DotProduct(View,Axis));
+    const FQuat Turn=!bLink && !Toward.IsNearlyZero() ? FRotationMatrix::MakeFromXY(Axis,Toward).ToQuat() : Run.Rotation().Quaternion();
+    const FRotator Local=Space.InverseTransformRotation(Turn).Rotator();
+    const FVector PieceScale=bLink ? FVector(1.,LDCreationArtDetail::RopeThickScale,LDCreationArtDetail::RopeThickScale)
+        : FVector(1.,1.,LDCreationArtDetail::TapeFaceScale);
     // Tiled a metre at a time (stretching smears the print); only the last piece is shortened.
-    const FRotator Local=Space.InverseTransformRotation(Run.Rotation().Quaternion()).Rotator();
     const int32 Pieces=FMath::CeilToInt32(Length/100.);
     for (int32 Piece=0; Piece<Pieces; ++Piece)
     {
         const double PieceCm=FMath::Min(100.,Length-100.*Piece);
-        const FVector At=Space.InverseTransformPosition(From+Run/Length*(100.*Piece));
-        Line->AddInstance(FTransform(Local,At,FVector(PieceCm/100.,1.,1.)));
+        const FVector At=Space.InverseTransformPosition(From+Axis*(100.*Piece));
+        Line->AddInstance(FTransform(Local,At,FVector(PieceCm/100.,PieceScale.Y,PieceScale.Z)));
     }
-    if (bLink) { LDCreationArtDetail::TintSlot(*Line,*Strip,TEXT("Rope"),LDCreationArtDetail::LinkInk); }
+    if (bLink) { PaintSlot(*Line,*Strip,TEXT("Rope"),true); }
+    if (Posts) { PaintSlot(*Posts,*Post,TEXT("TapePost"),false); }
+    RefreshPaints();
 }
 
 void ALDObservedProjectileProxy::LayLine()
@@ -1733,7 +1846,9 @@ void ALDObservedProjectileProxy::LayLine()
                 Art->AddInstance(FTransform(FRotator::ZeroRotator,Space.InverseTransformPosition(Each)-FVector(0,0,1.),
                     FVector(ModuleCm/100.,double(ShownRadius)*2./60.,Height/122.5)));
             }
-            LDCreationArtDetail::TintSlot(*Art,*Barrier,TEXT("Accent"),LDCreationArtDetail::SideInk(bShownOwn));
+            PaintSlot(*Art,*Barrier,TEXT("Accent"),true);
+            PaintSlot(*Art,*Barrier,TEXT("Barrier"),false);
+            RefreshPaints();
             bWallArt=true;
             Shape->SetVisibility(false);
         }
@@ -1901,6 +2016,12 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
     }
     const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, PoseAt);
     SetActorLocationAndRotation(Pose.Location, FRotator(0, Pose.Yaw, 0));
+    // An escort board turning with its keeper keeps its sheeting toward the camera's side of its face line.
+    if (bBoardArt && ShownLook==ELDObservedProjectileLook::Bag && Accent->IsVisible())
+    {
+        const float FaceYaw=LDCreationArtDetail::BoardFaceYaw(Pose.Yaw);
+        if (FMath::Abs(FRotator::NormalizeAxis(Accent->GetRelativeRotation().Yaw-FaceYaw))>1.f) { Accent->SetRelativeRotation(FRotator(0,FaceYaw,0)); }
+    }
     PresentFuse(AtServerSec);
     PresentRise();
     // A tape or link line: laid again where it now stands (a lone stake's rope follows its owner), its strip unrolling from the
@@ -2270,7 +2391,9 @@ void ALDObservedProjectileProxy::PresentFlightTier(const FVector& At, double AtS
 
 void ALDObservedProjectileProxy::PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec)
 {
-    if (UsesSlateIndicator(Effect.Look) || bAreaWarning || Effect.Cue==0 || Effect.CueAgePlusOneMs==0) { return; }
+    // A tape or link line is drawn by the slate indicator and its props: its cues still play at the line.
+    const bool bLineCue=Effect.Look==ELDObservedProjectileLook::CordonTape && !LDMechanicFeel::Legacy();
+    if ((UsesSlateIndicator(Effect.Look) && !bLineCue) || bAreaWarning || Effect.Cue==0 || Effect.CueAgePlusOneMs==0) { return; }
     // Identity is the authority time of the cue: the same cue in later samples is the one already shown.
     const double At=SampledAtServerSec-double(Effect.CueAgePlusOneMs-1)/1000.;
     if (ShownCue==Effect.Cue && FMath::Abs(At-ShownCueAtServerSec)<.002) { return; }
@@ -2406,6 +2529,7 @@ void ALDObservedProjectileProxy::Park()
     if (IsValid(RiseArt)) { RiseArt->ClearInstances(); RiseArt->SetVisibility(false); }
     HidePropArt();
     SpringStartSec=-1.;
+    bBoardArt=false;
     bRiseDue=false;
     RiseStartSec=-1.;
     SinkStartSec=-1.;

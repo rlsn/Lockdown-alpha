@@ -63,6 +63,9 @@ namespace LDAimDecal
         float RadiusCm = 0.f;
         // Corridor: its length from At.
         float LengthCm = 0.f;
+        // Corridor: a placed footprint (a wall, a board's face, a tape, a relay's highlight): its rectangle runs exactly from At
+        // for LengthCm, without the aim corridor's gap at the caster.
+        bool bFlush = false;
         FLinearColor Ink = FLinearColor::White;
         // 1 a main mark; under .9 a secondary one (a fanned landing): dimmer, no tether.
         float Strength = 1.f;

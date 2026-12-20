@@ -875,6 +875,12 @@ struct FLDDemoGrammarParameters
     UPROPERTY() FLDDemoRational TrapLaunchCm;
     UPROPERTY() int64 TrapLaunchMs = 0;
     UPROPERTY() int64 DashWallStrikeADRatioBp = 0;
+    // A rising wall shoulders the bodies on its footprint clear over WallShoulderMs. A knock eases to KnockEndSpeedBp of its
+    // mean speed at its end. A board met within BoardEdgeOnBp of edge-on (|cos| of heading to face normal) sends a flight
+    // straight back.
+    UPROPERTY() int64 WallShoulderMs = 0;
+    UPROPERTY() int64 KnockEndSpeedBp = 0;
+    UPROPERTY() int64 BoardEdgeOnBp = 0;
 };
 
 USTRUCT()

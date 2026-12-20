@@ -1,8 +1,11 @@
 #include "Probes/LDAimCaptureProbe.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ScopeLock.h"
 #include "Character/LDBasketballAnimInstance.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
@@ -34,6 +37,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Probes/LDProbeReport.h"
+#include "Probes/LDNetCreationProbe.h"
 #include "UI/LDAimDecals.h"
 #include "UI/LDHUD.h"
 #include "UI/LDUIInks.h"
@@ -277,6 +281,9 @@ public:
         UE_LOG(LogTemp,Display,TEXT("LD_AIM_PHASE total_since_engine_start %.1fs"),FPlatformTime::Seconds()-GStartTime);
         if(StillHook.IsValid()){UGameViewportClient::OnScreenshotCaptured().Remove(StillHook);StillHook.Reset();}
         if(SyncLoadHook.IsValid()){FCoreDelegates::OnSyncLoadPackage.Remove(SyncLoadHook);SyncLoadHook.Reset();}
+        if(Tap){GLog->RemoveOutputDevice(Tap.Get());}
+        Watch=nullptr;
+        if(Owner.IsValid()){Unframe(*Owner);}
         if(Owner.IsValid()&&Owner->HUDUI){Owner->HUDUI->bDevQuietLane=false;}
         ULDBasketballAnimInstance::bDevSkipLocalOnlyClips=false;
         LDWorldLabels::bDevOwnAsThreat=false;
@@ -635,6 +642,242 @@ public:
         GoTo(PC,From+MechDir*Gap);
         return true;
     }
+    // ---- Clean field, framing and creation log evidence.
+    // Every cell starts on a clean field: every creation of the match ends (ALDCombatDirector::DevClearCreations), the framing
+    // camera is let go and the hand-laid marks are dropped, so nothing a cell left (a wall, a puddle, a flight) stands in the next.
+    FVector MechLaunch=FVector::ForwardVector, MechStand=FVector::ZeroVector, MechFace=FVector::ForwardVector;
+    FVector MechBoard=FVector::ZeroVector;
+    double MechRun=0.;
+    // The creation lines the combat log wrote (the own trap set off, the board's body rebound), gathered per cell.
+    struct FCreationLogTap final:FOutputDevice
+    {
+        FCriticalSection Lock;
+        TArray<FString> Lines;
+        virtual void Serialize(const TCHAR* Text,ELogVerbosity::Type,const FName&) override
+        {
+            if(!Text||(!FCString::Strstr(Text,TEXT("LD_COMBAT_TRAP_OWN_SETOFF"))&&!FCString::Strstr(Text,TEXT("LD_COMBAT_BOARD_REBOUND")))){return;}
+            FScopeLock Guard(&Lock);Lines.Add(Text);
+        }
+        TArray<FString> Take(){FScopeLock Guard(&Lock);TArray<FString> Out=MoveTemp(Lines);Lines.Reset();return Out;}
+    };
+    TUniquePtr<FCreationLogTap> Tap;
+    TArray<FString> CellLogLines;
+    void TakeLogLines(){if(Tap){CellLogLines.Append(Tap->Take());}}
+    int32 LogLines(const TCHAR* Needle) const
+    {
+        int32 Count=0;
+        for(const FString& Line:CellLogLines){Count+=Line.Contains(Needle)?1:0;}
+        return Count;
+    }
+    void LogFacts()
+    {
+        TakeLogLines();
+        Facts->SetStringField(Cell+TEXT("_log"),FString::Join(CellLogLines,TEXT(" | ")));
+    }
+    // A camera of the game's own look over Focus (Arm: the game's arm length, LDCamera::DefaultArmLength 2250; shorter is
+    // closer), held until the cell ends: a clip frames the whole moment instead of the own body's surroundings.
+    TWeakObjectPtr<ACameraActor> FrameCam;
+    void FrameOn(ALDPlayerController& PC,const FVector& Focus,float Arm)
+    {
+        UWorld* World=PC.GetWorld();
+        if(!World){return;}
+        ACameraActor* View=FrameCam.Get();
+        if(!View)
+        {
+            FActorSpawnParameters Spawn;Spawn.ObjectFlags|=RF_Transient;
+            View=World->SpawnActor<ACameraActor>(Spawn);
+            if(!View){return;}
+            // The live body's camera (its post process, the vision mist included), else the default one's.
+            const ALDCharacter* Self=SelfOf(PC);
+            const UCameraComponent* Game=Self&&Self->Camera?Self->Camera.Get():GetDefault<ALDCharacter>()->Camera.Get();
+            if(Game)
+            {
+                View->GetCameraComponent()->SetFieldOfView(Game->FieldOfView);
+                View->GetCameraComponent()->PostProcessSettings=Game->PostProcessSettings;
+                View->GetCameraComponent()->PostProcessBlendWeight=Game->PostProcessBlendWeight;
+            }
+            View->GetCameraComponent()->bConstrainAspectRatio=false;
+            FrameCam=View;
+        }
+        View->SetActorTransform(ALDCharacter::DefaultArmCameraPose(Focus,Arm));
+        PC.SetDevArtCaptureCamera(View);
+        PC.SetViewTarget(View);
+        Facts->SetStringField(Cell+TEXT("_frame"),FString::Printf(TEXT("focus=%s arm=%.0f"),*Focus.ToString(),Arm));
+    }
+    void Unframe(ALDPlayerController& PC)
+    {
+        if(ACameraActor* View=FrameCam.Get()){PC.SetDevArtCaptureCamera(nullptr);View->Destroy();}
+        FrameCam.Reset();
+    }
+    void ClearField(ALDPlayerController& PC,const FString& NextCell)
+    {
+        if(ALDCombatDirector* Combat=CombatOf(PC)){Facts->SetNumberField(NextCell+TEXT("_cleared"),Combat->DevClearCreations());}
+        Unframe(PC);
+        Watch=nullptr;
+        if(PC.HUDUI){PC.HUDUI->DevAimMarks.Reset();}
+        TakeLogLines();CellLogLines.Reset();
+    }
+    // Polled every probe tick until it returns true or WatchUntil passes (a moment no fixed settle can hit, such as a creation
+    // appearing at its cast's release).
+    TFunction<bool(ALDPlayerController&)> Watch;
+    double WatchUntil=0.;
+    // As soon as the own wall (bTape: tape) stands, every own creation passes to the camp member MechOther (else the nearest):
+    // the frames that follow show its rise or laying warning as another seat's.
+    void HandOnAppear(bool bTape)
+    {
+        Watch=[this,bTape](ALDPlayerController& PC)
+        {
+            ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);
+            ALDCharacter* Other=MechOther.IsValid()?MechOther.Get():NearestOther(PC);
+            if(!Combat||!Self||!Other){return true;}
+            FVector A,B;double Half=0.;bool bRisen=false;
+            if(!(bTape?Combat->DevOwnTape(*Self,A,B):Combat->DevOwnWall(*Self,A,B,Half,bRisen))){return false;}
+            Facts->SetNumberField(Cell+TEXT("_handed"),Combat->DevHandCreationsTo(*Self,*Other));
+            Facts->SetBoolField(Cell+TEXT("_handed_while_rising"),bTape||!bRisen);
+            return true;
+        };
+        WatchUntil=FPlatformTime::Seconds()+4.;
+    }
+    // Whether the point stands inside the frame (Margin: the share of the frame kept clear at each edge).
+    static bool InFrame(ALDPlayerController& PC,const FVector& Point,double Margin=.03)
+    {
+        int32 Width=0,Height=0;PC.GetViewportSize(Width,Height);
+        FVector2D Screen;
+        return Width>0&&Height>0&&PC.ProjectWorldLocationToScreen(Point,Screen,true)
+            &&Screen.X>=Margin*Width&&Screen.X<=(1.-Margin)*Width&&Screen.Y>=Margin*Height&&Screen.Y<=(1.-Margin)*Height;
+    }
+    // A camp member up the screen from the own body Gap cm away (the way between them open), the own body sent there: a tape
+    // laid half way runs across the screen with both posts in a gameplay frame.
+    bool FaceMemberUp(ALDPlayerController& PC,double Gap)
+    {
+        UWorld* World=PC.GetWorld();
+        if(!World){return false;}
+        static const int32 Tilts[]={0,1,-1,2,-2,3,-3};
+        for(ALDCharacter* Member:Others(PC))
+        {
+            const FVector From=FootOf(*Member);
+            for(const int32 Tilt:Tilts)
+            {
+                const FVector Way=(-ScreenUp(PC)).RotateAngleAxis(Tilt*15.,FVector::UpVector);
+                bool bGround=false;
+                if(ClearRun(*World,From,Way,Gap+120.,bGround)<Gap+120.||!bGround){continue;}
+                MechOther=Member;MechDir=Way;MechPoint=From+Way*Gap;
+                GoTo(PC,MechPoint);
+                return true;
+            }
+        }
+        return false;
+    }
+    // The spring trap's scene: a camp member with open ground 3.2 m along Way to the trap (no other body near it), the trap's
+    // launch way square to that with 7 m of open ground, and the own body standing 3.3 m back along the launch (the throw
+    // from it is the launch). MechOther, MechPoint (the trap), MechDir (the push), MechLaunch and MechStand.
+    bool FindTrapScene(ALDPlayerController& PC)
+    {
+        UWorld* World=PC.GetWorld();
+        if(!World){return false;}
+        for(ALDCharacter* Member:Others(PC))
+        {
+            const FVector From=FootOf(*Member);
+            for(int32 Turn=0;Turn<16;++Turn)
+            {
+                const FVector Way=ScreenRight(PC).RotateAngleAxis(Turn*22.5,FVector::UpVector);
+                bool bGround=false;
+                if(ClearRun(*World,From,Way,520.,bGround)<520.||!bGround){continue;}
+                const FVector TrapAt=From+Way*320.;
+                bool bClear=true;
+                for(ALDCharacter* Near:Others(PC))
+                {
+                    if(Near==Member){continue;}
+                    const FVector Foot=FootOf(*Near);
+                    if(FVector::Dist2D(Foot,TrapAt)<260.||FMath::PointDistToSegment(FVector(Foot.X,Foot.Y,0.),FVector(From.X,From.Y,0.),FVector(TrapAt.X,TrapAt.Y,0.))<150.)
+                    {bClear=false;break;}
+                }
+                if(!bClear){continue;}
+                for(const double Sign:{1.,-1.})
+                {
+                    const FVector Launch=FVector::CrossProduct(Way,FVector::UpVector)*Sign;
+                    bool bOut=false,bBack=false;
+                    if(ClearRun(*World,TrapAt,Launch,700.,bOut)<700.||!bOut||ClearRun(*World,TrapAt,-Launch,380.,bBack)<370.||!bBack){continue;}
+                    MechOther=Member;MechPoint=TrapAt;MechDir=Way;MechLaunch=Launch;MechStand=TrapAt-Launch*330.;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    // Two camp members 1.2-3.4 m apart with open ground on one side of them: a wall raised 95 cm off their line, along it, and
+    // the own body 4.2 m further out on that side (its throw square to the line lays the wall along it). MechOther and
+    // MechSecond, MechPoint (the wall), MechDir (the side, from the wall toward the own body) and MechStand.
+    bool FindConductScene(ALDPlayerController& PC)
+    {
+        UWorld* World=PC.GetWorld();
+        if(!World){return false;}
+        const TArray<ALDCharacter*> All=Others(PC);
+        for(ALDCharacter* First:All)
+        {
+            for(ALDCharacter* Second:All)
+            {
+                if(First==Second){continue;}
+                const FVector FromA=FootOf(*First),ToB=FootOf(*Second);
+                const double Gap=FVector::Dist2D(FromA,ToB);
+                if(Gap<120.||Gap>340.){continue;}
+                const FVector Way=FVector(ToB-FromA).GetSafeNormal2D();
+                const FVector Mid=(FromA+ToB)*.5;
+                for(const double Sign:{1.,-1.})
+                {
+                    const FVector Side=FVector::CrossProduct(Way,FVector::UpVector)*Sign;
+                    const FVector WallAt=Mid+Side*95.;
+                    bool bGround=false;
+                    if(ClearRun(*World,WallAt,Side,520.,bGround)<520.||!bGround){continue;}
+                    MechOther=First;MechSecond=Second;MechPoint=WallAt;MechDir=Side;MechStand=Mid+Side*(95.+420.);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    // The board's scene: a camp member 4.5 m from the own body's spot along an open way, the board to stand 1.2 m in front of
+    // the own body turned 40 degrees off the member, so the member pushed at the board strikes it at an angle and leaves it
+    // over open ground. MechOther, MechStand and MechFace (the way the board is to be set).
+    bool FindBoardScene(ALDPlayerController& PC)
+    {
+        UWorld* World=PC.GetWorld();
+        if(!World){return false;}
+        for(ALDCharacter* Member:Others(PC))
+        {
+            const FVector From=FootOf(*Member);
+            for(int32 Turn=0;Turn<16;++Turn)
+            {
+                const FVector Way=ScreenRight(PC).RotateAngleAxis(Turn*22.5,FVector::UpVector);
+                bool bGround=false;
+                if(ClearRun(*World,From,Way,560.,bGround)<560.||!bGround){continue;}
+                const FVector Stand=From+Way*450.;
+                for(const double Tilt:{40.,-40.})
+                {
+                    const FVector Face=(-Way).RotateAngleAxis(Tilt,FVector::UpVector);
+                    const FVector BoardAt=Stand+Face*120.;
+                    const FVector In=FVector(BoardAt-From).GetSafeNormal2D();
+                    const FVector Out=(In-2.*FVector::DotProduct(In,Face)*Face).GetSafeNormal2D();
+                    bool bOut=false;
+                    if(ClearRun(*World,BoardAt,Out,400.,bOut)<400.||!bOut){continue;}
+                    MechOther=Member;MechStand=Stand;MechFace=Face;MechDir=Way;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    // The own board as it stands (MechBoard, MechFace: its face normal); false when it is gone.
+    bool ReadBoard(ALDPlayerController& PC)
+    {
+        ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);
+        FVector Along=FVector::ZeroVector;
+        if(!Combat||!Self||!Combat->DevOwnBoard(*Self,MechBoard,Along)){return false;}
+        MechFace=FVector(-Along.Y,Along.X,0.).GetSafeNormal();
+        // The normal on the board's far side from its keeper (the side an incoming flight meets).
+        if(FVector::DotProduct(MechFace,FVector(MechBoard-Feet(PC)))<0.){MechFace=-MechFace;}
+        return !MechFace.IsNearlyZero();
+    }
     template<typename FAdd>
     void AddMechanicCells(const FAdd& Add,FString& Group)
     {
@@ -746,46 +989,59 @@ public:
             Check(Combat&&SelfOf(PC)&&Combat->DevStrikeCreations(*SelfOf(PC),MechPoint,120.,4000,Why),TEXT("the own body strikes the hostile wall"),Why);
 #endif
         });
-        // 5. A mine on empty ground 3.2 m from a camp member (no other body within 2.6 m of it or of the member's way to
-        // it), the own body off to the side; 0.8 s after it lands the member is shoved over it: placed, armed, the click,
-        // the quickening fuse and the blast in the middle of the frame.
+        // A wall another seat raises, as the others see its rise: handed to a camp member the moment it is laid (its rise
+        // warning then shows in the hostile tint), every frame of the rise recorded.
+        Group=TEXT("wall_enemy_rise");
+        Fresh();
+        Card(TEXT("build_wall"),0);
+        Wait(.3,[this](ALDPlayerController& PC){if(FindSpot(PC,0.,900.,false)){GoTo(PC,MechPoint);}MechOther=NearestOther(PC);});
+        Wait(1.,nullptr);
+        Clip(TEXT("m04_wall_enemy_rise"),14,[this](ALDPlayerController& PC)
+        {
+            if(!MechOther.IsValid()){SkipCell(TEXT("no camp member to hand the wall to"));return;}
+            MechPoint=Feet(PC)+ScreenUp(PC)*350.;HandOnAppear(false);
+            Aim(PC,MechPoint);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();
+        });
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();
+            const TSharedPtr<FJsonValue> Handed=Facts->TryGetField(Cell+TEXT("_handed"));
+            Check(Handed.IsValid()&&Handed->AsNumber()>0.,TEXT("the rising wall passes to a camp member"));
+        });
+        // 5. The spring trap (Mechanics phase 2): a camp member pushed 3.2 m over empty ground onto the
+        // trap, launched square to its push along the trap's arrow (the own throw), the framing camera over the trap and the
+        // launch so the armed plate with its arrow, the plate springing along the launch and the flying body all stay in frame.
         Group=TEXT("trap");
         Fresh();
         Card(TEXT("build_mine"),0);
         Wait(.3,[this](ALDPlayerController& PC)
         {
             PC.CancelArmedCombat();
-            UWorld* World=PC.GetWorld();
-            bool bFound=false;
-            for(ALDCharacter* Member:Others(PC))
-            {
-                const FVector From=FootOf(*Member);
-                for(int32 Turn=0;Turn<16&&!bFound;++Turn)
-                {
-                    const FVector Way=ScreenRight(PC).RotateAngleAxis(Turn*22.5,FVector::UpVector);
-                    bool bGround=false;
-                    if(!World||ClearRun(*World,From,Way,520.,bGround)<520.||!bGround){continue;}
-                    const FVector Drop=From+Way*320.;
-                    bool bClear=true;
-                    for(ALDCharacter* Near:Others(PC))
-                    {
-                        if(Near==Member){continue;}
-                        const FVector2D Foot2(FootOf(*Near).X,FootOf(*Near).Y);
-                        if(FVector2D::Distance(Foot2,FVector2D(Drop.X,Drop.Y))<260.
-                            ||FMath::PointDistToSegment(FVector(Foot2.X,Foot2.Y,0.),FVector(From.X,From.Y,0.),FVector(Drop.X,Drop.Y,0.))<150.)
-                        {bClear=false;break;}
-                    }
-                    if(bClear){MechOther=Member;MechPoint=Drop;MechDir=Way;bFound=true;}
-                }
-                if(bFound){break;}
-            }
-            if(!bFound){SkipCell(TEXT("no camp member with clear ground 3.2 m off"));return;}
-            GoTo(PC,MechPoint+FVector::CrossProduct(MechDir,FVector::UpVector)*330.);
+            if(!FindTrapScene(PC)){SkipCell(TEXT("no camp member with clear ground 3.2 m off and 7 m of launch"));return;}
+            GoTo(PC,MechStand);
         });
         Wait(1.,nullptr);
-        Wait(.25,[this](ALDPlayerController& PC){Aim(PC,MechPoint);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();});
-        Add(TEXT("m05_trap_placed.png"),.15,-1,[](ALDPlayerController& PC){PC.CancelArmedCombat();});
-        Add(TEXT("m05_trap_armed.png"),.6,-1,nullptr);
+        Wait(.25,[this](ALDPlayerController& PC)
+        {
+            FrameOn(PC,MechPoint+MechLaunch*180.,2050.f);
+            Aim(PC,MechPoint);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();
+        });
+        Add(TEXT("m05_trap_placed.png"),.2,-1,[](ALDPlayerController& PC){PC.CancelArmedCombat();});
+        Add(TEXT("m05_trap_armed.png"),.6,-1,[this](ALDPlayerController& PC)
+        {
+            ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);
+            FVector TrapCentre,Launch;bool bSprung=false;
+            const bool bThere=Combat&&Self&&Combat->DevOwnTrap(*Self,TrapCentre,Launch,bSprung);
+            Check(bThere&&!bSprung,TEXT("the own trap lies armed"));
+            if(bThere)
+            {
+                MechPoint=TrapCentre;
+                Facts->SetStringField(TEXT("trap_launch"),Launch.ToString());
+                Facts->SetNumberField(TEXT("trap_launch_vs_throw_deg"),FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+                    FVector::DotProduct(Launch.GetSafeNormal2D(),MechLaunch),-1.,1.))));
+                Check(InFrame(PC,TrapCentre,.08),TEXT("the armed trap stands in the frame"));
+            }
+        });
         Clip(TEXT("m05_trap_trip"),40,[this,Push](ALDPlayerController& PC)
         {
             ALDCharacter* Other=MechOther.Get();
@@ -793,11 +1049,49 @@ public:
             const FVector Way=FVector(MechPoint-FootOf(*Other)).GetSafeNormal2D();
             Push(PC,Other,SelfOf(PC),Way,FVector::Dist2D(MechPoint,FootOf(*Other))+60.,400,0);
         });
-        // 6. A tape laid across the same way, the member shoved over it.
+        Wait(.1,[this](ALDPlayerController& PC)
+        {
+            ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);
+            FVector TrapCentre,Launch;bool bSprung=false;
+            const bool bArmed=Combat&&Self&&Combat->DevOwnTrap(*Self,TrapCentre,Launch,bSprung)&&!bSprung;
+            Check(!bArmed,TEXT("the pushed member sets the own trap off"));
+        });
+        // 5b. The same trap as another seat's (enemy view): the own trap handed to a camp member once armed, then the own body,
+        // no longer peaceful, stepped onto it and launched along the hostile arrow.
+        Group=TEXT("trap_enemy");
+        Fresh();
+        Card(TEXT("build_mine"),0);
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();
+            if(!FindSpot(PC,0.,900.,false,true)){SkipCell(TEXT("no 9 m open run with nobody in the way"));return;}
+            GoTo(PC,MechPoint);MechOther=NearestOther(PC);
+        });
+        Wait(1.,nullptr);
+        Wait(.25,[this](ALDPlayerController& PC)
+        {
+            MechLaunch=MechDir;MechPoint=Feet(PC)+MechDir*330.;
+            Aim(PC,MechPoint);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();
+        });
+        Wait(.6,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();
+            ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);ALDCharacter* Other=MechOther.Get();
+            FVector TrapCentre,Launch;bool bSprung=false;
+            if(Combat&&Self&&Combat->DevOwnTrap(*Self,TrapCentre,Launch,bSprung)){MechPoint=TrapCentre;}
+            Check(Combat&&Self&&Other&&Combat->DevHandCreationsTo(*Self,*Other)>0,TEXT("the armed trap passes to a camp member"));
+            FrameOn(PC,MechPoint+MechLaunch*150.,2050.f);
+        });
+        Add(TEXT("m05_trap_enemy_armed.png"),.5,-1,nullptr);
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetPeaceful,0);});
+        Clip(TEXT("m05_trap_enemy_trip"),36,[this](ALDPlayerController& PC){GoTo(PC,MechPoint);});
+        Wait(.4,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetPeaceful,1);});
+        // 6. A tape laid across the screen half way to a camp member up the screen (both posts in the gameplay frame), the
+        // member shoved down over it.
         Group=TEXT("tape");
         Fresh();
         Card(TEXT("build_tape"),0);
-        Wait(.3,[this](ALDPlayerController& PC){PC.CancelArmedCombat();if(!FaceMember(PC,500.)){SkipCell(TEXT("no other body in the room"));}});
+        Wait(.3,[this](ALDPlayerController& PC){PC.CancelArmedCombat();if(!FaceMemberUp(PC,500.)){SkipCell(TEXT("no camp member with 6 m of open ground below it"));}});
         Wait(1.,nullptr);
         Clip(TEXT("m06_tape_lay"),10,[this](ALDPlayerController& PC)
         {
@@ -807,7 +1101,19 @@ public:
             MechPoint=Feet(PC)+MechDir*FMath::Min(250.,FVector::Dist2D(FootOf(*Other),Feet(PC))*.5);
             Aim(PC,MechPoint);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();
         });
-        Wait(.4,[](ALDPlayerController& PC){PC.CancelArmedCombat();});
+        Wait(.4,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();
+            ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);
+            FVector PostA,PostB;
+            const bool bLaid=Combat&&Self&&Combat->DevOwnTape(*Self,PostA,PostB);
+            Check(bLaid,TEXT("the own tape is laid"));
+            if(bLaid)
+            {
+                Facts->SetStringField(TEXT("tape_posts"),PostA.ToString()+TEXT(" | ")+PostB.ToString());
+                Check(InFrame(PC,PostA+FVector(0,0,60.))&&InFrame(PC,PostB+FVector(0,0,60.)),TEXT("both tape posts stand in the gameplay frame"));
+            }
+        });
         Clip(TEXT("m06_tape_trip"),20,[this,Push](ALDPlayerController& PC)
         {
             ALDCharacter* Other=MechOther.Get();
@@ -815,17 +1121,51 @@ public:
             const FVector Way=FVector(MechPoint-FootOf(*Other)).GetSafeNormal2D();
             Push(PC,Other,SelfOf(PC),Way,FVector::Dist2D(MechPoint,FootOf(*Other))+90.,400,0);
         });
-        // 7. A wall, then a stake of a later release linked to it (the violet link line).
+        // 6b. The tape as another seat lays it (enemy view): handed to the camp member the moment it is laid, its laying
+        // warning in the hostile tint.
+        Group=TEXT("tape_enemy");
+        Fresh();
+        Card(TEXT("build_tape"),0);
+        Wait(.3,[this](ALDPlayerController& PC){PC.CancelArmedCombat();if(!FaceMemberUp(PC,500.)){SkipCell(TEXT("no camp member with 6 m of open ground below it"));}});
+        Wait(1.,nullptr);
+        Clip(TEXT("m06_tape_enemy_lay"),12,[this](ALDPlayerController& PC)
+        {
+            ALDCharacter* Other=MechOther.Get();
+            if(!Other){return;}
+            MechDir=FVector(FootOf(*Other)-Feet(PC)).GetSafeNormal2D();
+            MechPoint=Feet(PC)+MechDir*FMath::Min(250.,FVector::Dist2D(FootOf(*Other),Feet(PC))*.5);
+            HandOnAppear(true);
+            Aim(PC,MechPoint);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();
+        });
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();
+            const TSharedPtr<FJsonValue> Handed=Facts->TryGetField(Cell+TEXT("_handed"));
+            Check(Handed.IsValid()&&Handed->AsNumber()>0.,TEXT("the laid tape passes to a camp member"));
+        });
+        // 7. A wall, then a stake of a later release linked to it (the violet link line); then the stake and line close up,
+        // own, and once more handed to a camp member (the hostile pennants).
         Group=TEXT("stake_link");
         Fresh();
         Card(TEXT("build_wall"),0);
         Card(TEXT("build_gang"),0);
-        Wait(.3,[this](ALDPlayerController& PC){if(FindSpot(PC,0.,900.,false)){GoTo(PC,MechPoint);}});
+        Wait(.3,[this](ALDPlayerController& PC){if(FindSpot(PC,0.,900.,false)){GoTo(PC,MechPoint);}MechOther=NearestOther(PC);});
         Wait(1.,nullptr);
         Wait(.6,[](ALDPlayerController& PC){Aim(PC,Feet(PC)+ScreenUp(PC)*300.-ScreenRight(PC)*200.);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();});
-        Clip(TEXT("m07_stake_link"),10,[](ALDPlayerController& PC)
-        {PC.CancelArmedCombat();Aim(PC,Feet(PC)+ScreenUp(PC)*300.+ScreenRight(PC)*250.);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();});
-        // 8. A chain (传染) from the own E onto camp members, in each element (electric keeps its own arc).
+        Clip(TEXT("m07_stake_link"),10,[this](ALDPlayerController& PC)
+        {
+            MechPoint=Feet(PC)+ScreenUp(PC)*300.+ScreenRight(PC)*25.;
+            PC.CancelArmedCombat();Aim(PC,Feet(PC)+ScreenUp(PC)*300.+ScreenRight(PC)*250.);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();
+        });
+        Add(TEXT("m07_stake_own.png"),.5,-1,[this](ALDPlayerController& PC){PC.CancelArmedCombat();FrameOn(PC,MechPoint,1500.f);});
+        Wait(.1,[this](ALDPlayerController& PC)
+        {
+            ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);ALDCharacter* Other=MechOther.Get();
+            Check(Combat&&Self&&Other&&Combat->DevHandCreationsTo(*Self,*Other)>0,TEXT("the stake and wall pass to a camp member"));
+        });
+        Add(TEXT("m07_stake_enemy.png"),.5,-1,nullptr);
+        // 8. A chain (传染) from the own E onto camp members, in each element (electric keeps its own arc); the plain chain
+        // close up.
         struct FInk{const TCHAR* Name;const TCHAR* Card;};
         // Water first: the later cells' blasts can leave a member dead, and water's link needs both alive.
         static const FInk Inks[]={{TEXT("water"),TEXT("build_soak")},{TEXT("plain"),nullptr},{TEXT("fire"),TEXT("build_blaze")},
@@ -833,6 +1173,7 @@ public:
         for(const FInk& Ink:Inks)
         {
             Group=FString(TEXT("chain_"))+Ink.Name;
+            const bool bZoom=Ink.Card==nullptr;
             Fresh();
             Card(TEXT("build_contagion"),2);
             if(Ink.Card){Card(Ink.Card,2);}
@@ -841,6 +1182,7 @@ public:
             Wait(.3,[this](ALDPlayerController& PC)
             {
                 PC.CancelArmedCombat();
+                MechSecond.Reset();
                 if(!FindMemberPair(PC)){SkipCell(TEXT("no two camp members 1.5-5 m apart"));return;}
                 for(ALDCharacter* Member:Others(PC))
                 {
@@ -858,15 +1200,21 @@ public:
                 const double Gap=FVector::Dist2D(FootOf(*First),FootOf(*Second));
                 if(Gap<400.){Push(PC,Second,SelfOf(PC),FVector(FootOf(*Second)-FootOf(*First)).GetSafeNormal2D(),430.-Gap,250,0);}
             });
-            Clip(FString::Printf(TEXT("m08_chain_%s"),Ink.Name),36,[this](ALDPlayerController& PC)
+            Clip(FString::Printf(TEXT("m08_chain_%s"),Ink.Name),36,[this,bZoom](ALDPlayerController& PC)
             {
                 ALDCharacter* Other=MechOther.Get();
                 if(!Other){return;}
+                if(bZoom)
+                {
+                    const ALDCharacter* Second=MechSecond.Get();
+                    FrameOn(PC,Second?(FootOf(*Other)+FootOf(*Second))*.5:FootOf(*Other),1500.f);
+                }
                 Aim(PC,FootOf(*Other));
                 PC.ActivateCombatEntry(ELDCombatEntry::E);PC.ConfirmArmedCombat();
             });
         }
-        // 9. Flights: 弹弹乐 off a wall 4-9 m away, 回旋镖 out and back, an enemy flight sent back by the own board.
+        // 9. Flights: 弹弹乐 off the map's own geometry 3.5-6.5 m away (framed over the way out and back), 回旋镖 out and back,
+        // an enemy flight sent back by the own board.
         Group=TEXT("flight_bounce");
         Fresh();
         // E as the directional flight (an earlier cell may have left it locked or thrown: then it never flies, the cell's
@@ -875,10 +1223,20 @@ public:
         Card(TEXT("build_bouncy"),2);
         // The wall inside E's 8 m reach less its 55 cm radius (a wall 8-9 m off was past the flight's end: the phase 1 cell's
         // flight ran out before it ever met the wall).
-        Wait(.3,[this](ALDPlayerController& PC){if(!FindSpot(PC,350.,650.,true,true)){SkipCell(TEXT("no wall 3.5-6.5 m off with nobody in the way"));return;}GoTo(PC,MechPoint);});
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            if(!FindSpot(PC,350.,650.,true,true)){SkipCell(TEXT("no wall 3.5-6.5 m off with nobody in the way"));return;}
+            bool bGround=false;
+            MechRun=PC.GetWorld()?ClearRun(*PC.GetWorld(),MechPoint,MechDir,850.,bGround):500.;
+            GoTo(PC,MechPoint);
+        });
         Wait(1.,nullptr);
-        Clip(TEXT("m09_flight_bounce"),16,[this](ALDPlayerController& PC)
-        {Aim(PC,Feet(PC)+MechDir*800.);PC.ActivateCombatEntry(ELDCombatEntry::E);PC.ConfirmArmedCombat();});
+        Clip(TEXT("m09_flight_bounce"),20,[this](ALDPlayerController& PC)
+        {
+            Facts->SetNumberField(TEXT("flight_bounce_wall_cm"),MechRun);
+            FrameOn(PC,Feet(PC)+MechDir*(MechRun*.55),1850.f);
+            Aim(PC,Feet(PC)+MechDir*800.);PC.ActivateCombatEntry(ELDCombatEntry::E);PC.ConfirmArmedCombat();
+        });
         // 9b. Mechanics phase 2: a bouncy flight off the own wall (every wall turns it).
         Group=TEXT("bounce_wall");
         Fresh();
@@ -900,18 +1258,59 @@ public:
         Wait(1.,nullptr);
         Clip(TEXT("m10_flight_return"),26,[this](ALDPlayerController& PC)
         {Aim(PC,Feet(PC)+MechDir*900.);PC.ActivateCombatEntry(ELDCombatEntry::E);PC.ConfirmArmedCombat();});
+        // 11. The own board (反弹板) set 40 degrees off a camp member: an enemy flight comes in 35 degrees off its face and
+        // mirrors off it as the own one, then the member is pushed at the board and mirrors off it too (an angled strip, framed
+        // over the board).
         Group=TEXT("board_reflect");
         Fresh();
         Card(TEXT("build_escort"),1);
-        Wait(.3,[this](ALDPlayerController& PC){if(FindSpot(PC,0.,900.,false)){GoTo(PC,MechPoint);}});
+        Wait(.3,[this](ALDPlayerController& PC){PC.CancelArmedCombat();if(!FindBoardScene(PC)){SkipCell(TEXT("no camp member with open ground round the board"));return;}GoTo(PC,MechStand);});
         Wait(1.,nullptr);
-        Wait(.5,[](ALDPlayerController& PC){PC.CancelArmedCombat();PC.PressSkill(ELDCombatEntry::W);});
-        Clip(TEXT("m11_board_reflect"),18,[this](ALDPlayerController& PC)
+        Wait(.3,[this](ALDPlayerController& PC){Aim(PC,Feet(PC)+MechFace*300.);PC.PressSkill(ELDCombatEntry::W);});
+        Wait(.3,[this](ALDPlayerController& PC)
         {
-#if WITH_DEV_AUTOMATION_TESTS
-            FString Why;ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Other=NearestOther(PC);
-            Check(Combat&&Other&&SelfOf(PC)&&Combat->DevLaunchFlightAtBoard(*Other,*SelfOf(PC),Why),TEXT("a flight comes at the own board"),Why);
-#endif
+            Check(ReadBoard(PC),TEXT("the own board stands"));
+            Facts->SetStringField(TEXT("board_own"),MechBoard.ToString()+TEXT(" normal ")+MechFace.ToString());
+            FrameOn(PC,MechBoard+MechFace*120.,1750.f);
+        });
+        Clip(TEXT("m11_board_reflect"),14,[this](ALDPlayerController& PC)
+        {
+            FString Why;ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Other=MechOther.IsValid()?MechOther.Get():NearestOther(PC);
+            FVector Way=FVector::ZeroVector;
+            Check(Combat&&Other&&SelfOf(PC)&&Combat->DevLaunchFlightAtBoard(*Other,*SelfOf(PC),Why,35.,&Way),TEXT("a flight comes at the own board at an angle"),Why);
+            Facts->SetNumberField(TEXT("board_flight_incidence_deg"),FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FMath::Abs(FVector::DotProduct(Way,MechFace)),0.,1.))));
+        });
+        Clip(TEXT("m11_board_body"),16,[this,Push](ALDPlayerController& PC)
+        {
+            ALDCharacter* Other=MechOther.Get();
+            if(!Other){return;}
+            const FVector Way=FVector(MechBoard-FootOf(*Other)).GetSafeNormal2D();
+            Facts->SetNumberField(TEXT("board_body_incidence_deg"),FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FMath::Abs(FVector::DotProduct(Way,MechFace)),0.,1.))));
+            Push(PC,Other,SelfOf(PC),Way,FVector::Dist2D(MechBoard,FootOf(*Other))+120.,450,0);
+        });
+        Wait(.2,[this](ALDPlayerController& PC)
+        {
+            LogFacts();
+            Check(LogLines(TEXT("LD_COMBAT_BOARD_REBOUND"))>0,TEXT("the pushed member mirrors off the own board"));
+        });
+        // 11b. A board another seat stands (enemy view): the own board handed to a camp member, the own flight mirrored off it.
+        Group=TEXT("board_enemy");
+        Fresh();
+        Card(TEXT("build_escort"),1);
+        Wait(.3,[this](ALDPlayerController& PC){PC.CancelArmedCombat();if(!FindBoardScene(PC)){SkipCell(TEXT("no camp member with open ground round the board"));return;}GoTo(PC,MechStand);});
+        Wait(1.,nullptr);
+        Wait(.3,[this](ALDPlayerController& PC){Aim(PC,Feet(PC)+MechFace*300.);PC.PressSkill(ELDCombatEntry::W);});
+        Wait(.3,[this](ALDPlayerController& PC)
+        {
+            Check(ReadBoard(PC),TEXT("the own board stands"));
+            ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Self=SelfOf(PC);ALDCharacter* Other=MechOther.Get();
+            Check(Combat&&Self&&Other&&Combat->DevHandCreationsTo(*Self,*Other)>0,TEXT("the board passes to a camp member"));
+            FrameOn(PC,MechBoard+MechFace*120.,1750.f);
+        });
+        Clip(TEXT("m11_board_enemy"),14,[this](ALDPlayerController& PC)
+        {
+            FString Why;ALDCombatDirector* Combat=CombatOf(PC);ALDCharacter* Other=MechOther.Get();
+            Check(Combat&&Other&&SelfOf(PC)&&Combat->DevLaunchFlightAtBoard(*SelfOf(PC),*Other,Why,35.),TEXT("the own flight comes at the hostile board"),Why);
         });
         Wait(.3,[](ALDPlayerController& PC){PC.CancelArmedCombat();Dev(PC,ELDDevTestOp::ClearCards,0);});
     }
@@ -932,6 +1331,8 @@ public:
         FShot& Next=Plan[Shot];
         if(Step==0)
         {
+            // Every cell starts on a clean field.
+            if(!Next.Cell.IsEmpty()&&Next.Cell!=Cell){ClearField(PC,Next.Cell);}
             BeginCell(Next.Cell);
             if(Next.Setup&&!CellSkipped()){Next.Setup(PC);}
             Due=Now+Next.Settle;Step=1;return true;
@@ -1061,7 +1462,26 @@ public:
         Group=TEXT("objectives");
         Add(TEXT("13_Airdrop_And_Circle.png"),1.,-1,[this](ALDPlayerController& PC){ShowCone(PC,false);ShowObjectives(PC,true);});
         Add(TEXT(""),.1,-1,[this](ALDPlayerController& PC){ShowObjectives(PC,false);});
+        const int32 BeforeMechanics=Plan.Num();
         AddMechanicCells(Add,Group);
+        // After the mechanics cells the build, the E skill, the peace and the street spot are put back as the setup left them
+        // (Q's 天女散花, W's 护身), on a clean field, so the sequences that follow see what they always saw.
+        if(Plan.Num()>BeforeMechanics)
+        {
+            const auto Restore=[this](double Settle,TFunction<void(ALDPlayerController&)> Do)
+            {FShot& Each=Plan.AddDefaulted_GetRef();Each.Settle=Settle;Each.Setup=MoveTemp(Do);};
+            Restore(.35,[this](ALDPlayerController& PC){ClearField(PC,TEXT("restore"));PC.CancelArmedCombat();Dev(PC,ELDDevTestOp::ClearCards,0);});
+            Restore(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetSkill,0,FName(TEXT("craft_e_directional")),2);});
+            Restore(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::InstallCard,0,FName(TEXT("build_fan_shot")),0);});
+            Restore(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::InstallCard,0,FName(TEXT("build_guard")),1);});
+            Restore(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetPeaceful,1);});
+            Restore(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::RefillResources,0);});
+            Restore(1.,[](ALDPlayerController& PC)
+            {
+                ELDGrowthReason Reason=ELDGrowthReason::None;
+                PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,FVector(-6655.5,2419.2,1400.));
+            });
+        }
         // Every cell leaves the aim as it found it.
         if(!Plan.IsEmpty()){FShot& Last=Plan.AddDefaulted_GetRef();Last.Settle=.1;Last.Setup=[](ALDPlayerController& PC){PC.CancelArmedCombat();ShowCone(PC,false);if(PC.HUDUI){PC.HUDUI->DevAimMarks.Reset();}};}
     }
@@ -1103,6 +1523,17 @@ public:
         if(Found.Num()>=1){KillProxy=Found[0].Value;KillAt=Found[0].Value->GetActorLocation();}
         if(Found.Num()>=2){OverHandle=Found[1].Value->ObservedHandle;OverEpoch=Found[1].Value->ObservedEpoch;OverAt=Found[1].Value->GetActorLocation();}
     }
+    enum class EAimPlace:uint8{Open,Wall,Knock};
+    struct FAimShape{const TCHAR* CellName;const TCHAR* Still;ELDCombatEntry Entry;uint8 Slot;const TCHAR* CardId;EAimPlace Place;};
+    static TConstArrayView<FAimShape> AimShapes()
+    {
+        static const FAimShape List[]={
+            {TEXT("aim_board"),TEXT("30_Aim_Board.png"),ELDCombatEntry::E,2,TEXT("build_escort"),EAimPlace::Open},
+            {TEXT("aim_bounce"),TEXT("31_Aim_Bounce.png"),ELDCombatEntry::E,2,TEXT("build_bouncy"),EAimPlace::Wall},
+            {TEXT("aim_knock"),TEXT("32_Aim_Knock.png"),ELDCombatEntry::E,2,TEXT("build_heavy"),EAimPlace::Knock},
+            {TEXT("aim_trap"),TEXT("33_Aim_Trap.png"),ELDCombatEntry::Q,0,TEXT("build_mine"),EAimPlace::Open}};
+        return List;
+    }
     void BuildTailPlan()
     {
         Plan.Reset();
@@ -1115,6 +1546,7 @@ public:
         static const FElementShot Elements[]={{TEXT("fire"),TEXT("build_blaze")},{TEXT("shock"),TEXT("build_spark")},{TEXT("chill"),TEXT("build_frost")},
             {TEXT("rot"),TEXT("build_rot")},{TEXT("water"),TEXT("build_soak")}};
         bool bAny=Wanted(TEXT("icons"))||Wanted(TEXT("reaction_fog"))||Wanted(TEXT("reaction_overload"));
+        for(const FAimShape& Shape:AimShapes()){bAny|=Wanted(Shape.CellName);}
         for(const FElementShot& Element:Elements){bAny|=Wanted(FString(TEXT("element_"))+Element.Name);}
         if(!bAny){return;}
         // The field's countdown held while these run (the sequences leave little of it), let go at the end.
@@ -1200,6 +1632,50 @@ public:
                 }
                 PC.CancelArmedCombat();
             });
+        }
+        // The creation aim shapes, a still each with the aim up (part of CaptureAimPreview.ps1 -Smoke): the
+        // board's face line and normal tick (E with 反弹板), the bouncing flight's reflected path off the map's geometry (E with
+        // 弹弹乐), a push's end point and wall-hit marker on a camp member before a wall (E with 重击), the trap's ring and
+        // launch arrow (Q with 弹簧陷阱). They run after every
+        // other smoke cell, so their casts, cards and spots never reach an accepted still before them; each starts from the
+        // sunlit street spot on a clean field.
+        for(const FAimShape& Shape:AimShapes())
+        {
+            Group=Shape.CellName;
+            if(!Wanted(Group)){continue;}
+            const FAimShape Each=Shape;
+            Add(FString(),.35,-1,[](ALDPlayerController& PC){PC.CancelArmedCombat();Dev(PC,ELDDevTestOp::ClearCards,0);});
+            Add(FString(),.35,-1,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::RefillResources,0);});
+            Add(FString(),.35,-1,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetSkill,0,FName(TEXT("craft_e_directional")),2);});
+            if(Each.CardId){Add(FString(),.35,-1,[Each](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::InstallCard,0,FName(Each.CardId),Each.Slot);});}
+            Add(FString(),1.,-1,[](ALDPlayerController& PC)
+            {
+                ELDGrowthReason Reason=ELDGrowthReason::None;
+                PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,FVector(-6655.5,2419.2,1400.));
+            });
+            Add(FString(),1.,-1,[this,Each](ALDPlayerController& PC)
+            {
+                bool bFound=false;
+                if(Each.Place==EAimPlace::Knock)
+                {
+                    bFound=FindMemberRun(PC,120.,320.,true);
+                    if(bFound){GoTo(PC,MechPoint-MechDir*380.);}
+                }
+                else
+                {
+                    bFound=Each.Place==EAimPlace::Wall?FindSpot(PC,350.,650.,true,true):FindSpot(PC,0.,900.,false,true);
+                    if(bFound){GoTo(PC,MechPoint);}
+                }
+                if(!bFound){SkipCell(TEXT("no spot for the aim shape near the street"));}
+            });
+            Add(Each.Still,.7,1,[this,Each](ALDPlayerController& PC)
+            {
+                const ALDCharacter* Member=MechOther.Get();
+                const FVector Target=Each.Place==EAimPlace::Knock&&Member?FootOf(*Member)
+                    :Feet(PC)+MechDir*(Each.Place==EAimPlace::Wall?800.:400.);
+                Aim(PC,Target);PC.ActivateCombatEntry(Each.Entry);
+            });
+            Add(FString(),.1,-1,[](ALDPlayerController& PC){PC.CancelArmedCombat();});
         }
         Group.Reset();
         Add(FString(),.2,-1,[this](ALDPlayerController& PC){Check(Dev(PC,ELDDevTestOp::SetCountdownPaused,0),TEXT("The field countdown runs again"));});
@@ -1348,6 +1824,8 @@ public:
         if(SeqFrame<0&&Step==0&&!bSeqSwapped)
         {
             if(!Wanted(Name)){++Seq;return true;}
+            // A clean field (nothing stands before a sequence's first cast, so its look is unchanged).
+            ClearField(PC,Name);
             BeginCell(Name);
         }
         if(SeqFrame<0)
@@ -1727,6 +2205,7 @@ public:
         ALDGameState* GS=World?World->GetGameState<ALDGameState>():nullptr;
         if(!PC||!GS||!PC->GetLocalPlayer()){return true;}
         const FLDPublicMatchView& Match=GS->PublicMatch;
+        if(Watch&&(Watch(*PC)||Now>WatchUntil)){Watch=nullptr;}
         if(bFirstTick)
         {
             // Engine start to the first ticked frame with a local player: the boot floor every capture pays.
@@ -1910,6 +2389,9 @@ public:
 
 void StartAimCaptureProbe(ALDPlayerController& PC)
 {
+    // The creations' network proof starts here too (it has its own switch, -LDNetCreationProbe): BeginPlay's DEV hook list
+    // lives outside the probe files.
+    StartNetCreationProbe(PC);
     if(!FParse::Param(FCommandLine::Get(),TEXT("LDAimCaptureProbe"))||!PC.GetLocalPlayer()||!PC.HasAuthority()){return;}
     auto Probe=MakeShared<FAimCaptureProbe>();Probe->Owner=&PC;
     Probe->bReview=FParse::Param(FCommandLine::Get(),TEXT("LDAimCaptureReview"));
@@ -1930,6 +2412,9 @@ void StartAimCaptureProbe(ALDPlayerController& PC)
     FParse::Value(FCommandLine::Get(),TEXT("LDAimCaptureRef="),Probe->PerfRef);
     FParse::Value(FCommandLine::Get(),TEXT("LDAimCaptureLobbyWait="),Probe->LobbyWait);
     Probe->LobbyWait=FMath::Clamp(Probe->LobbyWait,.3,600.);
+    // The board and trap cells read the combat log's creation lines.
+    Probe->Tap=MakeUnique<FAimCaptureProbe::FCreationLogTap>();
+    GLog->AddOutputDevice(Probe->Tap.Get());
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float Delta){return Probe->Tick(Delta);}));
 }
 }

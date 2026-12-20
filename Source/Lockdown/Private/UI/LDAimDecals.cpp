@@ -587,6 +587,13 @@ bool ALDAimDecalsActor::Present(TConstArrayView<LDAimDecal::FMark> Marks, float 
             // The prototype's corridor starts 44 px out from the caster; its x runs from the caster.
             Piece.LengthCm = FMath::Max(Mark.LengthCm, float(60. * Px));
             Piece.WidthCm = Mark.RadiusCm;
+            if (Mark.bFlush)
+            {
+                // A footprint starts where it stands: the prototype's 44 px gap is moved back behind At.
+                const double GapCm = 44. * Px;
+                Piece.Centre = Mark.At - Ahead * GapCm;
+                Piece.LengthCm = float(double(Mark.LengthCm) + GapCm);
+            }
             break;
         }
         case EKind::Lock:

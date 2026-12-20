@@ -1086,7 +1086,7 @@ bool FLDKnockHardStopCurveTest::RunTest(const FString& Parameters)
             LDDashCurve::KnockProgress(0., Ratio) == 0. && FMath::IsNearlyEqual(LDDashCurve::KnockProgress(1., Ratio), 1., 1e-9));
         bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: never backwards"), Ratio), bMonotonic);
         bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: still moving at its end (%.3f x mean)"), Ratio, EndSpeed),
-            FMath::IsNearlyEqual(EndSpeed, LDDashCurve::KnockEndSpeedRatio, 1e-2));
+            FMath::IsNearlyEqual(EndSpeed, LDDashCurve::KnockEndSpeedRatio(), 1e-2));
         bool bInverts = true;
         for (const double Share : {.1, .35, .6, .9})
         {

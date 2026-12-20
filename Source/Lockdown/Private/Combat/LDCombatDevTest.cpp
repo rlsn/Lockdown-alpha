@@ -426,7 +426,8 @@ bool ALDCombatDirector::DevKnockback(ALDCharacter& Victim, ALDCharacter& Holder,
     return ApplyKnockback(Victim,*Body,Hit,Mode->GetAuthorityNowMs(),bApplied,Error);
 }
 
-bool ALDCombatDirector::DevStrikeCreations(ALDCharacter& By, const FVector& At, double RadiusCm, int64 DamageP2, FString& Error)
+bool ALDCombatDirector::DevStrikeCreations(ALDCharacter& By, const FVector& At, double RadiusCm, int64 DamageP2, FString& Error,
+    uint8 Element)
 {
     const FLDBodyCombatState* Striker=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&By));
     const ALDGameMode* Mode=Core();
@@ -440,10 +441,15 @@ bool ALDCombatDirector::DevStrikeCreations(ALDCharacter& By, const FVector& At, 
     Hit.HitClass=ELDCombatHitClass::Ability;
     Hit.Source={ELDCombatSourceKind::Learned,FName(TEXT("craft_q_ground"))};
     Hit.BaseP2=DamageP2;
+    // The strike's element, as a skill of that element would carry it (fire as one burn layer).
+    if (Element==uint8(ELDCombatElement::Fire)) { Hit.BurnStacks=1; }
+    else if (Element>uint8(ELDCombatElement::Fire) && Element<LDCombatElementCount)
+    { Hit.NativeElements|=LDCombatElements::Bit(static_cast<ELDCombatElement>(Element)); }
     return HitBagsInCircle(At,RadiusCm,Hit,Mode->GetAuthorityNowMs(),Error);
 }
 
-bool ALDCombatDirector::DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharacter& BoardOwner, FString& Error)
+bool ALDCombatDirector::DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharacter& BoardOwner, FString& Error, double AngleDeg,
+    FVector* OutWay)
 {
     const FLDBodyCombatState* From=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&Shooter));
     const FLDBodyCombatState* Keeper=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&BoardOwner));
@@ -459,7 +465,10 @@ bool ALDCombatDirector::DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharact
     FCollisionQueryParams Query(SCENE_QUERY_STAT(LDDevBoardFlight),false);
     FVector Origin=FVector::ZeroVector;
     bool bClear=false;
-    for (const double Turn : {0.,30.,-30.,60.,-60.})
+    // Head-on first by default; an angled shot tries its angle on either side, then a little more and less.
+    const TArray<double> Turns=FMath::IsNearlyZero(AngleDeg) ? TArray<double>{0.,30.,-30.,60.,-60.}
+        : TArray<double>{AngleDeg,-AngleDeg,AngleDeg+15.,-AngleDeg-15.,AngleDeg-15.,-AngleDeg+15.};
+    for (const double Turn : Turns)
     {
         Origin=Board->CentreCm+Behind.RotateAngleAxis(Turn,FVector::UpVector)*500.;
         FHitResult Hit;
@@ -468,6 +477,7 @@ bool ALDCombatDirector::DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharact
     }
     if (!bClear) { Error=TEXT("No clear line to the board."); return false; }
     const FVector Way=FVector(Board->CentreCm-Origin).GetSafeNormal2D();
+    if (OutWay) { *OutWay=Way; }
     FLDCombatProjectile Flight;
     Flight.EffectId=FGuid::NewGuid();
     Flight.FlightId=FGuid::NewGuid();
@@ -510,5 +520,134 @@ bool ALDCombatDirector::DevHandWallTo(ALDCharacter& From, ALDCharacter& To, FStr
     }
     Error=TEXT("No standing wall of From's.");
     return false;
+}
+
+int32 ALDCombatDirector::DevHandCreationsTo(ALDCharacter& From, ALDCharacter& To)
+{
+    const FLDBodyCombatState* Giver=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&From));
+    const FLDBodyCombatState* Taker=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&To));
+    if (!Giver || !Taker) { return 0; }
+    const FGuid Old=Giver->Victim.EntityId, New=Taker->Victim.EntityId;
+    const FLDCombatBodyRef NewBody{Taker->Victim,Taker->Identity};
+    int32 Handed=0;
+    const auto HandHit=[&](FLDCombatHit& Hit)
+    {
+        if (Hit.SourceEntity!=Old) { return; }
+        Hit.SourceBody=NewBody;
+        Hit.SourceEntity=New;
+        Hit.CreditOwner=New;
+        ++Handed;
+    };
+    for (FLDCombatBag& Bag : Bags) { HandHit(Bag.Payload); }
+    for (FLDCombatGroundEffect& Ground : GroundEffects) { HandHit(Ground.Payload); }
+    for (FLDCombatTape& Tape : Tapes)
+    {
+        if (Tape.SourceEntity!=Old) { continue; }
+        Tape.SourceBody=NewBody;
+        Tape.SourceEntity=New;
+        Tape.CreditOwner=New;
+        ++Handed;
+    }
+    for (FLDCombatZone& Zone : Zones)
+    {
+        if (Zone.SourceEntity!=Old) { continue; }
+        Zone.SourceBody=NewBody;
+        Zone.SourceEntity=New;
+        Zone.CreditOwner=New;
+        ++Handed;
+    }
+    return Handed;
+}
+
+int32 ALDCombatDirector::DevClearCreations()
+{
+    const int32 Removed=Bags.Num()+GroundEffects.Num()+Tapes.Num()+Zones.Num()+Projectiles.Num()+GroundStates.Num()
+        +ShardBursts.Num();
+    RemoveBags([](const FLDCombatBag&) { return true; });
+    GroundEffects.Reset();
+    Tapes.Reset();
+    LinkFeet.Reset();
+    Zones.Reset();
+    Projectiles.Reset();
+    GroundStates.Reset();
+    ShardBursts.Reset();
+    CreationCues.Reset();
+    return Removed;
+}
+
+bool ALDCombatDirector::DevOwnBoard(const ALDCharacter& Holder, FVector& OutCentre, FVector& OutAlong) const
+{
+    const FLDBodyCombatState* Keeper=Bodies.Find(TWeakObjectPtr<ALDCharacter>(const_cast<ALDCharacter*>(&Holder)));
+    if (!Keeper) { return false; }
+    for (int32 Index=Bags.Num()-1; Index>=0; --Index)
+    {
+        const FLDCombatBag& Bag=Bags[Index];
+        if (!Bag.bEscort || Bag.HpP2<=0 || Bag.Payload.SourceEntity!=Keeper->Victim.EntityId) { continue; }
+        OutCentre=Bag.CentreCm;
+        OutAlong=Bag.Along;
+        return true;
+    }
+    return false;
+}
+
+bool ALDCombatDirector::DevOwnTrap(const ALDCharacter& Holder, FVector& OutCentre, FVector& OutLaunch, bool& bOutTriggered) const
+{
+    const FLDBodyCombatState* Maker=Bodies.Find(TWeakObjectPtr<ALDCharacter>(const_cast<ALDCharacter*>(&Holder)));
+    if (!Maker) { return false; }
+    for (int32 Index=GroundEffects.Num()-1; Index>=0; --Index)
+    {
+        const FLDCombatGroundEffect& Ground=GroundEffects[Index];
+        if (!Ground.bTrap || Ground.Payload.SourceEntity!=Maker->Victim.EntityId) { continue; }
+        OutCentre=Ground.CentreCm;
+        OutLaunch=Ground.LaunchDir;
+        bOutTriggered=Ground.bTriggered;
+        return true;
+    }
+    return false;
+}
+
+bool ALDCombatDirector::DevOwnWall(const ALDCharacter& Holder, FVector& OutCentre, FVector& OutAlong, double& OutHalfLengthCm,
+    bool& bOutRisen) const
+{
+    const FLDBodyCombatState* Maker=Bodies.Find(TWeakObjectPtr<ALDCharacter>(const_cast<ALDCharacter*>(&Holder)));
+    if (!Maker) { return false; }
+    for (int32 Index=Bags.Num()-1; Index>=0; --Index)
+    {
+        const FLDCombatBag& Bag=Bags[Index];
+        if (Bag.HalfLengthCm<=0 || Bag.bStake || Bag.bEscort || Bag.HpP2<=0 || Bag.Payload.SourceEntity!=Maker->Victim.EntityId) { continue; }
+        OutCentre=Bag.CentreCm;
+        OutAlong=Bag.Along;
+        OutHalfLengthCm=Bag.HalfLengthCm;
+        bOutRisen=Bag.bRisen;
+        return true;
+    }
+    return false;
+}
+
+bool ALDCombatDirector::DevOwnTape(const ALDCharacter& Holder, FVector& OutA, FVector& OutB) const
+{
+    const FLDBodyCombatState* Maker=Bodies.Find(TWeakObjectPtr<ALDCharacter>(const_cast<ALDCharacter*>(&Holder)));
+    if (!Maker) { return false; }
+    for (int32 Index=Tapes.Num()-1; Index>=0; --Index)
+    {
+        if (Tapes[Index].SourceEntity!=Maker->Victim.EntityId) { continue; }
+        OutA=Tapes[Index].A;
+        OutB=Tapes[Index].B;
+        return true;
+    }
+    return false;
+}
+
+bool ALDCombatDirector::DevTopUp(ALDCharacter& Body)
+{
+    FLDBodyCombatState* State=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&Body));
+    if (!State || State->bPendingDeath) { return false; }
+    if (State->Resources.HpP2<State->Resources.MaxHpP2)
+    {
+        State->Resources.HpP2=State->Resources.MaxHpP2;
+        ++State->Resources.Revision;
+        MarkViewChanged(State->Victim.EntityId);
+    }
+    return true;
 }
 #endif

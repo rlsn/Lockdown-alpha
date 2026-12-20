@@ -26,14 +26,17 @@ namespace LDDashCurve
     // The shortest share of a curve a source may run: a push stopped by a wall right in front of it runs the first sliver.
     inline constexpr double MinCurveFraction = .01;
     // Mechanics phase 2 "快出、硬停" (PO-approved 2026-12-20): a push leaves as fast as BlendedProgress (StartRatio x 3 x the mean)
-    // but still runs at KnockEndSpeedRatio x its mean speed at its end and stops there, instead of crawling through a near
+    // but still runs at KnockEndSpeedRatio() x its mean speed at its end and stops there, instead of crawling through a near
     // motionless tail its window still locked. The same distance in the same time; the cubic (Hermite) progress with those end
-    // speeds never runs backwards for StartRatio in [0, 1].
-    inline constexpr double KnockEndSpeedRatio = .6;
-    LOCKDOWN_API double KnockProgress(double NormalizedTime, double StartRatio);
+    // speeds never runs backwards for StartRatio in [0, 1] and an end ratio in [0, 3]. The ratio is COMBAT.KnockEndSpeedRatio:
+    // the authority sets it from its content (SetKnockEndSpeedRatio) and each push carries it to its clients.
+    inline constexpr double DefaultKnockEndSpeedRatio = .6;
+    LOCKDOWN_API double KnockEndSpeedRatio();
+    LOCKDOWN_API void SetKnockEndSpeedRatio(double Ratio);
+    LOCKDOWN_API double KnockProgress(double NormalizedTime, double StartRatio, double EndRatio = KnockEndSpeedRatio());
     // The normalized time at which BlendedProgress(t, StartRatio) (bHardStop: KnockProgress) reaches Share (clamped to [0, 1]):
     // where a push along the whole curve meets a wall at Share of its distance, still moving.
-    LOCKDOWN_API double TimeAtProgress(double Share, double StartRatio, bool bHardStop = false);
+    LOCKDOWN_API double TimeAtProgress(double Share, double StartRatio, bool bHardStop = false, double EndRatio = KnockEndSpeedRatio());
 }
 
 USTRUCT()
@@ -52,9 +55,11 @@ struct LOCKDOWN_API FLDRootMotionSource_EaseOutDash : public FRootMotionSource_C
     UPROPERTY() float EndFraction = 1.f;
     // A push runs the hard-stop curve (LDDashCurve::KnockProgress); a voluntary dash the ease-out one.
     UPROPERTY() bool bHardStop = false;
+    // A push's end speed as a share of its mean (COMBAT.KnockEndSpeedRatio at the authority when it started).
+    UPROPERTY() float EndSpeedRatio = float(LDDashCurve::DefaultKnockEndSpeedRatio);
     double Curve(double NormalizedTime) const
     {
-        return bHardStop ? LDDashCurve::KnockProgress(NormalizedTime, StartSpeedRatio)
+        return bHardStop ? LDDashCurve::KnockProgress(NormalizedTime, StartSpeedRatio, EndSpeedRatio)
             : LDDashCurve::BlendedProgress(NormalizedTime, StartSpeedRatio);
     }
     double Progress(double NormalizedTime) const

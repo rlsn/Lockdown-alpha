@@ -540,6 +540,7 @@ class ApprovedDemoData(unittest.TestCase):
             # Mechanics phase 2: the baseline wall rebound and body carry, a wall's rise, the spring trap launch, a dash on a wall.
             ("COMBAT.WallReboundRatio", "ratio", ".2"), ("COMBAT.BodyCarryRatio", "ratio", ".25"), ("COMBAT.WallRiseSec", "ms", ".3"),
             ("COMBAT.TrapLaunchCm", "cm", "200"), ("COMBAT.TrapLaunchSec", "ms", ".2"), ("COMBAT.DashWallStrikeADRatio", "ratio", "1"),
+            ("COMBAT.WallShoulderSec", "ms", ".12"), ("COMBAT.KnockEndSpeedRatio", "ratio", ".6"), ("COMBAT.BoardEdgeOnRatio", "ratio", ".2"),
             # Phase 2E pre-input tails: a press inside a cooldown's last 0.2 s or a hard control's last 0.25 s waits and fires.
             ("COMBAT.PreInputCooldownTailSec", "ms", ".3"), ("COMBAT.PreInputControlTailSec", "ms", ".25"),
             ("COMBAT.ConductRatio", "ratio", "1.5"),

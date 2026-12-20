@@ -1405,8 +1405,11 @@ bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBody
     const FVector Heading=FVector(Flight.Direction.X,Flight.Direction.Y,0.).GetSafeNormal2D();
     // A board turns it about its face (a mirror); a stance straight back.
     const FVector Face=FVector(Mirror.X,Mirror.Y,0.).GetSafeNormal2D();
-    // A flight meeting the board end on (within about 11 degrees of its face line) strikes its edge and goes straight back.
-    FVector Turned=Face.IsNearlyZero() || FMath::Abs(FVector::DotProduct(Heading,Face))<.2 ? -Heading
+    // A flight meeting the board end on (|cos| between its heading and the face normal under COMBAT.BoardEdgeOnRatio) strikes
+    // its edge and goes straight back.
+    const FLDDemoContentSnapshot* EdgeContent=Catalog();
+    const double EdgeOn=EdgeContent ? double(EdgeContent->Get().Parameters.Grammar.BoardEdgeOnBp)/10000. : .2;
+    FVector Turned=Face.IsNearlyZero() || FMath::Abs(FVector::DotProduct(Heading,Face))<EdgeOn ? -Heading
         : (Heading-2.*FVector::DotProduct(Heading,Face)*Face).GetSafeNormal2D();
     if (Turned.IsNearlyZero()) { Turned=-Heading; }
     Flight.PriorTravelCm+=Flight.TravelledCm+FVector::Dist2D(Flight.OriginCm+Heading*Flight.TravelledCm,At);

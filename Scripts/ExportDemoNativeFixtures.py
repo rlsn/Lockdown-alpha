@@ -424,6 +424,8 @@ def parameter_projection(parameters):
         ("COMBAT.WallReboundRatio", "WallReboundBp"), ("COMBAT.BodyCarryRatio", "BodyCarryBp"),
         ("COMBAT.WallRiseSec", "WallRiseMs"), ("COMBAT.TrapLaunchSec", "TrapLaunchMs"),
         ("COMBAT.DashWallStrikeADRatio", "DashWallStrikeADRatioBp"),
+        ("COMBAT.WallShoulderSec", "WallShoulderMs"), ("COMBAT.KnockEndSpeedRatio", "KnockEndSpeedBp"),
+        ("COMBAT.BoardEdgeOnRatio", "BoardEdgeOnBp"),
         ("COMBAT.PreInputCooldownTailSec", "PreInputCooldownTailMs"), ("COMBAT.PreInputControlTailSec", "PreInputControlTailMs"),
         ("PRESENTATION.ThreatFarDim", "ThreatFarDimBp"))}
     result["Grammar"].update({dest: rational(parameters[source]) for source, dest in (

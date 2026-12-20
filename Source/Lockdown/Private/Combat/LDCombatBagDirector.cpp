@@ -645,6 +645,10 @@ void ALDCombatDirector::RaiseWall(FLDCombatBag& Wall, int64 NowMs)
     // a short slide of its own that is no control (no window, no diminishing, no interruption).
     const FVector Side(-Wall.Along.Y, Wall.Along.X, 0.);
     int32 Shouldered = 0;
+    // COMBAT.WallShoulderSec: the shoulder's slide (not a control).
+    const FLDDemoContentSnapshot* ShoulderContent = Catalog();
+    const double ShoulderSeconds = ShoulderContent && ShoulderContent->Get().Parameters.Grammar.WallShoulderMs > 0
+        ? double(ShoulderContent->Get().Parameters.Grammar.WallShoulderMs) / 1000. : .12;
     for (const TWeakObjectPtr<ALDCharacter>& Ghost : Wall.Ghosts)
     {
         ALDCharacter* Standing = Ghost.Get();
