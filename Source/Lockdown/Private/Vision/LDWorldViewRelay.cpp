@@ -1223,6 +1223,10 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         : ObservedEffectColor(Effect.Look);
     // Someone else's wall leans to the hostile red, so a wall that is in the way reads apart from the own.
     if (bWall && !Effect.bOwn && !LDMechanicFeel::Legacy()) { Color=FMath::Lerp(Color,FLinearColor(.85f,.12f,.08f),.45f); }
+    // Someone else's spring trap wears the hostile side ink (its rings and pulse), as the other enemy creations do; the
+    // trap's own neutral cream read pale blue through the cobalt ring art, the same as the owner's own trap.
+    if ((Effect.Look==ELook::FlyerArming || Effect.Look==ELook::FlyerArmed) && !Effect.bOwn && !LDMechanicFeel::Legacy())
+    { Color=LDCreationArtDetail::SideInk(false); }
     if (ShownLook==ELook::SkillProjectile && !bSkillFlight) { Trail->Restart(bFlight); }
     if (!bSkillFlight) { ClearFlightWake(); }
     ShownLook=Effect.Look;
