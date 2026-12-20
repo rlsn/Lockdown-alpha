@@ -1772,7 +1772,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         Says(TEXT("build_quick_brain"),TEXT("75%"));
         Says(TEXT("card_kill_streak"),TEXT("连胜赌注"));
         Says(TEXT("build_leech"),TEXT("35%"));
-        Says(TEXT("card_practice"),TEXT("3%"));
+        Says(TEXT("card_practice"),TEXT("0.75%"));
     }
     // The hover says what the runtime does: focus stacks held in range, a pull card's push turned pull, the field-less cards'
     // runtime limits (ALDCombatDirector's constants, the reaction lock).

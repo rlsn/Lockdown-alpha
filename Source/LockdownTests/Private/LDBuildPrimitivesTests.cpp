@@ -3173,8 +3173,8 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_encore"), ELDDemoEffectOp::AutoRecast, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
 {
     FLDCombatActiveTerms Terms;
-    return HostTerms(*this, F, Holder, Terms) && TestTrue(TEXT("K06: one repeat per copy, 0.6 s later at 60%"),
-        Terms.AutoRecasts == Copies && Terms.AutoRecastDelayMs == 600 && Terms.AutoRecastScaleBp == 6000);
+    return HostTerms(*this, F, Holder, Terms) && TestTrue(TEXT("K06: one repeat per copy, 0.6 s later at 50%"),
+        Terms.AutoRecasts == Copies && Terms.AutoRecastDelayMs == 600 && Terms.AutoRecastScaleBp == 5000);
 });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK17Test, "Lockdown.Rules.Combat.Cards.K17",
@@ -13203,12 +13203,12 @@ bool FLDCombatDuplicateCopiesTest::RunTest(const FString&)
     LDEffectOps::ScaleCopy(Buff, 6500);
     bGood &= TestTrue(TEXT("A second self_buff copy lends 65% of its numbers for as long"), Buff.DurationMs == 3000 && Buff.RatioBp == 1300
         && Buff.Stats[0].Amount == 650 && Buff.ByStat[0].Stats[0].Amount == 1300 && Buff.ByStat[0].ReceiveBp == 1950);
-    // 连珠炮 x2: no extra shot, the second copy's follow-up share at 65% (40% + 26%).
+    // 连珠炮 x2: no extra shot, the second copy's follow-up share at 65% (25% + 16.25%).
     FLDCombatActiveTerms Barrage, Barrages;
     if (!Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Barrage)
         || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("build_rapid_fire")}, Barrages)) { return false; }
-    bGood &= TestTrue(TEXT("连珠炮 x2: the same shots and window, each follow-up 40% + 65% x 40%"), Barrage.BarrageScaleBp == 4000
-        && Barrages.BarrageScaleBp == 6600 && Barrages.BarrageShots == Barrage.BarrageShots && Barrages.BarrageWindowMs == Barrage.BarrageWindowMs
+    bGood &= TestTrue(TEXT("连珠炮 x2: the same shots and window, each follow-up 25% + 65% x 25%"), Barrage.BarrageScaleBp == 2500
+        && Barrages.BarrageScaleBp == 4125 && Barrages.BarrageShots == Barrage.BarrageShots && Barrages.BarrageWindowMs == Barrage.BarrageWindowMs
         && Barrages.BarrageBreakBp == Barrage.BarrageBreakBp);
 
     // 二阶形态.
@@ -14183,8 +14183,8 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     if (!Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Plain) || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Fast, 120)
         || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("card_encore")}, Encore)
         || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("build_fan_shot")}, Fan)) { return false; }
-    bGood &= TestTrue(TEXT("3 shots over 0.3 s at 40%, a 1.2x break"), Plain.BarrageShots == 3 && Plain.BarrageWindowMs == 300
-        && Plain.BarrageScaleBp == 4000 && Plain.BarrageBreakBp == 12000);
+    bGood &= TestTrue(TEXT("3 shots over 0.3 s at 25%, a 1.2x break"), Plain.BarrageShots == 3 && Plain.BarrageWindowMs == 300
+        && Plain.BarrageScaleBp == 2500 && Plain.BarrageBreakBp == 12000);
     bGood &= TestEqual(TEXT("4 shots from 1.2 attacks per second"), Fast.BarrageShots, 4);
     bGood &= TestTrue(TEXT("再来一遍 and 天女散花 keep the barrage (product decision 2026-12)"), Encore.BarrageShots == 3
         && Encore.AutoRecasts == 1 && Fan.BarrageShots == 3);
@@ -14207,9 +14207,9 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     Queued.Reset();
     if (!TestTrue(TEXT("The barrage queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, F.Body(Holder), Action.Source, Plain, Action, 1000, Error)))
     { return false; }
-    bGood &= TestTrue(TEXT("Two follow-ups 0.15 s apart, derived shots of one barrage at 40%"), Queued.Num() == 2
+    bGood &= TestTrue(TEXT("Two follow-ups 0.15 s apart, derived shots of one barrage at 25%"), Queued.Num() == 2
         && Queued[0].Action.BarrageShot == 1 && Queued[1].Action.BarrageShot == 2 && Queued[0].DueMs == 1150 && Queued[1].DueMs == 1300
-        && Queued[0].Action.AutoRecastScaleBp == 4000 && Queued[0].Action.bAutoRecast && Queued[0].Action.BarrageId == Queued[1].Action.BarrageId
+        && Queued[0].Action.AutoRecastScaleBp == 2500 && Queued[0].Action.bAutoRecast && Queued[0].Action.BarrageId == Queued[1].Action.BarrageId
         && Queued[0].Action.BarrageBreakBp == 12000 && Queued[0].Card == FName(TEXT("build_rapid_fire")));
     // A thrown barrage carpets its throw, one blast radius per shot.
     FLDCombatActiveTerms Thrown;
