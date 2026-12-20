@@ -631,12 +631,23 @@ public:
         const ALDWorldViewRelay* BounceView=PC.LocalView();
         const FLDSightGeometry* BounceSight=BounceView?BounceView->ReadLocalSight():nullptr;
         const ULDMapRegistry* BounceRegistry=World?World->GetSubsystem<ULDMapRegistry>():nullptr;
-        if(!World||!SelfOf(PC)||!BounceSight||!BounceRegistry){return false;}
+        BounceMiss.Reset();
+        if(!World||!SelfOf(PC)||!BounceSight||!BounceRegistry)
+        {
+            BounceMiss=FString::Printf(TEXT("sight=%d registry=%d"),BounceSight!=nullptr,BounceRegistry!=nullptr);
+            return false;
+        }
         const FLDCombatEntryView* BounceEntry=PC.CombatView.Entries.FindByPredicate([](const FLDCombatEntryView& Each){return Each.Entry==ELDCombatEntry::E;});
         const double BounceReach=BounceEntry&&BounceEntry->RangeCm>0?double(BounceEntry->RangeCm):800.;
         const double BounceEye=LDFlightPath::EyeCm(*BounceRegistry);
         const double CosLow=FMath::Cos(FMath::DegreesToRadians(60.)),CosHigh=FMath::Cos(FMath::DegreesToRadians(25.));
         const FVector Home=Feet(PC);
+        // Counts for the skip reason, and the nearest fallback when no spot passes the strict test: a wall 150 cm out to
+        // 150 cm short of the reach, struck 15..75 degrees off its normal, bodies near allowed (scored last).
+        int32 Floors=0,Faults=0,Stops=0,InRange=0,Normals=0;
+        double BestScore=TNumericLimits<double>::Max();
+        FVector BestStand=FVector::ZeroVector,BestWay=FVector::ZeroVector;
+        const double FallLow=FMath::Cos(FMath::DegreesToRadians(75.)),FallHigh=FMath::Cos(FMath::DegreesToRadians(15.));
         for(const double Ring:{0.,600.,1200.,1800.,2400.,3200.})
         {
             for(int32 Spoke=0;Spoke<(Ring>0.?12:1);++Spoke)
@@ -646,22 +657,40 @@ public:
                 FCollisionQueryParams Query(SCENE_QUERY_STAT(LDBounceSpot),false);
                 if(!World->LineTraceSingleByChannel(Floor,Spot+FVector(0,0,600),Spot-FVector(0,0,600),ECC_WorldStatic,Query)
                     ||FMath::Abs(Floor.ImpactPoint.Z-Home.Z)>120.){continue;}
+                ++Floors;
                 const FVector BounceStand=StandPoint(PC,Floor.ImpactPoint);
                 for(int32 Turn=0;Turn<16;++Turn)
                 {
                     const FVector Way=ScreenRight(PC).RotateAngleAxis(Turn*22.5,FVector::UpVector);
                     double BounceRun=0.;
-                    if(!LDFlightPath::ClearCm(*BounceSight,BounceStand,Way,BounceReach,BounceRun)||BounceRun<MinCm||BounceRun>MaxCm){continue;}
+                    if(!LDFlightPath::ClearCm(*BounceSight,BounceStand,Way,BounceReach,BounceRun)){++Faults;continue;}
+                    if(BounceRun>=BounceReach){continue;}
+                    ++Stops;
+                    if(BounceRun<150.||BounceRun>BounceReach-150.){continue;}
+                    ++InRange;
                     const FVector BounceNormal=LDFlightPath::StaticWallNormal(*World,
                         LDFlightPath::OnGround(*BounceRegistry,BounceStand+Way*BounceRun),BounceEye,Way);
+                    if(BounceNormal.IsNearlyZero()){continue;}
+                    ++Normals;
                     const double BounceCos=FMath::Abs(FVector::DotProduct(Way,BounceNormal));
-                    if(BounceCos<CosLow||BounceCos>CosHigh||!NoBodyNear(PC,BounceStand-Way*400.,BounceStand+Way*(BounceRun+600.),350.)){continue;}
-                    MechPoint=BounceStand;MechDir=Way;return true;
+                    const bool bClear=NoBodyNear(PC,BounceStand-Way*400.,BounceStand+Way*(BounceRun+600.),350.);
+                    if(BounceRun>=MinCm&&BounceRun<=MaxCm&&BounceCos>=CosLow&&BounceCos<=CosHigh&&bClear)
+                    {
+                        MechPoint=BounceStand;MechDir=Way;return true;
+                    }
+                    if(BounceCos<FallLow||BounceCos>FallHigh){continue;}
+                    const double Score=FMath::Abs(FMath::RadiansToDegrees(FMath::Acos(BounceCos))-40.)+Ring/100.+(bClear?0.:1000.);
+                    if(Score<BestScore){BestScore=Score;BestStand=BounceStand;BestWay=Way;}
                 }
             }
         }
+        if(!BestWay.IsNearlyZero()){MechPoint=BestStand;MechDir=BestWay;return true;}
+        BounceMiss=FString::Printf(TEXT("reach=%.0f floors=%d faults=%d stops=%d in_range=%d normals=%d"),
+            BounceReach,Floors,Faults,Stops,InRange,Normals);
         return false;
     }
+    // Why FindBounceSpot found no spot (the counts of each test passed), for the cell's skip reason.
+    FString BounceMiss;
     // The teleport (ALDGameMode::DevTeleport) sweeps a capsule down from the point and refuses a start inside anything or a
     // landing off the walkable ground: the nearest of a few spots round Foot that passes the same sweep, on the street's level
     // and clear of other bodies.
@@ -1812,7 +1841,11 @@ public:
                     bFound=Each.Place==EAimPlace::Wall?FindBounceSpot(PC,250.,550.):FindSpot(PC,0.,900.,false,true);
                     if(bFound){GoTo(PC,MechPoint);}
                 }
-                if(!bFound){SkipCell(TEXT("no spot for the aim shape near the street"));}
+                if(!bFound)
+                {
+                    SkipCell(Each.Place==EAimPlace::Wall?TEXT("no bounce spot near the street: ")+BounceMiss
+                        :FString(TEXT("no spot for the aim shape near the street")));
+                }
             });
             Add(Each.Still,.7,1,[this,Each](ALDPlayerController& PC)
             {
