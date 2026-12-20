@@ -989,14 +989,13 @@ LDCombatSourceRules::FLDReleaseGrowth LDCombatSourceRules::ReleaseGrowth(const F
 
 int64 LDCombatSourceRules::ReleasePackageBp(int64 CompiledBp, const FLDReleaseGrowth& Growth, bool* bOutClamped)
 {
-    int64 Bp=CompiledBp;
-    for (const int64 Step : {Growth.AllInBp, Growth.ChargeBp, Growth.AmpBp()})
-    {
-        if (Step!=10000) { Bp=GrowByBp(Bp, Step); }
-    }
-    const bool bClamped=Bp>ReleasePackageCapBp;
+    int64 GrowthBp=10000;
+    for (const int64 Step : {Growth.AllInBp, Growth.ChargeBp, Growth.AmpBp()}) { GrowthBp+=FMath::Max<int64>(Step-10000,0); }
+    const bool bGrowthCut=GrowthBp>ReleaseGrowthCapBp;
+    const int64 Bp=GrowthBp==10000 ? CompiledBp : GrowByBp(CompiledBp, FMath::Min(GrowthBp,ReleaseGrowthCapBp));
+    const bool bClamped=bGrowthCut || Bp>ReleasePackageCapBp;
     if (bOutClamped) { *bOutClamped=bClamped; }
-    return bClamped ? ReleasePackageCapBp : Bp;
+    return FMath::Min(Bp,ReleasePackageCapBp);
 }
 
 bool LDCombatSourceRules::ApplyReleaseGrowth(FLDCombatActiveTerms& Terms, const FLDReleaseGrowth& Growth)
@@ -3042,8 +3041,9 @@ bool ALDCombatDirector::ChaseSlowOn(const FLDBodyCombatState& Target, int64 NowM
         if (Stacks<=0) { continue; }
         FChaseTerms Chase;
         if (!ChaseTermsOf(Holder.AttributeProjection,Chase,Error)) { return false; }
-        // The projection keeps STAT.MoveSpeed.Min under any slow; a slow itself stops short of a whole stop.
-        OutBp=FMath::Max(OutBp,FMath::Min<int64>(int64(Stacks)*Chase.MoveBp,9999));
+        // The projection keeps STAT.MoveSpeed.Min under any slow; a chase slows at most LDCombatSourceRules::ChaseSlowCapBp
+        // (2026-12-20 numbers review: the layers once pinned a chased body at the floor).
+        OutBp=FMath::Max(OutBp,FMath::Min<int64>(int64(Stacks)*Chase.MoveBp,LDCombatSourceRules::ChaseSlowCapBp));
     }
     return true;
 }

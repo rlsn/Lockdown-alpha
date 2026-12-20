@@ -129,6 +129,67 @@ def check_economy(content, world):
     return errors
 
 
+# 2026-12-20 all-human numbers review: same-level bounds the cards and slots must keep (see docs/demo/CONTENT_AND_BALANCE.md).
+SLOT_PARITY_MAX = 1.3            # Q/W/E blank damage per second and per momentum, best over worst, on each face
+CARD_GROWTH_SHARE_MIN = 0.5      # SKILL.GrowthPerLevel at least half of SKILL.BlankDamageGrowthPerLevel
+CHASE_MOVE_MAX = 0.6             # chase_steal ratio x max_stacks (the slow is also held at 35% in code)
+CHASE_RESIST_MAX = 0.25          # chase_steal resist_ratio x max_stacks
+LIFESTEAL_MAX_HP_MAX = 0.03      # lifesteal max_hp_ratio per third punch
+MAX_HP_DAMAGE_MAX = 0.06         # any damage / tonnage_crush max_hp_ratio
+RAPID_FIRE_EXTRA_MAX = 0.8       # rapid_fire ratio x (max_count - 1)
+KILL_MOMENTUM_MAX = 50           # SHOWDOWN.KillMomentum
+
+
+def _amount(value):
+    return value.get("value") if isinstance(value, dict) else value
+
+
+def check_balance(content):
+    errors = []
+    p = content["parameters"]
+
+    def expect(ok, text):
+        if not ok:
+            errors.append(text)
+
+    slots = {}
+    for ability in content.get("abilities", []):
+        match = re.fullmatch(r"craft_([qwe])_(\w+)", ability["id"])
+        damage = next((e for e in ability.get("effects", []) if e["op"] == "damage"), None)
+        if not match or not damage:
+            continue
+        base = _amount(damage["base"]) + 100 * _amount(damage["ap_ratio"])
+        slots.setdefault(match.group(2), []).append(
+            (base / _amount(ability["cooldown"]), base / _amount(ability["momentum_cost"])))
+    for face, rows in slots.items():
+        for index, what in ((0, "damage per second"), (1, "damage per momentum")):
+            values = [row[index] for row in rows]
+            expect(min(values) > 0 and max(values) / min(values) <= SLOT_PARITY_MAX,
+                   f"the {face} face's Q/W/E {what} spreads past x{SLOT_PARITY_MAX}")
+    if "SKILL.GrowthPerLevel" in p and "SKILL.BlankDamageGrowthPerLevel" in p:
+        expect(param(p, "SKILL.GrowthPerLevel") >= CARD_GROWTH_SHARE_MIN * param(p, "SKILL.BlankDamageGrowthPerLevel"),
+               "SKILL.GrowthPerLevel must be at least half of SKILL.BlankDamageGrowthPerLevel (card numbers fall behind)")
+    if "SHOWDOWN.KillMomentum" in p:
+        expect(param(p, "SHOWDOWN.KillMomentum") <= KILL_MOMENTUM_MAX, "SHOWDOWN.KillMomentum must not refill the bar")
+    rows = [(card["id"], effect) for card in content.get("cards", []) + content.get("recipes", [])
+            for effect in card.get("effects", [])]
+    for owner, effect in rows:
+        op = effect["op"]
+        if op == "chase_steal":
+            stacks = effect["max_stacks"]
+            expect(_amount(effect["ratio"]) * stacks <= CHASE_MOVE_MAX + 1e-9, f"{owner}: chase_steal move share past {CHASE_MOVE_MAX}")
+            expect(_amount(effect["resist_ratio"]) * stacks <= CHASE_RESIST_MAX + 1e-9,
+                   f"{owner}: chase_steal resist share past {CHASE_RESIST_MAX}")
+        if op == "lifesteal" and "max_hp_ratio" in effect:
+            expect(_amount(effect["max_hp_ratio"]) <= LIFESTEAL_MAX_HP_MAX, f"{owner}: lifesteal heals past {LIFESTEAL_MAX_HP_MAX}")
+        if op in ("damage", "tonnage_crush") and "max_hp_ratio" in effect:
+            expect(_amount(effect["max_hp_ratio"]) <= MAX_HP_DAMAGE_MAX, f"{owner}: {op} max_hp_ratio past {MAX_HP_DAMAGE_MAX}")
+        if op == "rapid_fire":
+            expect(_amount(effect["ratio"]) * (effect["max_count"] - 1) <= RAPID_FIRE_EXTRA_MAX + 1e-9,
+                   f"{owner}: rapid_fire follow-ups past +{RAPID_FIRE_EXTRA_MAX}")
+    return errors
+
+
 def check_objectives(content, world):
     errors = []
     p = content["parameters"]
@@ -310,7 +371,7 @@ def run(root, base, skip_git=False):
     errors = [f"{path} is missing; the grammar contract cannot be read" for key, path in GRAMMAR_SOURCES.items()
               if not sources[key]]
     errors += check_economy(content, world) + check_objectives(content, world) + check_grammar(content, sources)
-    errors += check_card_faces(content)
+    errors += check_card_faces(content) + check_balance(content)
     errors += check_runtime_labels(runtime_sources(root))
     if not skip_git:
         errors += check_removed_tests(root, base)
