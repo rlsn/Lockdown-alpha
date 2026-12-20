@@ -226,6 +226,9 @@ struct FLDPassiveEffectRef
     // Skill: the learned active it sits on; Y25: the chosen element.
     FName Active;
     ELDDemoElement Element=ELDDemoElement::None;
+    // The level the copy grew for (its term's projected level; a recipe's, the level its rows grew for). A camp member's
+    // cards carry the stage's card level (LDCampGrowth::CardLevel) while its growth level stays 1 (GrowthLevelOf).
+    uint8 Level=0;
 
     // A passive (body) card's operations that act on every dash: the innate D and a learned skill's dash (DemoContent.DASH_CARD_OPS).
     static bool IsDashCardOp(ELDDemoEffectOp Op)

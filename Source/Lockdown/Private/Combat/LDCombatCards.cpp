@@ -259,6 +259,7 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             Ref.TargetKind=Term.TargetKind;
             Ref.Active=Term.Active;
             Ref.Element=Term.Element;
+            Ref.Level=Term.Level;
             if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Ref.Effect))
             {
                 Out.Reset();
@@ -304,6 +305,7 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
                 Ref.Source.DefinitionId=Ref.Key;
                 Ref.TargetKind=ELDCardTargetKind::Skill;
                 Ref.Active=Active;
+                Ref.Level=Level;
                 Ref.Effect=Row;
             }
         }
@@ -326,6 +328,7 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
                 Ref.Source.Kind=ELDCombatSourceKind::Card;
                 Ref.Source.DefinitionId=Ref.Key;
                 Ref.TargetKind=ELDCardTargetKind::Body;
+                Ref.Level=BodyLevel;
                 Ref.Effect=Row;
             }
         }
@@ -1884,7 +1887,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             Applier.SourceBody=TargetRef;
             Applier.CreditOwner=Target.Victim.Kind==ELDVictimKind::Contender ? Target.Victim.EntityId : FGuid();
             Applier.Source=Aura.Source;
-            Applier.Level=GrowthLevelOf(Target);
+            // A camp member has no growth level (GrowthLevelOf reads 1): its card's element settles at the card's own level.
+            Applier.Level=Target.Victim.Kind==ELDVictimKind::CampMember ? FMath::Max<int32>(Aura.Level,1) : GrowthLevelOf(Target);
             Applier.SourceAPP2=FMath::Max<int64>(Target.AttributeProjection.Final.APP2,0);
             if (!ApplyElement(*AttackerState,Kind,Applier,Kind==ELDCombatElement::Fire ? 1 : 0,FGuid::NewGuid(),NowMs,Error)) { return false; }
             LedgerCardTriggered(Target,Aura.Key);

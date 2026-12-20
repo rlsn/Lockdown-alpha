@@ -12490,7 +12490,6 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
             ShareBp > 0 && ShareBp < 10000 && Full && CampReflectP2 > 0 && CampReflectP2 < Full->BaseP2
             && FMath::Abs(CampReflectP2 - WantP2) <= 3);
     }
-
     // Camp reset clears camp-card runtime state (last_stand, focus_attack_speed, chase_steal) and restores MaxWalkSpeed.
     const FLDDemoMonsterDefinition* Guardian = nullptr;
     if (!TestTrue(TEXT("monster_guardian exists"), F.Catalog->FindMonsterByName(TEXT("monster_guardian"), Guardian, Error) && Guardian))
@@ -12544,6 +12543,28 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
         !Body.bLastStandUsed && Body.LastStandUntilMs == 0 && Body.FocusHits == 0 && Body.ChaseStacks == 0
         && AttackerBody.AppliedTemporary.MoveSlowBp == 0
         && FMath::IsNearlyEqual(CampActor.GetCharacterMovement()->MaxWalkSpeed, 208.f, 0.01f));
+    // (Added last: new bodies may move the map's states under the references above.)
+    // 浑身带电 on a camp member settles its element at the stage's card level, not at the growth level 1 camp members read.
+    {
+        const uint8 Stage = 3;
+        const uint8 AuraLevel = LDCampGrowth::CardLevel(Params, Stage);
+        const FLDCombatBodyRef Wired = F.AddBody(ELDVictimKind::CampMember, 200000);
+        const FLDCombatBodyRef Striker = F.AddBody(ELDVictimKind::Contender, 200000);
+        FLDBodyCombatState& WiredBody = F.Body(Wired);
+        WiredBody.CampStage = Stage;
+        WiredBody.AttributeProjection.InstalledCards = LDCampGrowth::CardTerms(Params,
+            {{FName(TEXT("card_live_wire")), ELDDemoElement::Water}}, Stage);
+        WiredBody.BuildProjection = WiredBody.AttributeProjection;
+        if (!TestTrue(TEXT("The hit on the wired camp member lands: ") + Error, F.Apply(FFixture::Hit(Striker, Wired, 20000), Error)))
+        {
+            return false;
+        }
+        const FLDCombatElementMark& Mark = F.Body(Striker).ElementMark;
+        bGood &= TestTrue(FString::Printf(TEXT("A stage %u camp member's 浑身带电 wets the striker at card level %u (got %d)"),
+            uint32(Stage), uint32(AuraLevel), Mark.Applier.Level),
+            AuraLevel > 1 && Mark.Kind == ELDCombatElement::Water && Mark.Applier.Level == AuraLevel
+            && Mark.Applier.SourceEntity == Wired.Victim.EntityId);
+    }
     return bGood;
 }
 
