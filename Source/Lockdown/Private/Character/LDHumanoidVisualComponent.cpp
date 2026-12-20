@@ -1320,8 +1320,8 @@ void ULDHumanoidVisualComponent::WearParts(const FLinearColor& Identity, const F
             Garment->SetLeaderPoseComponent(Mesh);
             Garment->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
             // 厨子披风: a body that moves or turns this much in a frame restarts its cloth from the pose instead of dragging it.
-            Garment->ClothTeleportDistanceThreshold = ClothJumpCm;
-            Garment->ClothTeleportRotationThreshold = 75.f;
+            Garment->SetTeleportDistanceThreshold(ClothJumpCm);
+            Garment->SetTeleportRotationThreshold(75.f);
             Garment->bResetAfterTeleport = true;
             Part = Garment;
         }

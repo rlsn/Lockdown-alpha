@@ -113,7 +113,7 @@ namespace LDImpactFx
     // the own body and the HeroFluidOthers nearest other bodies wearing a burn or a rot wear the original systems; a further
     // one wears the light layer (ESystem::BurnState / RotState) and is upgraded as soon as a slot frees. A body holding a slot
     // keeps it against a newcomer less than HeroStickCm nearer, so two bodies at about the same distance never flicker.
-    constexpr int32 HeroFluidOthers = 3;
+    constexpr int32 HeroFluidOthers = 4;
     constexpr double HeroStickCm = 300.;
     struct FHeroCandidate { bool bOwn = false; bool bInView = true; bool bHero = false; double Distance = 0.; };
     LOCKDOWN_API TArray<bool> HeroFluidShown(TConstArrayView<FHeroCandidate> Candidates);
@@ -143,7 +143,7 @@ namespace LDImpactFx
     // normal fight keeps at most MaxReactionBursts alive.
     constexpr double ReactionMergeCm = 150.;
     constexpr double ReactionMergeSeconds = .08;
-    constexpr int32 MaxReactionBursts = 24;
+    constexpr int32 MaxReactionBursts = 32;
     struct FReactionBurst
     {
         uint8 Reaction = 0;

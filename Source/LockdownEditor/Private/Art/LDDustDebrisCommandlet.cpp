@@ -5,6 +5,7 @@
 #include "Misc/PackageName.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraMeshRendererProperties.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
 #include "UObject/SavePackage.h"
@@ -74,6 +75,15 @@ namespace LDDustDebrisDetail
         { if (Cast<UNiagaraMeshRendererProperties>(Renderer) && Renderer->GetIsEnabled()) { return true; } }
         return false;
     }
+
+    bool IsSpriteRock(const FNiagaraEmitterHandle& Handle)
+    {
+        const FVersionedNiagaraEmitterData* Data = Handle.GetEmitterData();
+        if (!Data || !Handle.GetName().ToString().Contains(TEXT("Rock"))) { return false; }
+        for (const UNiagaraRendererProperties* Renderer : Data->GetRenderers())
+        { if (Cast<UNiagaraSpriteRendererProperties>(Renderer) && Renderer->GetIsEnabled()) { return true; } }
+        return false;
+    }
 }
 
 ULDDustDebrisCommandlet::ULDDustDebrisCommandlet()
@@ -125,9 +135,13 @@ int32 ULDDustDebrisCommandlet::Main(const FString& Params)
     int32 Tuned = 0;
     for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
     {
-        if (!Handle.GetIsEnabled() || !DrawsMeshes(Handle)) { continue; }
+        // The stones: a mesh emitter, or the pack's sprite rock emitter (NE_Rock in the dust ring, which draws them as sprites).
+        const bool bMeshes = DrawsMeshes(Handle);
+        if (!Handle.GetIsEnabled() || (!bMeshes && !IsSpriteRock(Handle))) { continue; }
         const FName Emitter = Handle.GetName();
-        bool bOk = Append(System, Emitter, TEXT("Particles.Scale"), FNiagaraTypeDefinition::GetVec3Def(), FString::Printf(TEXT("Particles.Scale * %s"), StoneScale))
+        bool bOk = (bMeshes
+            ? Append(System, Emitter, TEXT("Particles.Scale"), FNiagaraTypeDefinition::GetVec3Def(), FString::Printf(TEXT("Particles.Scale * %s"), StoneScale))
+            : Append(System, Emitter, TEXT("Particles.SpriteSize"), FNiagaraTypeDefinition::GetVec2Def(), FString::Printf(TEXT("Particles.SpriteSize * %s"), StoneScale)))
             && Append(System, Emitter, TEXT("Particles.Color"), FNiagaraTypeDefinition::GetColorDef(),
                 FString::Printf(TEXT("float4(lerp(Particles.Color.rgb, %s, %s), Particles.Color.a)"), StoneGrey, StoneLighten));
         // A stable per-particle hash of its unique id: StoneDrop of the stones die at birth.
@@ -139,7 +153,7 @@ int32 ULDDustDebrisCommandlet::Main(const FString& Params)
         if (!bOk) { return 1; }
         ++Tuned;
     }
-    if (Tuned == 0) { UE_LOG(LogLDEditor, Error, TEXT("LD_DUST_DEBRIS_FAILED no enabled mesh emitter in %s (see the dump)"), Path); return 1; }
+    if (Tuned == 0) { UE_LOG(LogLDEditor, Error, TEXT("LD_DUST_DEBRIS_FAILED no enabled stone emitter in %s (see the dump)"), Path); return 1; }
     {
         FNiagaraExternalEditContext Context(System);
         FNiagaraExt_UserVariable Variable;

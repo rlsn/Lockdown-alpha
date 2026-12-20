@@ -57,23 +57,19 @@ namespace LDEffectLightGateDetail
         return bOk;
     }
 
-    // The light renderer's own "render only while" override, by name: bOverrideRenderingEnabled and RendererEnabledBinding (or
-    // LightRenderingEnabledBinding in older engines).
+    // The light renderer's per-particle "light enabled" binding (UE 5.8 LightRenderingEnabledBinding) reads the gate attribute.
     bool GateRenderer(UNiagaraLightRendererProperties& Light)
     {
         UClass* Class = Light.GetClass();
-        FBoolProperty* Override = FindFProperty<FBoolProperty>(Class, TEXT("bOverrideRenderingEnabled"));
-        FStructProperty* Binding = FindFProperty<FStructProperty>(Class, TEXT("RendererEnabledBinding"));
-        if (!Binding) { Binding = FindFProperty<FStructProperty>(Class, TEXT("LightRenderingEnabledBinding")); }
-        if (!Override || !Binding || Binding->Struct != FNiagaraVariableAttributeBinding::StaticStruct())
+        FStructProperty* Binding = FindFProperty<FStructProperty>(Class, TEXT("LightRenderingEnabledBinding"));
+        if (!Binding || Binding->Struct != FNiagaraVariableAttributeBinding::StaticStruct())
         {
             FString Names;
             for (TFieldIterator<FProperty> It(Class); It; ++It) { Names += It->GetName() + TEXT(" "); }
-            UE_LOG(LogLDEditor, Error, TEXT("LD_EFFECT_LIGHT_FAILED no enabled override on the light renderer; its properties: %s"), *Names);
+            UE_LOG(LogLDEditor, Error, TEXT("LD_EFFECT_LIGHT_FAILED no enabled binding on the light renderer; its properties: %s"), *Names);
             return false;
         }
         Light.Modify();
-        Override->SetPropertyValue_InContainer(&Light, true);
         const FNiagaraVariable On(FNiagaraTypeDefinition::GetBoolDef(), Attribute);
         Binding->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(&Light)->Setup(On, On);
         Light.PostEditChange();
