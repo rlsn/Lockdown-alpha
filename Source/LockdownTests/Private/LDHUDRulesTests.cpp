@@ -1758,7 +1758,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         }
         Says(TEXT("card_hang_on"),TEXT("15%"));
         Says(TEXT("build_contagion"),TEXT("2 跳"));
-        Says(TEXT("build_refresh"),TEXT("85%"));
+        Says(TEXT("build_refresh"),TEXT("60%"));
         Says(TEXT("build_refresh"),TEXT("40%"));
         Says(TEXT("build_flop"),TEXT("第三拳"));
         Says(TEXT("build_hit_back"),TEXT("30%"));
@@ -1767,7 +1767,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         Says(TEXT("build_tonnage"),TEXT("1.6 米"));
         Says(TEXT("build_mend"),TEXT("35%"));
         Says(TEXT("build_guard"),TEXT("45%"));
-        Says(TEXT("card_punch_heal"),TEXT("4.5%"));
+        Says(TEXT("card_punch_heal"),TEXT("2.5%"));
         Says(TEXT("card_crowd_hit"),TEXT("+60%"));
         Says(TEXT("build_quick_brain"),TEXT("75%"));
         Says(TEXT("card_kill_streak"),TEXT("连胜赌注"));
@@ -1884,7 +1884,7 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
     const auto NonAttack=LDHUD::CraftTerms(Content,*Locked,16,{FName(TEXT("build_blaze"))},true);
     // 白板五维线性共鸣: the blank's own AP share becomes its five-stat term (no points and no power here: nothing), the card's stays.
     TestTrue(TEXT("Preview adds blaze at generic growth to the stronger blank and keeps the card's AP term"),
-        WithBlaze.bValid&&!WithBlaze.Values.Effects.IsEmpty()&&WithBlaze.Values.Effects[0].BaseP2==30562+7050
+        WithBlaze.bValid&&!WithBlaze.Values.Effects.IsEmpty()&&WithBlaze.Values.Effects[0].BaseP2==30562+9750
         &&WithBlaze.Values.Effects[0].APRatioBp==10500-7500);
     TestTrue(TEXT("Non-attack removes both direct damage contributions"),
         NonAttack.bValid&&!NonAttack.Values.Effects.IsEmpty()&&NonAttack.Values.Effects[0].BaseP2==0
@@ -5302,13 +5302,13 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("梭哈 paying twice the cost grows x2 (cap x2.5)"),Grown.AllInBp,int64(20000));
         TestEqual(TEXT("蓄力 grows by its ratio"),Grown.ChargeBp,int64(18000));
         TestEqual(TEXT("Seven missing tenths of health grow the amp 7 x 6%"),Grown.AmpBp,int64(14200));
-        TestEqual(TEXT("The package composes in the authority's order"),Grown.PackageBp,int64(51120));
-        TestFalse(TEXT("x5.1 stays under the x10 bound"),Grown.bPackageClamped);
+        TestEqual(TEXT("The steps add (x3.22) and hold at x3"),Grown.PackageBp,LDCombatSourceRules::ReleaseGrowthCapBp);
+        TestTrue(TEXT("x3.22 is cut to the x3 release cap"),Grown.bPackageClamped);
         Release.bTallyDue=true;
         // The tally is a body card: a due tally doubles whichever skill releases.
         const TArray<FName> WithTally={TEXT("build_all_in"),TEXT("build_desperado"),TEXT("build_charge")};
         const LDHUD::FCraftTerms Capped=LDHUD::CraftTerms(Content,*Ability,5,WithTally,false,nullptr,&Release);
-        TestTrue(TEXT("A doubling tally past x10 settles at x10"),Capped.bValid&&Capped.bPackageClamped&&Capped.PackageBp==LDCombatSourceRules::ReleasePackageCapBp);
+        TestTrue(TEXT("A doubling tally stays at the x3 release cap"),Capped.bValid&&Capped.bPackageClamped&&Capped.PackageBp==LDCombatSourceRules::ReleaseGrowthCapBp);
     }
     // The craft preview reads attack speed on the runtime's scale (attacks per second x 10000, HudFinalOf): an attack-speed
     // damage card adds what its own formula line and the runtime's ScaleStatP2 say, not a hundred times that.

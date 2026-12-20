@@ -1316,7 +1316,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
         P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 1500 && P.MaxLevelPoints == 1 && P.MaxLevelPointsXPStep == 1500 && P.BuildSafeWindowMs == 4000);
     TestTrue(TEXT("Blank direct damage and generic skill amounts have distinct steps"),
-        P.BlankDamageGrowthPerLevelBp == 2050 && P.SkillGrowthPerLevelBp == 900 && P.SkillRanks.CooldownFloorMs == 300);
+        P.BlankDamageGrowthPerLevelBp == 2050 && P.SkillGrowthPerLevelBp == 1500 && P.SkillRanks.CooldownFloorMs == 300);
 
     const FLDDemoAbilityDefinition* Targeted = nullptr;
     if (!TestTrue(TEXT("craft_q_targeted resolves: ") + Error, Snapshot->FindAbility(TEXT("craft_q_targeted"), Targeted, Error))) { return false; }

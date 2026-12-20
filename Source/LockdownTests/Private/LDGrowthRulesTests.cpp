@@ -1084,12 +1084,12 @@ bool GrowthTestRunSkillGrowth(FAutomationTestBase& Test)
     }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
     const int64 Step = Content.Parameters.SkillGrowthPerLevelBp;
-    bool bGood = Test.TestTrue(TEXT("The approved growth step is 9% per level"), Step == 900);
-    bGood &= Test.TestTrue(TEXT("G(1)=1.0, G(5)=1.36, G(10)=1.81, G(16)=2.35; no level 0"),
+    bool bGood = Test.TestTrue(TEXT("The approved growth step is 15% per level"), Step == 1500);
+    bGood &= Test.TestTrue(TEXT("G(1)=1.0, G(5)=1.6, G(10)=2.35, G(16)=3.25; no level 0"),
         LDSkillGrowth::FactorBp(Step, 1) == 10000
-        && LDSkillGrowth::FactorBp(Step, 5) == 13600
-        && LDSkillGrowth::FactorBp(Step, 10) == 18100
-        && LDSkillGrowth::FactorBp(Step, 16) == 23500
+        && LDSkillGrowth::FactorBp(Step, 5) == 16000
+        && LDSkillGrowth::FactorBp(Step, 10) == 23500
+        && LDSkillGrowth::FactorBp(Step, 16) == 32500
         && LDSkillGrowth::FactorBp(Step, 0) == 0);
     int64 Grown = 0;
     bGood &= Test.TestTrue(TEXT("A grown amount floors to P2"), LDSkillGrowth::GrowP2(6001, 16000, Grown) && Grown == 9601);
@@ -1110,8 +1110,8 @@ bool GrowthTestRunSkillGrowth(FAutomationTestBase& Test)
     {
         return false;
     }
-    bGood &= Test.TestTrue(TEXT("The base amount grows 1.36x; coefficients, ratios and durations do not"),
-        At5.Effects[0].BaseP2 == 8160 && At5.Effects[0].ADRatioBp == 5000 && At5.Effects[0].DurationMs == 1000 && At5.Effects[0].RatioBp == 2500);
+    bGood &= Test.TestTrue(TEXT("The base amount grows 1.6x; coefficients, ratios and durations do not"),
+        At5.Effects[0].BaseP2 == 9600 && At5.Effects[0].ADRatioBp == 5000 && At5.Effects[0].DurationMs == 1000 && At5.Effects[0].RatioBp == 2500);
     bGood &= Test.TestEqual(TEXT("A momentum grant does not grow"), At5.Effects[1].BaseP2, int64(1200));
     bGood &= Test.TestTrue(TEXT("Momentum cost and cooldown never grow"), At5.MomentumCostP2 == 6000 && At5.CooldownMs == 12000);
     FLDDemoAbilityValues Level0;

@@ -623,7 +623,7 @@
     "SHOP.CardPrice": 5,
     "SHOP.RefreshPrice": 0,
     "SHOP.RefreshStep": 1,
-    "SHOP.SkillPointPrice": 3,
+    "SHOP.SkillPointPrice": 5,
     "SHOP.SkillPointMaxPerMatch": 2,
     "DAMAGE.FactorTechCap": {
       "unit": "ratio",

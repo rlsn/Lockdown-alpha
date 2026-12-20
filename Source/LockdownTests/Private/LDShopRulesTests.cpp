@@ -92,7 +92,7 @@ bool FLDGrowthShopStockTest::RunTest(const FString& Parameters)
         [](const FLDShopSlot& A, const FLDShopSlot& B) { return A.Kind == B.Kind && A.Definition == B.Definition; }));
     bGood &= TestEqual(TEXT("Prices: card, build-card offer"), FString::Printf(TEXT("%d/%d"),
         LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Progression.Shop),
-        LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d"), 3, 3));
+        LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d"), 5, 5));
     // The vocabulary weighting favours cards sharing the build's keys in the weighted slots (statistically over many seeds).
     int32 Weighted = 0, Plain = 0;
     const uint32 Vocab = LDProgression::BuildVocab(Content, Of);
@@ -135,7 +135,7 @@ bool FLDGrowthShopBuyTest::RunTest(const FString& Parameters)
         OutProgression, Outcome), ELDGrowthReason::None);
     bGood &= TestTrue(TEXT("The card joins the library for its rarity price and the slot is sold"),
         Outcome.Kind == ELDShopItemKind::Card && Out.Cards.Num() == 1 && !Out.Cards[0].IsInstalled() && Out.Cards[0].Id == Rich.Shop.Slots[CardSlot].Definition
-        && ExpectedCardPrice >= 2 && ExpectedCardPrice <= 4
+        && ExpectedCardPrice >= 3 && ExpectedCardPrice <= Content.Parameters.Shop.CardPrice
         && Unspent(Content, Out, OutProgression) == Points - ExpectedCardPrice && Out.ShopSpentPoints == ExpectedCardPrice
         && OutProgression.Shop.Slots[CardSlot].bSold && OutProgression.Shop.Revision == Rich.Shop.Revision + 1 && Outcome.PointsPaid == ExpectedCardPrice);
     {
@@ -295,8 +295,8 @@ bool FLDGrowthShopSkipPointsTest::RunTest(const FString& Parameters)
     FLDGrowthBuild SkippedBuild;
     bool bGood = Reason(*this, TEXT("Skipping a card offer"), LDProgression::ApplySkipCards(Content, Of, Cards, Cards.CardOffer->OfferId, Rest,
         SkippedBuild, Skipped), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("It pays CARDS.SkipPoints (1) and resolves the offer"), SkippedBuild.AwardedPoints == 1
-        && Unspent(Content, SkippedBuild, Skipped) == 1 && !Skipped.CardOffer.IsSet());
+    bGood &= TestTrue(TEXT("It pays CARDS.SkipPoints (2) and resolves the offer"), SkippedBuild.AwardedPoints == 2
+        && Unspent(Content, SkippedBuild, Skipped) == 2 && !Skipped.CardOffer.IsSet());
     return bGood;
 }
 

@@ -12022,7 +12022,7 @@
     "SHOP.RefreshPrice": 0,
     "SHOP.RefreshStep": 1,
     "SHOP.SkillPointMaxPerMatch": 2,
-    "SHOP.SkillPointPrice": 3,
+    "SHOP.SkillPointPrice": 5,
     "SHOP.VocabCardSlots": 2,
     "SHOP.VocabWeight": {
       "bp": 18000,

@@ -333,7 +333,7 @@
 - **牌的成长** `SKILL.GrowthPerLevel` 0.09 → 0.15：牌上的固定伤害、护盾、治疗与配方行原来每级只涨 9%，L16 护身盾从白板一发的 79% 掉到 44%；现在 L16 ×3.25（原 ×2.35）。
 - **体格系**：大块头有威慑 `card_hulking_presence` 的 `tonnage_crush` 0.06 → 0.03（野怪 0.15 → 0.08），`hp_step` 400 → 800；揍人续命 `card_punch_heal` 0.045 → 0.025。
 - **拆甲** `COMBAT.BreachResistRatio` 0.12 → 0.08（满 5 层砍 40% 抗性，原 60%）。
-- **商店** `SHOP.CardPrice` 3 → 5；`CARDS.SkipPoints`、`CARDS.SellPoints` 1 → 2。
+- **商店** `SHOP.CardPrice` 3 → 5，构筑牌三选一 `SHOP.SkillPointPrice` 3 → 5（否则三选一比单买还便宜）；`CARDS.SkipPoints`、`CARDS.SellPoints` 1 → 2。
 - **终局击杀** `SHOWDOWN.KillMomentum` 100 → 40、`SHOWDOWN.KillHealMaxHPRatio` 0.35 → 0.2（击杀点数无上限不变）。
 - **老板** `monster_dean` 生命 5,500 → 11,000。
 - **再给我来一下** `build_refresh` 与游击 `recipe_guerrilla` 的新目标返还 `fresh_ratio` 0.85 → 0.6。

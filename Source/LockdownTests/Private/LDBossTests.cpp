@@ -258,8 +258,8 @@ bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)
         Rules.Id == TEXT("monster_dean") && Row && Row->Tier == ELDDemoCampTier::Boss);
     bGood &= TestTrue(TEXT("It appears at field T=255 s and leaves at T=720 s"),
         Rules.AppearAtMs == 255000 && Rules.LeaveAtMs == 720000 && Rules.LeaveAtMs <= LDPacing::TimedFieldMs(D.Parameters));
-    bGood &= TestTrue(TEXT("Its combat values stay as approved (5500 HP, 210 attack)"),
-        Row && Row->HPP2 == 550000 && Row->AttackP2 == 21000);
+    bGood &= TestTrue(TEXT("Its combat values stay as approved (11000 HP, 210 attack)"),
+        Row && Row->HPP2 == 1100000 && Row->AttackP2 == 21000);
     LDProgression::FRewardAmounts Amounts;
     bGood &= TestTrue(TEXT("The last hit's DeathReward is the approved 800 XP"),
         LDProgression::MonsterKillReward(*Catalog, FName(*Rules.Id), 0, Amounts) == ELDGrowthReason::None

@@ -4019,7 +4019,7 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         LDCombatSourceRules::BrainsAPPerPointP2(C.Get()), 7500);
     bGood &= TestTrue(TEXT("The AI evaluates the grown blank plus the separately grown card"),
         LDOpponentPolicy::EffectiveActive(MaxLevel, MaxLevel.Actives[0], C, Locked, LookupError)
-        && !Locked.Values.Effects.IsEmpty() && BlazeTermP2 > 0 && Locked.Values.Effects[0].BaseP2 == 30562 + 7050 + BlazeTermP2
+        && !Locked.Values.Effects.IsEmpty() && BlazeTermP2 > 0 && Locked.Values.Effects[0].BaseP2 == 30562 + 9750 + BlazeTermP2
         && Locked.Values.Effects[0].APRatioBp == 10500 - 7500);
     return bGood;
 }

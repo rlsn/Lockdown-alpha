@@ -3555,12 +3555,12 @@ bool FLDElementsRotTest::RunTest(const FString& Parameters)
     F.Now(6000);
     FLDCombatHit L16Rot = ElementHit(A, T, ELDCombatElement::Rot);
     L16Rot.ElementLevel = 16;
-    TestTrue(TEXT("A level-16 applier rots T with G(16)=2.35 base scaling"),
+    TestTrue(TEXT("A level-16 applier rots T with G(16)=3.25 base scaling"),
         F.Apply(L16Rot, Error) && Body.ElementMark.Applier.Level == 16);
     Pending.Reset();
     F.Now(6500);
-    TestTrue(TEXT("Level-16 rot tick grows 3.00 -> 7.05/s (3.52 per 0.5 s tick)"),
-        FAccess::AdvanceElements(*F.Driver, 6500, Error) && Pending.Num() == 1 && Pending[0].BaseP2 == 352);
+    TestTrue(TEXT("Level-16 rot tick grows 3.00 -> 9.75/s (4.87 per 0.5 s tick)"),
+        FAccess::AdvanceElements(*F.Driver, 6500, Error) && Pending.Num() == 1 && Pending[0].BaseP2 == 487);
     return true;
 }
 
@@ -12343,7 +12343,7 @@ bool FLDSkillCraftPackageClampTest::RunTest(const FString& Parameters)
         bLanded = bLanded || Struck.Resources.HpP2 < HpBefore;
     });
     for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
-    bGood &= TestEqual(TEXT("The release's hit carries the x10 package"), ReleasedScaleBp, int64(100000));
+    bGood &= TestEqual(TEXT("The release's hit carries the x3 release growth cap"), ReleasedScaleBp, LDCombatSourceRules::ReleaseGrowthCapBp);
     bGood &= TestTrue(TEXT("The clamped release deals its damage"), bLanded || F.Body(Run.Target).Resources.HpP2 < HpBefore);
     return bGood;
 }
@@ -13451,7 +13451,7 @@ bool FLDCards2ERefreshTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The card collects: ") + Error, FAccess::CardsOn(*F.Driver, Body, ELDDemoEffectOp::HitRefund,
         SourceOf(ELDCombatSourceKind::Learned, CardHost), Refunds, Error) && Refunds.Num() == 1)) { return false; }
     const FLDDemoEffectDefinition Row = Refunds[0].Effect;
-    bool bGood = TestTrue(TEXT("The card's data: 40%, 85%, a 4 s mark and a 4 s window"), Row.RatioBp == 4000 && Row.SecondaryRatioBp == 8500
+    bool bGood = TestTrue(TEXT("The card's data: 40%, 60%, a 4 s mark and a 4 s window"), Row.RatioBp == 4000 && Row.SecondaryRatioBp == 6000
         && Row.DurationMs == 4000 && Row.IntervalMs == 4000);
     // One release at NowMs (cooldown 10 s left) striking Targets in order; returns the slot's ReadyAtMs after it.
     const auto Release = [&](int64 NowMs, TArray<FLDCombatBodyRef> Targets, int64 FloorMs = 0)
@@ -13477,18 +13477,18 @@ bool FLDCards2ERefreshTest::RunTest(const FString&)
     {
         return F.Body(Target).RefreshMarks.ContainsByPredicate([&](const TPair<FGuid, int64>& Mark) { return Mark.Key == Holder.Victim.EntityId && Mark.Value > NowMs; });
     };
-    bGood &= TestEqual(TEXT("A fresh contender returns 85%"), Release(1000, {A}), int64(1000 + 1500));
+    bGood &= TestEqual(TEXT("A fresh contender returns 60%"), Release(1000, {A}), int64(1000 + 4000));
     bGood &= TestTrue(TEXT("It leaves the holder's mark under him for 4 s"), Marked(A, 4999) && !Marked(A, 5000));
     bGood &= TestEqual(TEXT("The marked contender returns 40%"), Release(2000, {A}), int64(2000 + 6000));
     bGood &= TestEqual(TEXT("Another fresh contender inside the slot's 4 s returns 40%"), Release(3000, {B}), int64(3000 + 6000));
     bGood &= TestEqual(TEXT("A monster returns 40%"), Release(3500, {Camp}), int64(3500 + 6000));
     bGood &= TestTrue(TEXT("No mark on the monster"), !Marked(Camp, 3500));
-    bGood &= TestEqual(TEXT("Past the window and the mark, 85% again"), Release(7000, {A}), int64(7000 + 1500));
+    bGood &= TestEqual(TEXT("Past the window and the mark, 60% again"), Release(7000, {A}), int64(7000 + 4000));
     // A release striking a marked contender first, then a fresh one: the base return is topped up to the fresh share.
     F.Body(C).RefreshMarks.Reset();
     F.Body(B).RefreshMarks.Reset();
     F.Body(C).RefreshMarks.Emplace(Holder.Victim.EntityId, 30000);
-    bGood &= TestEqual(TEXT("Marked then fresh in one release: 85% in all"), Release(12000, {C, B}), int64(12000 + 1500));
+    bGood &= TestEqual(TEXT("Marked then fresh in one release: 60% in all"), Release(12000, {C, B}), int64(12000 + 4000));
     // The shortest reuse (2A-2) bounds even the fresh return.
     F.Body(A).RefreshMarks.Reset();
     bGood &= TestEqual(TEXT("The fresh return stops at the slot's floor"), Release(20000, {A}, 22400), int64(22400));
@@ -13900,9 +13900,9 @@ bool FLDCards2EPunchHealTest::RunTest(const FString&)
     bool bGood = true;
     struct FCase { uint8 Step; bool bCrit; bool bCamp; int64 Healed; const TCHAR* What; };
     const FCase Cases[] = {
-        {3, false, false, 4500, TEXT("A third punch on a contender heals 4.5%")},
-        {3, true, false, 4500, TEXT("A critical third punch heals the same")},
-        {3, false, true, 2250, TEXT("On a monster half")},
+        {3, false, false, 2500, TEXT("A third punch on a contender heals 2.5%")},
+        {3, true, false, 2500, TEXT("A critical third punch heals the same")},
+        {3, false, true, 1250, TEXT("On a monster half")},
         {1, false, false, 0, TEXT("A first punch heals nothing")},
         {2, false, false, 0, TEXT("A second punch heals nothing")},
     };
