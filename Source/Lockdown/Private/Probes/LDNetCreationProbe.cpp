@@ -251,9 +251,22 @@ public:
                 const ULDImpactFxSubsystem* ClientFx = NetWorld->GetSubsystem<ULDImpactFxSubsystem>();
                 const bool bFxReady = !ClientFx || ClientFx->IsLoaded();
                 if (NetNow - PlaceAt < 1.5 || ((SteadyFrames < 300 || !bFxReady) && NetNow - PlaceAt < 90.)) { return true; }
+                if (!StillHook.IsValid())
+                {
+                    StillHook = UGameViewportClient::OnScreenshotCaptured().AddLambda([this](int32 Width, int32 Height, const TArray<FColor>& Bitmap)
+                    { OnStill(Width, Height, Bitmap); });
+                }
+                // A process's first still stalls its game thread ~0.6 s (the first readback and the image encoder's first
+                // use); taken inside the first moment it ate the wall's 0.3 s rise warning. One throwaway still first.
+                if (!bWarmStillTaken)
+                {
+                    bWarmStillTaken = true;
+                    PendingStill = WarmStillName;
+                    FScreenshotRequest::RequestScreenshot(TEXT("LDNetStill.png"), true, false);
+                    return true;
+                }
+                if (!PendingStill.IsEmpty() || FScreenshotRequest::IsScreenshotRequested()) { return true; }
                 if (!Mark(TEXT("ClientPlaced.json"))) { return Finish(); }
-                StillHook = UGameViewportClient::OnScreenshotCaptured().AddLambda([this](int32 Width, int32 Height, const TArray<FColor>& Bitmap)
-                { OnStill(Width, Height, Bitmap); });
             }
             Stage = EStage::Run;
             return true;
@@ -591,6 +604,8 @@ public:
     int32 NextMoment = 0;
     FString PendingStill;
     FDelegateHandle StillHook;
+    bool bWarmStillTaken = false;
+    static constexpr const TCHAR* WarmStillName = TEXT("WarmStill");
 
     void OnStill(int32 Width, int32 Height, const TArray<FColor>& Bitmap)
     {
@@ -598,7 +613,8 @@ public:
         const FImageView View(Bitmap.GetData(), Width, Height);
         const FString File = FPaths::Combine(Output, PendingStill + TEXT(".jpg"));
         IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
-        if (FImageUtils::SaveImageByExtension(*File, View, 90)) { Stills.Add(MakeShared<FJsonValueString>(PendingStill + TEXT(".jpg"))); }
+        if (PendingStill == WarmStillName) { FImageUtils::SaveImageByExtension(*File, View, 90); }
+        else if (FImageUtils::SaveImageByExtension(*File, View, 90)) { Stills.Add(MakeShared<FJsonValueString>(PendingStill + TEXT(".jpg"))); }
         else { Check(false, TEXT("Render"), TEXT("A client still is written"), File); }
         PendingStill.Reset();
     }
