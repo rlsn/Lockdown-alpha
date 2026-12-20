@@ -8511,21 +8511,29 @@ bool FLDFlightMeetsBuildingTest::RunTest(const FString& Parameters)
     const FLDSightGeometry& Sight = FAccess::Sight(*F.Mode->Vision);
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDFlightBuildingTest), false);
     const double Eye = LDFlightPath::EyeCm(*Registry);
-    // Candidate street spots: the aim capture's sunlit street and two rings round it.
-    TArray<FVector2D> Spots = {FVector2D(-6655.5, 2419.2)};
-    for (const double Ring : {1500., 3000.})
+    // Candidate street spots inside the registered sight: the aim capture's sunlit street, the fixture's own spot, and rings
+    // round both.
+    TArray<FVector2D> Spots;
+    const FLDCombatBodyRef Anchor = F.AddBody();
+    F.Place(Anchor, 0, 0);
+    for (const FVector2D Centre : {FVector2D(-6655.5, 2419.2), FVector2D(F.Foot(Anchor))})
     {
-        for (int32 Spoke = 0; Spoke < 12; ++Spoke) { Spots.Add(Spots[0] + FVector2D(FRotator(0., Spoke * 30., 0.).Vector()) * Ring); }
+        Spots.Add(Centre);
+        for (const double Ring : {1500., 3000., 4500.})
+        {
+            for (int32 Spoke = 0; Spoke < 12; ++Spoke) { Spots.Add(Centre + FVector2D(FRotator(0., Spoke * 30., 0.).Vector()) * Ring); }
+        }
     }
     FVector Origin, Dir;
     double WallCm = -1.;
     for (const FVector2D& Spot : Spots)
     {
         FVector Ground;
-        if (!Registry->ResolveWalkableGround(Spot, Ground, nullptr, false)) { continue; }
+        if (!Registry->ResolveWalkableGround(Spot, Ground, nullptr, false) || !Sight.InBounds(Ground)) { continue; }
         for (int32 Turn = 0; Turn < 16 && WallCm < 0.; ++Turn)
         {
             const FVector Way = FRotator(0., Turn * 22.5, 0.).Vector();
+            if (!Sight.InBounds(Ground + Way * 1700.)) { continue; }
             const FVector Eyes = Ground + FVector(0, 0, Eye);
             FHitResult First;
             if (!F.World->LineTraceSingleByObjectType(First, Eyes, Eyes + Way * 1500., FCollisionObjectQueryParams(ECC_WorldStatic), Query)

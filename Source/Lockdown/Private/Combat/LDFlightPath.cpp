@@ -66,7 +66,9 @@ FVector LDFlightPath::StaticWallNormal(const UWorld& World, const FVector& Groun
     FHitResult Wall;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDFlightWall), false);
     const FVector Probe = GroundStop + FVector(0, 0, Eye);
-    if (World.LineTraceSingleByChannel(Wall, Probe - Planar * 20., Probe + Planar * 60., ECC_WorldStatic, Query))
+    // An object query, as the building stop (FLDSightGeometry::TraceReach) meets the wall: a building's collision answers it
+    // whatever its trace-channel responses.
+    if (World.LineTraceSingleByObjectType(Wall, Probe - Planar * 20., Probe + Planar * 60., FCollisionObjectQueryParams(ECC_WorldStatic), Query))
     {
         const FVector Normal(Wall.ImpactNormal.X, Wall.ImpactNormal.Y, 0.);
         if (!Normal.IsNearlyZero()) { return Normal.GetSafeNormal(); }
