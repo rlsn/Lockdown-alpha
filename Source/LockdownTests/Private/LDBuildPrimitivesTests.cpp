@@ -29,6 +29,7 @@
 #include "Region/LDMapDefinition.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
+#include "Combat/LDFlightPath.h"
 #include "Combat/LDGroundLanding.h"
 #include "Combat/LDGroundFan.h"
 #include "World/LDWorldQueryTypes.h"
@@ -8489,6 +8490,66 @@ bool FLDCombatLibraryWallKickAnswersTest::RunTest(const FString& Parameters)
         }
         else { bGood &= TestTrue(TEXT("bowling: the body flies on along the slide"), bOn); }
     }
+    return bGood;
+}
+
+// PO 2026-12-20: a skill flight meets a building's wall on L_Demo (it bounces off it or stops there), while a targeted skill's
+// reach still ignores the building's height. The building is found independently of the rule: a street spot from which a
+// straight run of open walkable ground ends under a structure that stands 3 m over the street and is not walkable floor.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFlightMeetsBuildingTest, "Lockdown.Rules.Combat.Library.FlightMeetsBuilding",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDFlightMeetsBuildingTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const ULDMapRegistry* Registry = F.World->GetSubsystem<ULDMapRegistry>();
+    if (!TestTrue(TEXT("The Demo world has its vision and map registry"), F.Mode && F.Mode->Vision && Registry && Registry->Enabled()))
+    { return false; }
+    const FLDSightGeometry& Sight = FAccess::Sight(*F.Mode->Vision);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDFlightBuildingTest), false);
+    const auto TopAt = [&](const FVector2D& At, FHitResult& Top)
+    { return F.World->LineTraceSingleByChannel(Top, FVector(At, 20000.), FVector(At, -20000.), ECC_WorldStatic, Query); };
+    // Candidate street spots: the aim capture's sunlit street and a ring round it.
+    TArray<FVector2D> Spots = {FVector2D(-6655.5, 2419.2)};
+    for (int32 Spoke = 0; Spoke < 12; ++Spoke) { Spots.Add(Spots[0] + FVector2D(FRotator(0., Spoke * 30., 0.).Vector()) * 1500.); }
+    FVector Origin, Dir;
+    double WallCm = -1.;
+    for (const FVector2D& Spot : Spots)
+    {
+        FVector Ground;
+        if (!Registry->ResolveWalkableGround(Spot, Ground, nullptr, false)) { continue; }
+        for (int32 Turn = 0; Turn < 16 && WallCm < 0.; ++Turn)
+        {
+            const FVector Way = FRotator(0., Turn * 22.5, 0.).Vector();
+            for (double Run = 50.; Run <= 2500.; Run += 25.)
+            {
+                const FVector2D At = FVector2D(Ground) + FVector2D(Way) * Run;
+                FHitResult Top;
+                if (!TopAt(At, Top)) { break; }
+                FVector Floor;
+                const bool bFloor = Registry->IsTerrainFloor(Top.GetComponent()) && Registry->ResolveWalkableGround(At, Floor, nullptr, false)
+                    && FMath::Abs(Floor.Z - Ground.Z) < 60.;
+                if (bFloor) { continue; }
+                // The first thing off the open street: a building only when it is a tall terrain structure, else this way is spent.
+                if (Run >= 300. && Top.ImpactPoint.Z > Ground.Z + 300. && Top.GetActor() && Top.GetActor()->ActorHasTag(LDDemoWorld::TerrainTag))
+                { Origin = Ground; Dir = Way; WallCm = Run; }
+                break;
+            }
+        }
+        if (WallCm >= 0.) { break; }
+    }
+    if (!TestTrue(TEXT("A street run ending at a building wall exists near the street spot"), WallCm >= 0.)) { return false; }
+    const FVector Beyond = Origin + Dir * (WallCm + 200.);
+    bool bGood = TestEqual(FString::Printf(TEXT("A flight toward the building %.0f cm out stops at it"), WallCm),
+        Sight.TraceReach(Origin, Beyond, nullptr, true), ELDSightResult::Blocked);
+    double ClearCm = -1.;
+    bGood &= TestTrue(FString::Printf(TEXT("The flight path stops within 25 cm short of the wall at %.0f cm (got %.1f)"), WallCm, ClearCm),
+        LDFlightPath::ClearCm(Sight, Origin, Dir, WallCm + 200., ClearCm) && ClearCm <= WallCm && ClearCm >= WallCm - 25.);
+    bGood &= TestTrue(TEXT("The building's face gives the bounce a normal"),
+        !LDFlightPath::StaticWallNormal(*F.World, LDFlightPath::OnGround(*Registry, Origin + Dir * ClearCm), LDFlightPath::EyeCm(*Registry), Dir).IsNearlyZero());
+    bGood &= TestEqual(TEXT("A targeted skill's reach still passes over the building (heights never matter)"),
+        Sight.TraceReach(Origin, Beyond), ELDSightResult::Visible);
     return bGood;
 }
 

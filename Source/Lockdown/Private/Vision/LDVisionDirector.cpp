@@ -976,6 +976,16 @@ ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const F
             const FVector2D At = FMath::Lerp(FVector2D(From), FVector2D(To), T);
             const FVector Next = Step == Steps ? To + FVector(0, 0, SampleHeightCm)
                 : FVector(At, GroundAt(At, FMath::Lerp(From.Z, To.Z, T)) + SampleHeightCm);
+            // A flight meets a building's wall (PO 2026-12-20): a terrain part standing over the line at eye height whose top
+            // is not walkable ground (a roof, not a platform, ramp or cliff top, which the line climbs). Sight keeps reading
+            // buildings as heights; only a flight stops at them.
+            if (bFlightEnds && bRegistry && Bounds.IsValid)
+            {
+                FHitResult Top;
+                if (LDNativeGround::Trace(*Native, Top, FVector(At, Bounds.Max.Z + 1.), FVector(At, Bounds.Min.Z - 1.), NativeTerrainQuery)
+                    && Top.ImpactPoint.Z > Next.Z && !Registry->IsTerrainFloor(Top.GetComponent()))
+                { return ELDSightResult::Blocked; }
+            }
             FHitResult Hit;
             for (int32 Retry = 0; Retry < 16
                 && Native->LineTraceSingleByChannel(Hit, Previous, Next, ECC_GameTraceChannel2, Own.IsSet() ? *Own : Shared); ++Retry)
