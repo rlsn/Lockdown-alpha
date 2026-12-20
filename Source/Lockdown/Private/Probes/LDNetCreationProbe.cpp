@@ -329,6 +329,29 @@ public:
         StageSide = FVector(0, 1, 0);
         return true;
     }
+    // A spot DistanceCm from the client's foot on its own level (the floor there within a step of the foot, the way to it
+    // open): the stage's side first, then its other side, then any of 16 ways; the stage's side when none is level. A spot
+    // down a ramp would lay its creation well below the client.
+    FVector LevelSpot(ALDPlayerController& PC, double DistanceCm) const
+    {
+        UWorld* InWorld = PC.GetWorld();
+        const FVector Fallback = StageFoot + StageSide * DistanceCm;
+        if (!InWorld) { return Fallback; }
+        TArray<FVector> Ways = {StageSide, -StageSide};
+        for (int32 Turn = 0; Turn < 16; ++Turn) { Ways.Add(FVector(1, 0, 0).RotateAngleAxis(Turn * 22.5, FVector::UpVector)); }
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(LDNetLevel), false);
+        for (TActorIterator<APawn> It(InWorld); It; ++It) { Query.AddIgnoredActor(*It); }
+        for (const FVector& Way : Ways)
+        {
+            bool bGround = false;
+            if (LDNetCreationDetail::NetClearRun(*InWorld, StageFoot, Way, DistanceCm + 40., bGround) < DistanceCm + 40. || !bGround) { continue; }
+            const FVector At = StageFoot + Way * DistanceCm;
+            FHitResult Floor;
+            if (InWorld->LineTraceSingleByChannel(Floor, At + FVector(0, 0, 200), At - FVector(0, 0, 200), ECC_WorldStatic, Query)
+                && FMath::Abs(Floor.ImpactPoint.Z - StageFoot.Z) <= 30.) { return FVector(At.X, At.Y, Floor.ImpactPoint.Z); }
+        }
+        return Fallback;
+    }
     // Writes the moment's marker for the client (Kind: which creation; At and Along: where and which way the authority laid it).
     bool Announce(const FString& Kind, const FVector& At, const FVector& Along, bool bWarning, bool bSprung, bool bKnock,
         const FVector* WalkTo = nullptr)
@@ -423,7 +446,7 @@ public:
         Then(2.6, [](ALDPlayerController& PC) { PC.CancelArmedCombat(); return true; });
         // 2. A spring trap beside the client (armed, its arrow), then the client pushed onto it (the sprung plate, the launch).
         Prelude(TEXT("trap"), TCards{{TEXT("build_mine"), 0}}, [this] { return StageFoot + StageWay * 450.; });
-        Then(.1, [this](ALDPlayerController& PC) { MomentAt = StageFoot + StageSide * 220.; CastAt(PC, ELDCombatEntry::Q, MomentAt); return true; });
+        Then(.1, [this](ALDPlayerController& PC) { MomentAt = LevelSpot(PC, 220.); CastAt(PC, ELDCombatEntry::Q, MomentAt); return true; });
         Then(.6, [this](ALDPlayerController& PC)
         {
             PC.CancelArmedCombat();

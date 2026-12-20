@@ -8492,6 +8492,49 @@ bool FLDCombatLibraryWallKickAnswersTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// A ground mine lies on the walkable floor under its aimed point, whatever height the aim carried: the request's height is
+// the client's and only a hint, so the authority never lays a plate under the floor or over it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryTrapOnFloorTest, "Lockdown.Rules.Combat.Library.TrapOnFloor",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryTrapOnFloorTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    F.Place(Owner, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FLDCombatActiveTerms Terms;
+    FLDCombatHit Payload;
+    FString Error;
+    if (!TestTrue(TEXT("The mine builds: ") + Error, InstallCards(*this, F, Owner, 6, {{TEXT("build_mine"), ELDCardTargetKind::Skill, FName(Host)}})
+        && ActiveTerms(*this, F, Host, Terms) && FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)
+        && FAccess::BuildPayload(*F.Driver, F.Body(Owner), Source, Terms, F.Foot(Owner), Payload, Error))) { return false; }
+    const FVector Foot = F.Foot(Owner);
+    FVector Floor;
+    if (!TestTrue(TEXT("The Demo world has a floor 3 m from the caster"), LDCreationGround::GroundNear(*F.World, Foot + FVector(300., 0., 0.), Floor)))
+    { return false; }
+    bool bGood = true;
+    for (const double OffsetCm : {-140., 0., 120.})
+    {
+        FAccess::Ground(*F.Driver).Reset();
+        F.Now(1000);
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Source = Source;
+        Action.TargetPoint = Floor + FVector(0., 0., OffsetCm);
+        Action.Direction = FVector(1., 0., 0.);
+        bool bHandled = false;
+        if (!TestTrue(TEXT("The mine is placed: ") + Error,
+            FAccess::Delivery(*F.Driver, F.Body(Owner), Terms.Values, Terms.Target, Action, Payload, 1000, bHandled, Error))) { return false; }
+        const FLDCombatGroundEffect* Laid = FAccess::Ground(*F.Driver).FindByPredicate([](const FLDCombatGroundEffect& Held) { return Held.bTrap; });
+        bGood &= TestTrue(FString::Printf(TEXT("Aimed %+.0f cm off the floor (%.1f), the mine lies on it (%.1f)"), OffsetCm, Floor.Z,
+            Laid ? Laid->CentreCm.Z : -1.), Laid && FVector::Dist2D(Laid->CentreCm, Floor) < 1. && FMath::Abs(Laid->CentreCm.Z - Floor.Z) < 1.);
+    }
+    return bGood;
+}
+
 // The common-sense build rules at the authority (A-E and the five card-text answers): a locked wall stands at its target's feet,
 // square to the lock, and the target still takes the hit; a locked skewer goes on through its target as a seen flight; a locked
 // centre pull gathers on its target; 拆迁队 sets off an enemy's wall; its owner's other hit no longer sets off its wall; a wall

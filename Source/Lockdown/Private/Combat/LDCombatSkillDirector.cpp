@@ -288,6 +288,9 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             Ground.Origin=bAsTrap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
             if (bAsTrap)
             {
+                // A trap lies on the walkable floor under its spot, as a bag does (PlaceBag): an aimed point's height is the
+                // client's and only a hint, so the plate never sits under the floor or floats over it.
+                if (FVector Floor; GetWorld() && LDCreationGround::GroundNear(*GetWorld(), Ground.CentreCm, Floor)) { Ground.CentreCm.Z=Floor.Z; }
                 // S19 (spec §9): armed from its placement for its life; a trigger starts its own fuse (AdvanceSkillContent).
                 Ground.ReadyAtMs=NowMs;
                 Ground.FuseMs=Shape.DelayMs;
