@@ -144,6 +144,9 @@ struct FLDOpponentSelf
     FVector FootCm = FVector::ZeroVector;
     // The own roster seat (its ground states are its own; 255 = unknown).
     uint8 Seat = 255;
+    // DEV A/B only (-LDAILegacySeats, OPPONENT_AI.md「同场对照」): this seat plays the strategy as it stood before the 2026-12
+    // AI-intelligence work, so one match can set the two against each other. Always false outside DEV telemetry.
+    bool bLegacyTactics = false;
     int64 HpP2 = 0;
     int64 MaxHpP2 = 0;
     int64 MomentumP2 = 0;
@@ -520,6 +523,9 @@ struct FLDOpponentDossier
     // Where and when he was last seen (a rival out of sight is still remembered).
     FVector LastSeenCm = FVector::ZeroVector;
     int64 LastSeenMs = -1;
+    // His visible health and pool when last seen (unset: not shown).
+    int64 LastSeenHpP2 = -1;
+    int64 LastSeenMaxHpP2 = -1;
 };
 
 // Strategy-only memory: never a second body, cooldown or camp table.
@@ -959,6 +965,21 @@ namespace LDOpponentPolicy
     constexpr double FinalHoldOutsideCm = 400.;
     constexpr int64 FinalHoldMaxMs = 8000;
     constexpr int64 FinalEnterWinBp = 3500;
+    // 集火 (OPPONENT_AI.md): a rival another visible contender stands next to dies this much faster (his time to die is
+    // scaled by ThreatBrawlKillBp), and of the rivals in attack reach the one the own body wins against most is hit; the
+    // current target is kept unless another wins by FocusSwitchWinBp more.
+    constexpr int64 ThreatBrawlKillBp = 7000;
+    constexpr int64 FocusSwitchWinBp = 1500;
+    // 危险记忆: a camp within DangerCampRadiusCm of where a rival the own body would lose to (below ThreatAvoidWinBp) was seen in
+    // the last DangerRecallMs pays DangerCampRateBp of its rate, so the farm turns to another camp while he is likely there.
+    constexpr int64 DangerRecallMs = 15000;
+    constexpr double DangerCampRadiusCm = 1500.;
+    constexpr int64 DangerCampRateBp = 2500;
+    // 主技能: the build card score's stacking penalty skips the main host (the damaging skill holding the most build cards),
+    // which earns MainHostCardScore of AI.CardVocabScore per build card already on it while it holds fewer than MainHostCardCap;
+    // from the cap on it weighs a new card down exactly as a crowded host with that many cards did before.
+    constexpr double MainHostCardScore = .25;
+    constexpr int32 MainHostCardCap = 4;
     // The velocity the sightings show for Unit (zero for a unit first seen, still or out of sight).
     LOCKDOWN_API FVector SightedVelocity(const FLDOpponentPolicyState& State, const FLDOpponentUnit& Unit);
     // Phase 2F 推人几何预判, the one forecast every push decision of the final uses: a push of PushCm from TargetFootCm along

@@ -13,6 +13,8 @@
 #include "Development/LDDevelopmentDirector.h"
 #include "Development/LDGrowthDirector.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Evaluation/LDEvaluationPolicy.h"
 #include "Framework/LDDemoEntry.h"
@@ -187,6 +189,20 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
     Content = MoveTemp(Snapshot);
     POIs = MoveTemp(Places);
     DecisionClock.Start(Mode->GetAuthorityNowMs(), RosterSlot, RosterSlots, Content->Get().Parameters.AI.DecisionIntervalMs);
+#if !UE_BUILD_SHIPPING
+    {
+        FString Seats;
+        if (FParse::Value(FCommandLine::Get(), TEXT("LDAILegacySeats="), Seats, false))
+        {
+            TArray<FString> Listed;
+            Seats.ParseIntoArray(Listed, TEXT(","));
+            bLegacyTactics = Listed.ContainsByPredicate([RosterSlot](const FString& Each)
+                { return Each.TrimStartAndEnd().IsNumeric() && FCString::Atoi(*Each.TrimStartAndEnd()) == RosterSlot; });
+        }
+        UE_LOG(LogLDAI, Display, TEXT("LD_AI_TACTICS contender=%s slot=%d legacy=%d"), *InBinding.GetContender().ToString(),
+            RosterSlot, bLegacyTactics ? 1 : 0);
+    }
+#endif
 #if WITH_DEV_AUTOMATION_TESTS
     Evaluation = LDEvaluationProfiles::Find(Binding.GetContender());
     if (Evaluation)
@@ -904,6 +920,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.POIs.RemoveAll([&View](const FLDOpponentPOI& Place)
         { return Place.Kind == ELDOpponentPOIKind::Camp && View.WitnessedEmptyCamps.Contains(Place.Id); });
     if (const ALDCharacter* OwnBody = Cast<ALDCharacter>(GetPawn())) { Me.Seat = OwnBody->PresentationKey; }
+    Me.bLegacyTactics = bLegacyTactics;
     LDOpponentFrame::ReadGrounds(View, Me.Seat, Frame.Grounds);
     if (const FLDOpponentPOI* Capture = Frame.POIs.FindByPredicate([](const FLDOpponentPOI& Place) { return Place.Kind == ELDOpponentPOIKind::Capture; }))
     {

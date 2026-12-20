@@ -1968,6 +1968,63 @@ bool RunHumanLikeTactics(FAutomationTestBase& Test)
             Avoid.Mode == EMode::Disengage && Avoid.Reason == ELDOpponentReason::AvoidStronger);
     }
 
+    // 同场对照: a legacy seat plays as before the dossier and opens on the same rival.
+    {
+        auto Frame = Base;
+        Frame.Self.bLegacyTactics = true;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+        FLDOpponentPolicyState Burnt;
+        Burnt.Generation = Frame.Generation;
+        Burnt.Life = Frame.Self.Life;
+        FLDOpponentDossier& Row = Burnt.Dossiers.AddDefaulted_GetRef();
+        Row.Contender = Frame.Units[0].ContenderId;
+        Row.DamageP2 = double(Frame.Self.MaxHpP2) * 4.;
+        Row.ExposureMs = 2000.;
+        bGood &= Test.TestTrue(TEXT("A legacy seat engages the rival whatever the dossier says"),
+            LDOpponentPolicy::Decide(Frame, C, Burnt).Mode == EMode::Engage);
+    }
+
+    // 集火: of two rivals in reach, the nearly dead one is hit, even standing farther.
+    {
+        auto Frame = Base;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Attack * .4, 0), Unit(3, ELDOpponentUnitKind::Contender, 0, Attack * .9)};
+        Frame.Units[0].HpP2 = Frame.Self.HpP2 / 2;
+        Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2;
+        Frame.Units[1].HpP2 = Frame.Self.HpP2 / 10;
+        Frame.Units[1].MaxHpP2 = Frame.Self.MaxHpP2;
+        FLDOpponentPolicyState State;
+        const auto Focus = LDOpponentPolicy::Decide(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("The rival nearest a kill is the one fought"), Focus.Mode == EMode::Engage
+            && State.TargetHandle == Frame.Units[1].Handle);
+    }
+
+    // 走位优先: a warning the body can walk out of in time is walked out of, the ready dash kept.
+    {
+        auto Frame = Base;
+        WithoutCamps(Frame);
+        FLDOpponentSource Dash;
+        Dash.Slot = ELDOpponentSourceSlot::Dash;
+        Dash.DefinitionId = TEXT("innate_dash");
+        Dash.bReady = true;
+        Dash.RangeCm = 450;
+        Frame.Self.Sources.Add(Dash);
+        FLDOpponentWarning Disc;
+        Disc.Handle = FGuid(0xF4, 0, 0, 7);
+        Disc.CentreCm = FVector(-20, 0, 0);
+        Disc.RadiusCm = 120;
+        Disc.RemainingMs = 3000;
+        Frame.Warnings = {Disc};
+        FLDOpponentPolicyState State;
+        const TOptional<FLDOpponentBodyIntent> Dodge = LDOpponentPolicy::DodgeWarning(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("A warning with time to walk out is walked out of"), Dodge.IsSet() && Dodge->Kind == EBody::MoveGround
+            && FVector::Dist2D(Dodge->Point, Disc.CentreCm) > Disc.RadiusCm);
+        Frame.Warnings[0].RemainingMs = 100;
+        FLDOpponentPolicyState Late;
+        const TOptional<FLDOpponentBodyIntent> Dashed = LDOpponentPolicy::DodgeWarning(Frame, C, Late);
+        bGood &= Test.TestTrue(TEXT("One about to land is dashed out of"), Dashed.IsSet() && Dashed->Kind == EBody::Activate
+            && Dashed->Source == ELDOpponentSourceSlot::Dash);
+    }
+
     // 回头拼: a recovering body with a nearly dead pursuer in attack range turns on him.
     {
         auto Frame = Base;
