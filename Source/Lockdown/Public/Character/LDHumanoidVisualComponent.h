@@ -291,6 +291,17 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Parts;
     // The catalog body's worn parts (FLDArtAttachment), rebuilt with every look; they hang from Mesh.
     UPROPERTY() TArray<TObjectPtr<UMeshComponent>> Worn;
+    // 厨子披风 (2026-12-20 playtest): the worn cloth (the chef's cape) stretched and flew off its shoulders. Cloth does not
+    // take the body's scale animation (appear, a slam's squash, the airborne grow) or a jump in place (a correction, a dash, a
+    // respawn): while the body is scaled the cloth sim is suspended, and it restarts from the pose (teleport and reset) when
+    // it comes back, is shown again or jumps past ClothJumpCm in one frame.
+    void KeepClothSettled(const FVector& BodyScale);
+    void ResetCloth();
+    bool bClothSuspended = false;
+    FVector ClothLastAt = FVector::ZeroVector;
+    bool bClothHasAt = false;
+    static constexpr float ClothJumpCm = 120.f;
+    static constexpr float ClothScaleSlack = .02f;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Paints;
     // The resolved catalog entry; valid while the game instance's art catalog lives.
     const FLDArtCharacter* Art = nullptr;

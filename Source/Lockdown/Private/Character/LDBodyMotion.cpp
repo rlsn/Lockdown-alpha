@@ -155,6 +155,14 @@ FRotator LDBodyMotion::DashLean(bool bDashing, float LateralAccel)
     return FRotator(DashPitchDeg, 0.f, FMath::Clamp(LateralAccel / 4000.f, -1.f, 1.f) * DashRollDeg);
 }
 
+float LDBodyMotion::MovingFacingYaw(float FacingYaw, const FVector& Velocity, bool bFreeToTurn)
+{
+    if (!FMath::IsFinite(FacingYaw) || Velocity.ContainsNaN()) { return FacingYaw; }
+    if (!bFreeToTurn || Velocity.SizeSquared2D() < FMath::Square(double(MoveFacingFromCmPerSec))) { return FacingYaw; }
+    const float MoveYaw = float(FMath::RadiansToDegrees(FMath::Atan2(Velocity.Y, Velocity.X)));
+    return MoveYaw + FMath::Clamp(FMath::FindDeltaAngleDegrees(MoveYaw, FacingYaw), -MoveTwistDegrees, MoveTwistDegrees);
+}
+
 int32 LDBodyMotion::DashEchoesDue(float Age, int32 Shown)
 {
     if (!FMath::IsFinite(Age) || Age < 0.f) { return 0; }

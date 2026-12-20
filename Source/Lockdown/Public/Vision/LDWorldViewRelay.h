@@ -476,6 +476,7 @@ private:
     uint8 ShownCreation=0;
     uint8 ShownHealthQ=0;
     bool bShownReturning=false;
+    bool bShownBasicBall=false;
     // A trap's fuse: the last beep's authority time (an accelerating beep and flash while it arms).
     double FuseBeepAtServerSec=-1.;
     void PresentFuse(double AtServerSec);

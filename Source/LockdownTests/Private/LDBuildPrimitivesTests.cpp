@@ -15448,4 +15448,64 @@ bool FLDMechanicsPhase2WallRiseKnockTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGroundTouchOnceTest, "Lockdown.Rules.DemoBuildPrimitives.GroundTouchOncePerTick",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGroundTouchOnceTest::RunTest(const FString&)
+{
+    // 火地面多次触发: two overlapping fire floors of one owner touch a body once per tick period; another owner's still counts.
+    TArray<FLDGroundTouch> Touches;
+    const FGuid Owner=FGuid::NewGuid(), Other=FGuid::NewGuid();
+    const uint8 Fire=uint8(ELDGroundStateKind::Fire), Field=uint8(ELDGroundStateKind::Field);
+    TestTrue(TEXT("The first floor's tick lands"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1000,500));
+    TestFalse(TEXT("The overlapping floor of the same owner on the same tick does not"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1000,500));
+    TestFalse(TEXT("Nor one ticking inside the same period"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1300,500));
+    TestTrue(TEXT("Another owner's floor lands on its own"), LDCombatElements::TakeGroundTouch(Touches,Other,Fire,1300,500));
+    TestTrue(TEXT("Another kind of the same owner lands on its own"), LDCombatElements::TakeGroundTouch(Touches,Owner,Field,1300,500));
+    TestTrue(TEXT("The next period's tick lands again"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1500,500));
+    TestTrue(TEXT("Old touches are pruned"), Touches.Num()<=3);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDeathSightTest, "Lockdown.Rules.DemoBuildPrimitives.DeathSightHolds",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDeathSightTest::RunTest(const FString&)
+{
+    // 死亡保留视野: the fallen life sees from where it fell for three seconds, then never again; a respawn starts afresh.
+    FLDDeathSight Sight;
+    const FVector Fell(100, 200, 0);
+    TestFalse(TEXT("A living sample holds nothing"), Sight.Observe(true, 3, Fell, 10.));
+    TestTrue(TEXT("The death holds the sight"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5));
+    TestTrue(TEXT("At the fallen spot"), Sight.FootCm.Equals(Fell));
+    TestTrue(TEXT("Still just before three seconds"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5 + FLDDeathSight::Seconds - .01));
+    TestFalse(TEXT("Gone at three seconds"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5 + FLDDeathSight::Seconds));
+    TestFalse(TEXT("And it never comes back for that life"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5));
+    TestFalse(TEXT("Another life's death without a living sample holds nothing"), Sight.Observe(false, 4, FVector::ZeroVector, 20.));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBossFrenzyStageTest, "Lockdown.Rules.DemoBuildPrimitives.BossFrenzyStage",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDBossFrenzyStageTest::RunTest(const FString&)
+{
+    // 厨子狂暴: full and lightly hurt stay calm; each threshold of health lost adds a stage, and the stages only grow.
+    const int64 Max=550000;
+    TestEqual(TEXT("Full health: calm"), int32(LDMonsterRules::BossFrenzyStage(Max,Max)), 0);
+    TestEqual(TEXT("Above 70%: calm"), int32(LDMonsterRules::BossFrenzyStage(Max*71/100,Max)), 0);
+    TestEqual(TEXT("At 70%: first stage"), int32(LDMonsterRules::BossFrenzyStage(Max*70/100,Max)), 1);
+    TestEqual(TEXT("At 40%: second"), int32(LDMonsterRules::BossFrenzyStage(Max*40/100,Max)), 2);
+    TestEqual(TEXT("At 15%: third"), int32(LDMonsterRules::BossFrenzyStage(Max*15/100,Max)), 3);
+    TestEqual(TEXT("Nearly dead: third"), int32(LDMonsterRules::BossFrenzyStage(1,Max)), 3);
+    TestEqual(TEXT("No maximum: calm"), int32(LDMonsterRules::BossFrenzyStage(0,0)), 0);
+    bool bGrowing=true;
+    for (int32 I=1;I<3;++I)
+    {
+        bGrowing&=LDMonsterRules::FrenzyAttackSpeedBp[I]>LDMonsterRules::FrenzyAttackSpeedBp[I-1]
+            && LDMonsterRules::FrenzyAttackBp[I]>LDMonsterRules::FrenzyAttackBp[I-1]
+            && LDMonsterRules::FrenzyMoveSpeedBp[I]>LDMonsterRules::FrenzyMoveSpeedBp[I-1]
+            && LDMonsterRules::FrenzyAtBp[I]<LDMonsterRules::FrenzyAtBp[I-1];
+    }
+    TestTrue(TEXT("Each stage is wilder than the one before"), bGrowing);
+    return true;
+}
 #endif

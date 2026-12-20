@@ -34,4 +34,17 @@ bool Contains(const FLDMonsterArea& A,const FVector& Point)
     if(A.Shape==ELDMonsterShape::Line){return Along>=0 && Along<=A.Range && (D-A.Direction*Along).SizeSquared()<=A.Radius*A.Radius;}
     return D.SizeSquared()<=A.Range*A.Range && (D.IsNearlyZero() || FVector::DotProduct(D.GetSafeNormal(),A.Direction)>=FMath::Cos(FMath::DegreesToRadians(A.Angle*.5)));
 }
+uint8 BossFrenzyStage(int64 HpP2,int64 MaxHpP2)
+{
+    if(MaxHpP2<=0 || HpP2>=MaxHpP2){return 0;}
+    const int64 Hp=FMath::Max<int64>(HpP2,0);
+    uint8 Stage=0;
+    // Hp/Max <= At/10000, the threshold taken without overflow.
+    for(int32 I=0;I<3;++I)
+    {
+        const int64 At=FrenzyAtBp[I];
+        if(Hp<=MaxHpP2/10000*At+MaxHpP2%10000*At/10000){Stage=uint8(I+1);}
+    }
+    return Stage;
+}
 }

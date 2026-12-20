@@ -206,6 +206,16 @@ struct FLDGroundState
     uint64 CreatedSerial = 0;
 };
 
+// 火地面多次触发 (2026-12-20 playtest): the last tick a body took from one owner's ground kind. Overlapping states of one owner
+// and kind (dash trails, a re-cast floor, a card's floor on a skill's) lay their effect on a body at most once per that kind's
+// tick period, as one floor does; another owner's floor still counts on its own.
+struct FLDGroundTouch
+{
+    FGuid Owner;
+    uint8 Kind = 0;
+    int64 AtMs = 0;
+};
+
 // How one element application lands beyond the approved terms: a rot's own cut and duration.
 struct FLDElementExtras
 {
@@ -276,6 +286,9 @@ namespace LDCombatElements
     // more fits. Returns the indices to remove (descending).
     LOCKDOWN_API void GroundEvictions(const TArray<FLDGroundState>& Live, const FGuid& Owner, int32 MaxPerOwner, int32 MaxTotal,
         TArray<int32>& OutDescending);
+    // Whether a tick scheduled at TickAtMs of Owner's Kind may touch the body (and records it): false while a tick of the
+    // same owner and kind touched it less than TickMs before. Entries older than TickMs are pruned.
+    LOCKDOWN_API bool TakeGroundTouch(TArray<FLDGroundTouch>& Touches, const FGuid& Owner, uint8 Kind, int64 TickAtMs, int64 TickMs);
     // The AI spec §8 category of one hit.
     LOCKDOWN_API ELDCombatHitCategory CategoryOf(const FLDCombatHit& Hit);
     LOCKDOWN_API const TCHAR* ReactionName(ELDCombatReaction Reaction);

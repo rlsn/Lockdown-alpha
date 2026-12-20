@@ -343,7 +343,7 @@ void ALDCharacter::Tick(float Delta)
                 if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
                 {
                     const FVector Foot=PresentedLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot),Body);
                 }
                 LDAudioFeel::AceRite(*this,false,PresentedLocation());
             }
@@ -362,7 +362,7 @@ void ALDCharacter::Tick(float Delta)
                 if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
                 {
                     const FVector Foot=PresentedLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp,Impacts->FloorUnder(Foot),Body);
                 }
                 LDAudioFeel::EvolveRite(*this,PresentedLocation());
             }

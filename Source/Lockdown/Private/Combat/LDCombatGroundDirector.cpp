@@ -247,6 +247,9 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
             ALDCharacter* Actor=nullptr;
             FLDBodyCombatState* Body=FindBody(Ref,&Actor);
             if (!Body || !Actor || Body->bPendingDeath || !LDCombatElements::GroundContains(Ground,FootOf(*Actor))) { continue; }
+            // Due holds the state as it was before its schedule moved on: NextTickMs is this tick's own time.
+            if (!LDCombatElements::TakeGroundTouch(Body->GroundTouches,Ground.Owner.SourceEntity,uint8(Ground.Kind),Ground.NextTickMs,
+                Terms.Of(Ground.Kind).TickMs)) { continue; }
             switch (Ground.Kind)
             {
             case ELDGroundStateKind::Field:

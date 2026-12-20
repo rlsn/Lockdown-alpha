@@ -312,6 +312,13 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
         << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
     if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 5); }
+    // Schema 52: a chalk flight carries one bit, the basic attack's basketball (BasicFlight).
+    if (Look == uint8(ELDObservedProjectileLook::Chalk))
+    {
+        uint8 Ball = (Projectile.FlightVisual & LDObservation::BasicFlight) != 0 ? 1 : 0;
+        Ar.SerializeBits(&Ball, 1);
+        if (Ar.IsLoading()) { Projectile.FlightVisual = Ball != 0 ? uint8(LDObservation::BasicFlight) : uint8(0); }
+    }
     if (LDObservation::IsCreationLook(static_cast<ELDObservedProjectileLook>(Look)))
     { Ar << Projectile.Creation << Projectile.HealthQ << Projectile.TimeQ; }
     if (LDObservation::IsRecipeAreaLook(static_cast<ELDObservedProjectileLook>(Look)))
@@ -572,8 +579,12 @@ FLDObservedGroundState LDObservation::GroundView(const FLDObservedGroundFact& Fa
 bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projectile, FString& Error)
 {
     if (!Projectile.Handle.IsValid()) { return FailObservation(Error, TEXT("An observed projectile requires an opaque handle.")); }
+    // A chalk flight carries only the basic attack's basketball bit; every other flag needs the directional skill flight,
+    // which never carries the basketball bit.
+    const bool bChalkBall = Projectile.Look == ELDObservedProjectileLook::Chalk && Projectile.FlightVisual == BasicFlight;
     if ((Projectile.FlightVisual & ~FlightVisualMask) != 0
-        || (Projectile.FlightVisual != 0 && Projectile.Look != ELDObservedProjectileLook::SkillProjectile))
+        || (Projectile.FlightVisual != 0 && Projectile.Look != ELDObservedProjectileLook::SkillProjectile && !bChalkBall)
+        || (Projectile.Look == ELDObservedProjectileLook::SkillProjectile && (Projectile.FlightVisual & BasicFlight) != 0))
     { return FailObservation(Error, TEXT("Flight presentation flags require a visible directional skill.")); }
     if (Projectile.bRecipe && !IsRecipeAreaLook(Projectile.Look))
     { return FailObservation(Error, TEXT("A recipe mark requires a skill area.")); }

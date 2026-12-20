@@ -56,18 +56,21 @@ namespace LDObservation
     // flight's bit (ReturningSkillFlight) and the forced push cue flag (Shoved).
     // 51 widens the cue flags and the observer's own flags to 16 bits (the byte was full) and adds the ReflectWindow cue flag
     // (reflect_stance, also own); a unit's high cue byte travels only when set (the event byte's HasHighCues bit).
-    constexpr uint32 Schema = 51;
+    // 52: FlightVisual bit 32 is BasicFlight, the only flag a chalk flight carries (one bit on the wire).
+    constexpr uint32 Schema = 52;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
     constexpr double SkillFlightEntryAgeSeconds = .05;
     // ReturningSkillFlight (bit 4): the flight is on its way back (projectile_return) and wears the return look.
-    enum EFlightVisual : uint8 { ExtendedSkillFlight = 1, OngoingSkillFlight = 2, ReturningSkillFlight = 16 };
+    // BasicFlight (bit 5, 2026-12-20 playtest): a basic attack's chalk flight (card basic_projectile) shows as a basketball
+    // with its trail instead of the chalk throw. Only on the Chalk look, never with the skill flight's flags.
+    enum EFlightVisual : uint8 { ExtendedSkillFlight = 1, OngoingSkillFlight = 2, ReturningSkillFlight = 16, BasicFlight = 32 };
     // FlightVisual bits 2-3: the flight's look by its speed over its slot's blank (LDSkillCraft::EFlightTier: 0 standard,
     // 1 heavy, 2 fast, 3 supersonic).
     constexpr uint8 FlightTierShift = 2;
     constexpr uint8 FlightTierMask = 3 << FlightTierShift;
-    constexpr uint8 FlightVisualMask = ExtendedSkillFlight | OngoingSkillFlight | FlightTierMask | ReturningSkillFlight;
+    constexpr uint8 FlightVisualMask = ExtendedSkillFlight | OngoingSkillFlight | FlightTierMask | ReturningSkillFlight | BasicFlight;
     // FLDObservedProjectileView::Creation: what a bag or a line look stands for (a wall, a board, a stake; a tape, a link
     // line). Presentation only: a board and a stake never block a body (the authority's blockers ignore pawns for them).
     enum ECreationKind : uint8 { CreationPlain = 0, CreationBoard = 1, CreationStake = 2, CreationTape = 3, CreationLinkLine = 4 };

@@ -301,9 +301,38 @@ void ULDHumanoidVisualComponent::OnUnregister()
     Super::OnUnregister();
 }
 
+void ULDHumanoidVisualComponent::ResetCloth()
+{
+    for (UMeshComponent* Part : Worn)
+    {
+        if (auto* Garment = Cast<USkeletalMeshComponent>(Part)) { Garment->ForceClothNextUpdateTeleportAndReset(); }
+    }
+}
+
+void ULDHumanoidVisualComponent::KeepClothSettled(const FVector& BodyScale)
+{
+    const bool bScaled = !BodyScale.Equals(FVector::OneVector, ClothScaleSlack);
+    const FVector At = GetComponentLocation();
+    const bool bJumped = bClothHasAt && FVector::DistSquared(At, ClothLastAt) > FMath::Square(double(ClothJumpCm));
+    ClothLastAt = At;
+    bClothHasAt = true;
+    if (bScaled == bClothSuspended && !bJumped) { return; }
+    for (UMeshComponent* Part : Worn)
+    {
+        auto* Garment = Cast<USkeletalMeshComponent>(Part);
+        if (!Garment) { continue; }
+        if (bScaled && !bClothSuspended) { Garment->SuspendClothingSimulation(); }
+        else if (!bScaled && bClothSuspended) { Garment->ResumeClothingSimulation(); }
+        if (!bScaled) { Garment->ForceClothNextUpdateTeleportAndReset(); }
+    }
+    bClothSuspended = bScaled;
+}
+
 void ULDHumanoidVisualComponent::OnVisibilityChanged()
 {
     Super::OnVisibilityChanged();
+    // Shown again (a body walked back into sight, a respawn): its cloth starts from the pose, not from where it was hidden.
+    if (GetVisibleFlag()) { ResetCloth(); bClothHasAt = false; }
     if (!GetVisibleFlag()) { ClearImpacts(); }
     if (!GetVisibleFlag()) { Basketball->SetHiddenInGame(true); HideCarried(); }
 }
@@ -909,7 +938,8 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         if (bShow)
         {
             const FVector Foot = GetComponentLocation() - FVector::UpVector * HalfHeight;
-            Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp, Impacts->FloorUnder(Foot));
+            // 升级特效跟随 (2026-12-20 playtest): it rides on the body instead of staying where the level was gained.
+            Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp, Impacts->FloorUnder(Foot), this);
         }
     }
 }
@@ -1289,6 +1319,10 @@ void ULDHumanoidVisualComponent::WearParts(const FLinearColor& Identity, const F
             Garment->SetupAttachment(Mesh);
             Garment->SetLeaderPoseComponent(Mesh);
             Garment->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+            // 厨子披风: a body that moves or turns this much in a frame restarts its cloth from the pose instead of dragging it.
+            Garment->ClothTeleportDistanceThreshold = ClothJumpCm;
+            Garment->ClothTeleportRotationThreshold = 75.f;
+            Garment->bResetAfterTeleport = true;
             Part = Garment;
         }
         Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -2157,8 +2191,12 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     }
     constexpr float AimTwistDegrees = 70.f;
     const float AimOff = FMath::FindDeltaAngleDegrees(TargetYaw, AimFacingYaw);
-    const float ShownTargetYaw = TargetYaw + AimFacingWeight
+    const float AimedYaw = TargetYaw + AimFacingWeight
         * (Velocity.Size2D() >= RunFromCmPerSec ? FMath::Clamp(AimOff, -AimTwistDegrees, AimTwistDegrees) : AimOff);
+    // 太空步: a moving body never shows its back to where it runs (LDBodyMotion::MovingFacingYaw). A knock-back, a fall or a root
+    // keeps the facing; so does a basic swing or heavy windup, which pins its caster in place anyway.
+    const float ShownTargetYaw = LDBodyMotion::MovingFacingYaw(AimedYaw, Velocity,
+        FallAt < 0 && !bKnockback && (Cue & Rooted) == 0);
     if (!bVisualPoseInitialized)
     {
         VisualYaw = ShownTargetYaw;
@@ -2213,6 +2251,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     // In the air the body grows a few percent toward the camera at its apex (what a top-down view reads as height).
     const float Apex = LaunchLift > 0.f && !LDMechanicFeel::Legacy() ? FMath::Clamp(LaunchLift / 60.f, 0.f, 1.f) : 0.f;
     Pivot->SetRelativeScale3D(BodyScale * (1.f + .08f * Apex));
+    KeepClothSettled(BodyScale * (1.f + .08f * Apex));
 
     // A rooted body stands even while a correction still moves it.
     const bool bRooted = (Cue & Rooted) != 0;

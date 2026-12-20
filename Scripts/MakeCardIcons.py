@@ -2,7 +2,12 @@
 
 - Element cards (the five that give a skill its element): a circle plate in the element's colour, glyph tinted to match.
 - Build cards (install on a skill): a dark rounded square with a purple outline.
-- Body cards (install on the body only): a shield (hex) plate with a magenta outline, glyph in magenta.
+- Body cards (install on the body only): a diamond plate with a magenta outline, glyph in magenta.
+
+Playtest 2026-12-20 (构筑卡牌ui图标更简洁、形状区别大、小图标可识别): the three plates are a circle, a square and a diamond
+(no longer a rounded square and a hexagon, which blur together at 26 px); every glyph is trimmed to its own drawing before
+it is placed, so it fills its plate instead of floating in its source margins, and it carries a dark rim that keeps it off the
+plate at small sizes.
 
 Input: the unframed glyph of each card, SourceData/CardGlyphs/<icon_id>.png (any square RGBA). Output: the framed
 128x128 RGBA SourceData/UI/Icons/<icon_id>.png, and its sha256 in SourceData/UI/ui_icons.json. Nothing is drawn by hand:
@@ -83,6 +88,38 @@ def medallion(glyph):
     return glyph
 
 
+def trimmed(glyph):
+    """The glyph cut to its drawn pixels (alpha over 24), centred on a square: its source margins no longer shrink it."""
+    glyph = glyph.convert('RGBA')
+    box = glyph.getchannel('A').point(lambda v: 255 if v > 24 else 0).getbbox()
+    if not box:
+        return glyph
+    art = glyph.crop(box)
+    side = max(art.size)
+    out = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    out.paste(art, ((side - art.size[0]) // 2, (side - art.size[1]) // 2))
+    return out
+
+
+def rimmed(art, width):
+    """A dark rim of width px around the glyph's silhouette, under it, so a small icon still separates from its plate."""
+    alpha = art.getchannel('A').point(lambda v: 255 if v > 40 else 0)
+    # Grown at an eighth of the size (a wide max filter at full size is slow), then smoothed back up.
+    small = alpha.resize((max(1, art.size[0] // 8), max(1, art.size[1] // 8)), Image.BILINEAR).point(lambda v: 255 if v > 0 else 0)
+    small = small.filter(ImageFilter.MaxFilter(max(1, width // 8) * 2 + 1))
+    grown = small.resize(art.size, Image.BILINEAR).filter(ImageFilter.GaussianBlur(width * 0.3))
+    rim = Image.new('RGBA', art.size, (8, 8, 14, 0))
+    rim.putalpha(grown)
+    rim.alpha_composite(art)
+    return rim
+
+
+def diamond(inset):
+    """The body plate: a square on its point, inset px inside the icon's edge (by its corners)."""
+    c, r = S / 2, S / 2 - inset
+    return [(c, c - r), (c + r, c), (c, c + r), (c - r, c)]
+
+
 def hexagon(inset):
     k = S / 256.0
     pts = [(128, 6), (242, 50), (242, 150), (128, 250), (14, 150), (14, 50)]
@@ -106,16 +143,16 @@ def frame(kind, rgb, glyph):
         m.ellipse((22 * k, 22 * k, S - 22 * k, S - 22 * k), fill=255)
         scale, dy = 0.62, 0
     elif kind == 'build':
-        box = (14 * k, 14 * k, S - 14 * k, S - 14 * k)
-        d.rounded_rectangle(box, int(28 * k), fill=(30, 24, 48, 255))
-        m.rounded_rectangle((22 * k, 22 * k, S - 22 * k, S - 22 * k), int(22 * k), fill=255)
-        scale, dy = 0.70, 0
+        box = (16 * k, 16 * k, S - 16 * k, S - 16 * k)
+        d.rounded_rectangle(box, int(8 * k), fill=(30, 24, 48, 255))
+        m.rounded_rectangle((26 * k, 26 * k, S - 26 * k, S - 26 * k), int(6 * k), fill=255)
+        scale, dy = 0.74, 0
     else:
-        d.polygon(hexagon(0), fill=(48, 14, 34, 255))
-        m.polygon(hexagon(12 * k), fill=255)
-        scale, dy = 0.66, 0
+        d.polygon(diamond(4 * k), fill=(48, 14, 34, 255))
+        m.polygon(diamond(20 * k), fill=255)
+        scale, dy = 0.58, 0
     side = int(S * scale)
-    art = tint(medallion(glyph.convert('RGBA').resize((side, side), Image.LANCZOS)), rgb)
+    art = rimmed(tint(medallion(trimmed(glyph).resize((side, side), Image.LANCZOS)), rgb), int(10 * k))
     layer = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     layer.paste(art, ((S - side) // 2, int((S - side) // 2 + dy)))
     # The glyph stays inside the plate (a square painting would otherwise break the outline).
@@ -124,9 +161,9 @@ def frame(kind, rgb, glyph):
     if kind == 'element':
         d.ellipse(box, outline=rgb + (255,), width=int(12 * k))
     elif kind == 'build':
-        d.rounded_rectangle(box, int(28 * k), outline=rgb + (255,), width=int(8 * k))
+        d.rounded_rectangle(box, int(8 * k), outline=rgb + (255,), width=int(12 * k))
     else:
-        p = hexagon(6 * k)
+        p = diamond(10 * k)
         d.line(p + [p[0], p[1]], fill=rgb + (255,), width=int(12 * k), joint='curve')
     return im.resize((OUT, OUT), Image.LANCZOS)
 

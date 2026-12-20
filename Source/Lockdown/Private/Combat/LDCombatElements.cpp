@@ -335,6 +335,16 @@ namespace LDCombatElements
         }
     }
 
+    bool TakeGroundTouch(TArray<FLDGroundTouch>& Touches, const FGuid& Owner, uint8 Kind, int64 TickAtMs, int64 TickMs)
+    {
+        const int64 Period=FMath::Max<int64>(TickMs,1);
+        Touches.RemoveAll([TickAtMs,Period](const FLDGroundTouch& Touch) { return Touch.AtMs>TickAtMs || TickAtMs-Touch.AtMs>=Period; });
+        if (Touches.ContainsByPredicate([&Owner,Kind](const FLDGroundTouch& Touch) { return Touch.Owner==Owner && Touch.Kind==Kind; }))
+        { return false; }
+        Touches.Add({Owner,Kind,TickAtMs});
+        return true;
+    }
+
     bool GroundContains(const FLDGroundState& Ground, const FVector& Foot)
     {
         const FVector2D Offset(Foot.X-Ground.CentreCm.X,Foot.Y-Ground.CentreCm.Y);
