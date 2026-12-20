@@ -10,6 +10,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Templates/PimplPtr.h"
 #include "Audio/LDMusicSelection.h"
+#include "Character/LDCameraMotion.h"
 class FLDDemoContentSnapshot;
 #include "LDPlayerController.generated.h"
 
@@ -409,6 +410,24 @@ private:
     void UpdateDownedView(float DeltaSeconds);
     float DownedMix=0.f;
     TWeakObjectPtr<class UCameraComponent> DownedCamera;
+    // 复活回场: the accepted owner state's Dead -> Alive (LDCameraMotion::FRespawnWatch, never predicted). The grey then leaves
+    // as a circle growing from the own body (SweepView, LDCameraMotion::SweepMaterial; the whole-screen saturation when the
+    // material is missing) and the own camera drops in (ALDCharacter::CalcCamera reads RespawnViewAge).
+    LDCameraMotion::FRespawnWatch RespawnView;
+    // The downed grey the view had when the body stood up again; the sweep carries it out.
+    float SweepGrey=0.f;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> SweepView;
+    bool bSweepTried=false;
+    TWeakObjectPtr<class UCameraComponent> SweepCamera;
+    bool bRespawnBlur=false;
+    // Writes the sweep material's parameters on Camera; false (nothing written) without the material.
+    bool ApplySweep(class UCameraComponent& Camera,float Grey,double SweepAge);
+public:
+    // Seconds since the own body last stood up again (server-confirmed), negative before any in this match.
+    double RespawnViewAge() const { return RespawnView.Age(FPlatformTime::Seconds()); }
+    // 进场片花: when the bumper opened on the field (local seconds, ULDUIRoot); the own camera settles in from it.
+    double EntryViewAt = -1.;
+private:
     // P4-B 候补席: the bodiless bench view follows the followed focus's foot from its relay frame; false without a current
     // frame of a living focus (the waiting camera keeps the last pose).
     UPROPERTY() TObjectPtr<ACameraActor> BenchCamera;

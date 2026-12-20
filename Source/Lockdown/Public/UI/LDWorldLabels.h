@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Blueprint/UserWidget.h"
 #include "AI/LDCampThreat.h"
 #include "LDWorldLabels.generated.h"
@@ -45,6 +46,10 @@ namespace LDWorldLabels
     constexpr int32 UnfocusedStatusMax=4;
     // The visible runs of a ground ring cut under bodies, kept between frames: reused while the camera, the ring and every
     // occluder's bounds stay in the same 2 cm cells (the cut only depends on the rays from the camera to the ring).
+    // Whether the triangle A B C meets Box (separating axes, a hair conservative): a ring's cut under bodies only consults
+    // a body whose bounds meet some triangle of the camera and two neighbouring ring points, since every ray it casts lies
+    // in one of them.
+    LOCKDOWN_API bool TriangleTouchesBox(const FBox& Box,const FVector& A,const FVector& B,const FVector& C);
     struct FRingOcclusionCache
     {
         struct FEntry
@@ -131,6 +136,52 @@ namespace LDWorldLabels
     };
     // One flag per member: true where it folds.
     LOCKDOWN_API TArray<bool> CrowdFold(TConstArrayView<FCrowdMember> Members,float RadiusPx=CrowdRadiusPx);
+
+    // HUD motion batch 3 (加强, PO 2026-12-19): how a unit's label comes, goes and folds, in local UI seconds. Paint only: the
+    // layout, the crowd's placement and every hit test use the settled label. A label rises LabelRisePx into place and lands
+    // with LDHudFx::Arrive while it fades in, and its health fills from empty after LabelFillDelaySeconds; a unit that leaves
+    // sight (not killed: that is DeathDropSeconds) leaves its bar where it last stood, sinking LabelSinkPx and shrinking to
+    // LabelLeaveScale as it fades. Folding and unfolding take FoldSeconds (ease in-out), each label FoldStepSeconds after the
+    // one nearer the focus; a contender's seat diamond rings once (a thin burst) as it grows.
+    constexpr double LabelEnterSeconds=LDMotionTokens::Roll,LabelLeaveSeconds=LDMotionTokens::Settle,LabelFillDelaySeconds=LDMotionTokens::StaggerSlot,LabelFillSeconds=LDMotionTokens::Settle;
+    constexpr float LabelRisePx=22.f,LabelSinkPx=14.f,LabelLeaveScale=.92f;
+    constexpr double FoldSeconds=LDMotionTokens::Settle,FoldStepSeconds=LDMotionTokens::StaggerStep,FoldBurstDelaySeconds=.12,FoldBurstSeconds=LDMotionTokens::Burst;
+    struct FLabelEnter
+    {
+        float Opacity=1.f;
+        // How far under its place it is drawn (px; negative while it overshoots upward).
+        float DropPx=0.f;
+        // The share of its health the bar shows.
+        float Fill=1.f;
+    };
+    // Age: seconds since the unit came into sight; at rest from LabelEnterSeconds (and before any arrival, Age < 0).
+    LOCKDOWN_API FLabelEnter LabelEnter(double Age);
+    struct FLabelLeave
+    {
+        float Opacity=0.f;
+        float SinkPx=0.f;
+        float Scale=1.f;
+    };
+    // Age: seconds since the unit left sight; nothing (Opacity 0) from LabelLeaveSeconds.
+    LOCKDOWN_API FLabelLeave LabelLeave(double Age);
+    // One label's fold, between frames: Share is 0 open .. 1 folded. Aim changes the target; a reversal starts from where the
+    // share stands, so nothing jumps.
+    struct LOCKDOWN_API FLabelFold
+    {
+        bool bFolded=false;
+        double At=-10.;
+        float From=0.f;
+        float Share(double Now) const;
+        // Moves towards bFold from Now+Delay; returns true when the target changed.
+        bool Aim(bool bFold,double Now,double Delay);
+        // At once (the focus layer, a label first seen).
+        void Snap(bool bFold){bFolded=bFold;From=bFold?1.f:0.f;At=-10.;}
+        // The diamond's ring is out (its age >= 0 and < FoldBurstSeconds); < 0 otherwise.
+        double BurstAge(double Now) const;
+    };
+    // The order each changing label moves in: by its anchor's distance to the nearest focus anchor (the own body, the target),
+    // nearest first; without a focus by distance to the changing labels' middle. Returns each anchor's rank (0, 1, ...).
+    LOCKDOWN_API TArray<int32> FoldRanks(TConstArrayView<FVector2f> Anchors,TConstArrayView<FVector2f> Focus);
     // Phase 4 A4: whether a label is a crowd member: every visible unit with a bar (contender, camp monster, Boss); a public
     // service plate or a bar-less label never is.
     LOCKDOWN_API bool CountsInCrowd(const FLabel& Label,bool bPublicService);
@@ -239,7 +290,7 @@ namespace LDWorldLabels
     // ahead. A released cast keeps its cue LDCombatCues::ReleaseHoldMs, so frames no further apart than that always tell the
     // two apart; a wider gap tells nothing and answers false. Times are on the authority sample scale (seconds).
     LOCKDOWN_API bool CastCutOff(bool bWasWindup,double ImpactAtSec,double LastSampledSec,bool bStillCast,double SampledSec);
-    constexpr double CastBreakSeconds=.26;
+    constexpr double CastBreakSeconds=LDMotionTokens::Settle;
 
     // The ground marks the aim decals carry beside the aim preview (docs/systems/VISION_AND_UI.md, aim preview): the local body's
     // windup area and corridor layers (brightening with the windup), the landings of its own shots in flight, every visible cone
@@ -255,7 +306,7 @@ namespace LDWorldLabels
 
     // The motion of one status mark over a body: it pops in when its status starts, knocks when its stacks rise, blinks over
     // its last MarkBlinkSeconds and shrinks away where it last stood. A body first seen shows its marks at rest.
-    constexpr double MarkPopSeconds=.2,MarkKnockSeconds=.22,MarkLeaveSeconds=.16,MarkBlinkSeconds=2.;
+    constexpr double MarkPopSeconds=LDMotionTokens::Knock,MarkKnockSeconds=LDMotionTokens::Land,MarkLeaveSeconds=LDMotionTokens::Enter,MarkBlinkSeconds=2.;
     struct FMarkMotion
     {
         // What the mark showed when it started, for painting it while it leaves.
@@ -289,10 +340,10 @@ namespace LDWorldLabels
     LOCKDOWN_API float MarkBlink(float Remaining,float LeftSec,double NowSec);
 
     // A newly chosen target: four brackets close on its body over TargetCloseSeconds and are gone after TargetShowSeconds.
-    constexpr double TargetCloseSeconds=.22,TargetShowSeconds=.72;
+    constexpr double TargetCloseSeconds=LDMotionTokens::Land,TargetShowSeconds=.72;
     constexpr float TargetGapFrom=46.f,TargetGapTo=4.f;
     // How long the bar of a unit killed in sight takes to drop away.
-    constexpr double DeathDropSeconds=.3;
+    constexpr double DeathDropSeconds=LDMotionTokens::Roll;
 
     struct FOcclusionSample
     {
@@ -410,16 +461,23 @@ private:
     // The target (ReadInspected) the last paint saw and when it was chosen (local seconds).
     mutable FGuid TargetShown;
     mutable double TargetAt=-10.;
-    // Each unit's bar as the last paint drew it. Only a unit the authority reports killed in sight (RecentTerminations) leaves
-    // its bar behind for LDWorldLabels::DeathDropSeconds, standing where it died; one that left sight leaves nothing.
+    // HUD motion batch 3: when each unit in sight came into it (local seconds) and its fold (LDWorldLabels::FLabelFold).
+    mutable TMap<FGuid,double> UnitSeenAt;
+    mutable TMap<FGuid,LDWorldLabels::FLabelFold> UnitFolds;
+    // Each unit's bar as the last paint drew it. A unit the authority reports killed in sight (RecentTerminations) leaves
+    // its bar behind for LDWorldLabels::DeathDropSeconds, standing where it died; one that only left sight leaves its bar
+    // sinking away for LDWorldLabels::LabelLeaveSeconds (LeavingBars).
     struct FShownBar
     {
         FVector AnchorCm=FVector::ZeroVector;
         FVector2f Offset=FVector2f::ZeroVector;
         FVector2f Extent=FVector2f::ZeroVector;
         float Fraction=0.f;
+        // The health fill's ink, for a bar leaving sight.
+        FLinearColor Fill=FLinearColor::White;
     };
     mutable TMap<FGuid,FShownBar> ShownBars;
     mutable TArray<TPair<FShownBar,double>> DyingBars;
+    mutable TArray<TPair<FShownBar,double>> LeavingBars;
     void ForgetUnits() const;
 };

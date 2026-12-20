@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Components/SlateWrapperTypes.h"
 #include "UI/LDHUDStyle.h"
 
@@ -36,7 +37,7 @@ namespace LDMotion
     // Enters each widget Step seconds after the one before it, the last one at most MaxDelay late.
     LOCKDOWN_API void Stagger(TConstArrayView<UWidget*> Row,double Step,const FPresence& How=FPresence(),double MaxDelay=.3);
     // A knock: W jumps to Scale and settles back, or swings sideways by Px.
-    LOCKDOWN_API void Pop(UWidget* W,float Scale=1.2f,double Duration=LDHUDStyle::MotionPulse);
+    LOCKDOWN_API void Pop(UWidget* W,float Scale=LDMotionTokens::PopScale,double Duration=LDHUDStyle::MotionPulse);
     LOCKDOWN_API void Shake(UWidget* W,float Px=6.f,double Duration=LDHUDStyle::MotionPulse);
 
     // The sideways offset of a shake Age seconds after it started: three swings that die out.

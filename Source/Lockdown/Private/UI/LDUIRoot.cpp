@@ -61,6 +61,7 @@
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/PanelWidget.h"
 #include "Components/SizeBoxSlot.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
@@ -1996,20 +1997,43 @@ void ULDUIRoot::PaintBumperWipe(const LDUIPaint::FContext& Paint) const
     const LDBumper::FWipe Wipe=LDBumper::Wipe(BumperWipeAt<0.?-1.:Now-BumperWipeAt,BumperReleasedAt<0.?-1.:Now-BumperReleasedAt);
     if(!Wipe.bSlabs){return;}
     const FVector2D Size(Paint.Geometry.GetLocalSize());
-    const double H=Size.Y,Lean=LDBroadcastPaint::Lean(float(H)),Edge=90.,Travel=Size.X+Lean+Edge;
-    const auto Slab=[&Paint,H,Lean](double X0,double X1,const FLinearColor& Ink)
+    const double H=Size.Y,Lean=LDBroadcastPaint::Lean(float(H)),Lead=double(LDBumper::BandWidth[0]),Travel=Size.X+Lean+Lead;
+    // One lean for the whole screen; a band is the slice of it between two edges, Y0..Y1 of its height.
+    const auto Slab=[&Paint,H,Lean](double X0,double X1,const FLinearColor& Ink,int32 Layer,double Y0=0.,double Y1=-1.)
     {
-        const double Half=Lean*.5;
-        Paint.Polygon(Paint.Layer,{FVector2D(X0+Half,0.),FVector2D(X1+Half,0.),FVector2D(X1-Half,H),FVector2D(X0-Half,H)},LDUIPaint::FFill::Solid(Ink));
+        const double Bottom=Y1<0.?H:Y1;
+        const auto X=[Lean,H](double At,double Y){return At+Lean*(.5-Y/H);};
+        Paint.Polygon(Layer,{FVector2D(X(X0,Y0),Y0),FVector2D(X(X1,Y0),Y0),FVector2D(X(X1,Bottom),Bottom),FVector2D(X(X0,Bottom),Bottom)},LDUIPaint::FFill::Solid(Ink));
     };
-    if(Wipe.Closing<1.)
+    // HUD motion batch 3 (bold): front to back a dark lead band, the orange band with a light running down it, a white line and
+    // the ink fill, each starting a share after the one before (closing: fast out, slow stop; opening: the fill goes first and
+    // the bands trail on its back edge).
+    const FLinearColor Inks[LDBumper::Bands]={LDBroadcast::Raised,LDBroadcast::Orange,LDBroadcast::White,LDBroadcast::Ink};
+    const bool bOpening=Wipe.Closing>=1.;
+    const double Share=bOpening?Wipe.Opening:Wipe.Closing;
+    const double Run=FMath::Fmod(Now,.7)/.7;
+    for(int32 Band=LDBumper::Bands-1;Band>=0;--Band)
     {
-        const double Front=-Lean*.5-Edge+Travel*double(LDTween::Ease(LDTween::ECurve::EaseIn,float(Wipe.Closing)));
-        Slab(-Lean*1.5-Edge,Front,LDBroadcast::Ink);Slab(Front,Front+Edge,LDBroadcast::Orange);
-        return;
+        const double K=LDBumper::BandShare(Share,Band,bOpening);
+        const double Width=double(LDBumper::BandWidth[Band]);
+        const int32 Layer=Paint.Layer+(LDBumper::Bands-1-Band);
+        if(!bOpening)
+        {
+            if(K<=0.){continue;}
+            const double Front=-Lean*.5+Travel*double(LDTween::Ease(LDTween::ECurve::EaseOut,float(K)));
+            if(Width<=0.){Slab(-Lean*1.5-Lead,Front,Inks[Band],Layer);}else{Slab(Front-Width,Front,Inks[Band],Layer);}
+            if(Band==1){Slab(Front-Width*.7,Front-Width*.3,LDInk::GlassFlare.CopyWithNewOpacity(.7f),Layer,H*Run-90.,H*Run+90.);}
+            continue;
+        }
+        if(K>=1.&&Width>0.){continue;}
+        const double Back=-Lean*.5+Travel*double(LDTween::Ease(LDTween::ECurve::EaseOut,float(K)));
+        if(Width<=0.){Slab(Back,FMath::Max(Back,Size.X+Lean),Inks[Band],Layer);}
+        else
+        {
+            Slab(Back-Width,Back,Inks[Band],Layer);
+            if(Band==1){Slab(Back-Width*.7,Back-Width*.3,LDInk::GlassFlare.CopyWithNewOpacity(.7f),Layer,H*Run-90.,H*Run+90.);}
+        }
     }
-    const double Back=-Lean*.5+Travel*double(LDTween::Ease(LDTween::ECurve::EaseIn,float(Wipe.Opening)));
-    Slab(Back,FMath::Max(Back,Size.X+Lean),LDBroadcast::Ink);Slab(Back-Edge,Back,LDBroadcast::Orange);
 }
 
 bool ULDUIRoot::IsBumperShown() const
@@ -2056,8 +2080,30 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
     else if(BumperShownAt>=0.&&BumperReleasedAt<0.){BumperReleasedAt=FMath::Max(Now,BumperShownAt+BumperMinHoldSec);}
     const bool bLeaving=BumperReleasedAt>=0.&&Now>=BumperReleasedAt;
     if(bLeaving&&!bBumperLeaving&&bPlaying){LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopOpen);}
+    if(bLeaving&&!bBumperLeaving)
+    {
+        // HUD motion batch 3: where each seat plate stands as the bumper lets go; they fly into the HUD's seat strip.
+        BumperPlatesFrom.Reset();bBumperEntered=false;
+        for(int32 Seat=0;BumperSeats&&Seat<BumperSeats->GetChildrenCount();++Seat)
+        {
+            const auto* TileWidth=Cast<USizeBox>(BumperSeats->GetChildAt(Seat));
+            const auto* Tile=TileWidth?Cast<UPanelWidget>(TileWidth->GetContent()):nullptr;
+            const UWidget* Plate=Tile&&Tile->GetChildrenCount()>0?Tile->GetChildAt(0):nullptr;
+            if(!Plate){continue;}
+            const FGeometry& At=Plate->GetCachedGeometry();
+            if(At.GetLocalSize().X<=1.f){continue;}
+            BumperPlatesFrom.Emplace(Seat,FBox2D(At.LocalToAbsolute(FVector2D::ZeroVector),At.LocalToAbsolute(FVector2D(At.GetLocalSize()))));
+        }
+    }
     bBumperLeaving=bLeaving;
     const double Released=bLeaving?Now-BumperReleasedAt:-1.;
+    // The field shows: the HUD's blocks come in one after another, the plates land on the strip and the camera settles in.
+    if(Released>=LDBumper::ExitCloseSec&&!bBumperEntered&&bPlaying)
+    {
+        bBumperEntered=true;
+        if(ALDPlayerController* Own=const_cast<ALDPlayerController*>(&PC)){Own->EntryViewAt=Now;}
+        if(PC.HUDUI){PC.HUDUI->PlayEntrance(BumperPlatesFrom);}
+    }
     if(Released>=LDBumper::FadeSec){BumperShownAt=-1.;BumperReleasedAt=-1.;BumperWipeAt=-1.;bBumperLeaving=false;}
     // Only a faulted room's bumper takes the pointer (for its leave button); every other one lets input through.
     const bool bFaulted=Match&&Phase==ELDMatchPhase::Faulted;
@@ -2070,6 +2116,23 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
     if(BumperPicture->GetVisibility()!=Picture){BumperPicture->SetVisibility(Picture);}
     const ESlateVisibility Leave=bFaulted?ESlateVisibility::Visible:ESlateVisibility::Collapsed;
     if(BumperLeave&&BumperLeave->GetVisibility()!=Leave){BumperLeave->SetVisibility(Leave);}
+    // HUD motion batch 3 (bold): the picture slowly pushes in while it stands, and its title and format lines slide in from the
+    // left one after the other as it first shows.
+    {
+        const double OpenAt=BumperWipeAt<0.?BumperShownAt:BumperWipeAt+LDBumper::CloseSec;
+        const float Push=LDBumper::PictureScale(Now-OpenAt);
+        if(!FMath::IsNearlyEqual(BumperPicture->GetRenderTransform().Scale.X,Push,.0005f)){BumperPicture->SetRenderScale(FVector2D(Push,Push));}
+        const bool bWords=Picture!=ESlateVisibility::Collapsed;
+        if(bWords&&!bBumperWordsIn)
+        {
+            LDMotion::FPresence How;How.From=LDMotion::EFrom::Left;How.Travel=28.f;How.In=.22;How.Shown=BumperHeadline?BumperHeadline->GetVisibility():ESlateVisibility::HitTestInvisible;
+            TArray<UWidget*> Lines;
+            if(BumperHeadline){Lines.Add(BumperHeadline);}
+            if(BumperFormat){Lines.Add(BumperFormat);}
+            LDMotion::Stagger(Lines,.06,How);
+        }
+        bBumperWordsIn=bWords;
+    }
     // The roster of this room's current generation: who plays, their seats and kinds.
     const FLDLobbyView* Lobby=Public&&Match&&Public->DemoLobby.Generation==Match->Generation?&Public->DemoLobby:nullptr;
     const int32 Heads=Lobby?Lobby->Members.Num():0;

@@ -962,7 +962,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     }
     else if(LastEarned>=0&&Earned>LastEarned&&Input.bShown&&Input.Mode==EMode::Closed)
     {
-        Flies.Add({Earned-LastEarned,UiNow(),Input.OwnScreen});
+        if(const int64 Gain=Earned-LastEarned-FMath::Max<int64>(0,Input.QuietPoints);Gain>0){Flies.Add({Gain,UiNow(),Input.OwnScreen});}
         LDWidgets::PlayCue(this,ELDAudioCue::UIPointGain);
     }
     LastEarned=Earned;
@@ -4953,7 +4953,7 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
         const double Age=ChipKnockAt<0.?-1.:Now-ChipKnockAt;
         if(Age>=0.&&Age<LandTime&&(Ring.Unspent>0||!Ring.Batches.IsEmpty()))
         {
-            const float Pop=FMath::Lerp(1.25f,1.f,LDTween::Progress(Age,LDHUDStyle::MotionPulse,LDTween::ECurve::EaseOut));
+            const float Pop=FMath::Lerp(ChipKnockFrom,1.f,LDTween::Progress(Age,LDHUDStyle::MotionPulse,LDTween::ECurve::EaseOut));
             PaintMoved(P,FVector2D(L.Chip.Min.X+30.f*U,L.Chip.GetCenter().Y),ScaledBy(Pop),[&](FPainter& Q){PaintChip(Q);});
             const LDUIPaint::FContext Fx=FxOver(P);
             LDFx::Burst(Fx,Fx.Layer,L.Chip,LDBroadcast::Orange,Age,1.3f,LandTime,3.f*U);
@@ -5403,7 +5403,7 @@ void ULDWorkshop::PaintFlies(FPainter& P) const
 
 // ---- motion of cards and confirmed changes ---------------------------------------------------------------------------------
 
-void ULDWorkshop::KnockFieldChip(){ChipKnockAt=UiNow();}
+void ULDWorkshop::KnockFieldChip(float From){ChipKnockAt=UiNow();ChipKnockFrom=From;}
 float ULDWorkshop::LiftOf(const FHit& Hit) const
 {
     if(Hit.IsNone()){return 0.f;}

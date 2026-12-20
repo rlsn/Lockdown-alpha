@@ -8,6 +8,7 @@
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDFx.h"
+#include "UI/LDHudBeats.h"
 #include "UI/LDHUDNext.h"
 #include "AI/LDCampThreat.h"
 #include "UI/LDTween.h"
@@ -111,9 +112,14 @@ struct FLDHUDActionSlot
     // The face's colour (ULDHUD::PaintSlotFace): the main element (0: the neutral ink), and a completed recipe's gold rim.
     uint8 FaceElement=0;
     bool bFaceRecipe=false;
-    // A charged skill's ready charges, a figure in the face's top right corner.
+    // A charged skill's ready charges: the figure chip is no longer shown; the segmented lip over the face says them
+    // (ULDHUD::PaintChargeLip, HUD motion 11): the charges and the track as last sent and the ready count's confirmed changes.
     UPROPERTY() TObjectPtr<UBorder> ChargeChip;
     UPROPERTY() TObjectPtr<UTextBlock> ChargeCount;
+    int32 LipCharges=0;
+    int64 LipReadyAtMs=0;
+    int64 LipChargeMs=0;
+    LDHudBeats::FChargeWatch ChargeWatch;
     UPROPERTY() TObjectPtr<UBorder> CostChip;
     UPROPERTY() TObjectPtr<UTextBlock> Cost;
     UPROPERTY() TObjectPtr<UBorder> ControlChip;
@@ -735,6 +741,9 @@ private:
     {
         int32 Streak=1;
         LDHudNext::FKillPay Pay;
+        // HUD motion 12: an own assist waiting in the same centre queue (its notice's serial, LDHudBeats::FAssistWatch).
+        bool bAssist=false;
+        uint64 AssistSerial=0;
     };
     FKillShow KillMomentShow;
     LDHudNext::FKillStreak KillStreak;
@@ -941,7 +950,75 @@ public:
     double MomentStageAt() const {return StageWipeAt;}
     bool HasStageCount() const {return !StageCount.IsEmpty();}
     bool HasMomentLevelUp() const {return LevelFlipAt>=0.;}
+    // 进场片花 (LDUIRoot, HUD motion batch 3): the field shows; the HUD's blocks enter one after another and each seat plate of
+    // the bumper (its absolute box, by seat) flies into its place on the score bug's seat strip.
+    void PlayEntrance(TArray<TPair<int32,FBox2D>> PlatesFrom);
 private:
+    // ---- HUD motion batch 3 (LDHudBeats; PO 2026-12-19, every item at the bold tier) ----
+    // 01: the seats on the score bug ordered by delivered emblems (the final field's public scores), and their tags.
+    LDHudBeats::FScoreRace ScoreRace;
+    TArray<LDHudBeats::FSeatScore> ShownScores;
+    bool bScoreTags=false;
+    // 02: the emblem changing hands (only a carrier change under the same serial), the seats it left and reached, and the
+    // spine's carrier plate as last painted (where the old plate breaks).
+    LDHudBeats::FEmblemWatch EmblemWatch;
+    int32 HandoffFromSeat=INDEX_NONE,HandoffToSeat=INDEX_NONE;
+    mutable FBox2D SpinePlateBox=FBox2D(ForceInit);
+    mutable int32 SpinePlateSeat=INDEX_NONE;
+    FBox2D HandoffBreakBox=FBox2D(ForceInit);
+    mutable FString SpineHeadShown;
+    mutable LDHudFx::FRollingText SpineHeadRoll;
+    // 03: a camp reward's motes: when it was paid, the camp it came from (its feet), how many, the level bar's share before
+    // it, whether momentum came with it, and the camp members of the last frame (feet and health) the source is found among.
+    double CampRewardAt=-1.;
+    FVector CampRewardFromCm=FVector::ZeroVector;
+    int32 CampRewardMotes=0;
+    float CampRewardFromFraction=0.f;
+    bool bCampRewardMomentum=false,bCampRewardPopped=false,bCampRewardLevelUp=false;
+    TMap<FGuid,TPair<FVector,int64>> CampMembersSeen;
+    // 04: the own spray frozen and thawed, and the floor it crossed last.
+    mutable LDHudBeats::FFreezeWatch SprayFreeze;
+    mutable float TurfFloorCrossed=-1.f;
+    // 05: the vote closed: when, which card won, and whether the band still holds for the stamp.
+    double DailyRevealAt=-1.;
+    int32 DailyRevealWinner=INDEX_NONE;
+    bool bDailyRevealing=false;
+    // 07: the segment clock's flips and beats, the delivery's beat changes and the own delivery landing.
+    UPROPERTY() TObjectPtr<UWidget> ScoreClockSlab;
+    mutable LDHudBeats::FClockFlip ClockFlip;
+    mutable int32 ClockFlipLeft=-1;
+    double DeliverBeatAt=-1.,DeliverDoneAt=-1.;
+    int64 ShownDeliverMs=0;
+    int32 OwnTurfScoreSeen=-1;
+    // 09: a stat point earned at the maximum level.
+    LDHudBeats::FOverflowWatch Overflow;
+    // 06: the HUD's entrance after the bumper and the bumper's plates on their way to the seat strip.
+    double EntranceAt=-1.;
+    TArray<TPair<int32,FBox2D>> EntrancePlates;
+    UPROPERTY() TObjectPtr<UWidget> BandBlock;
+    // The own feet on this layer (false without a body or projection).
+    bool OwnFeetOn(const LDUIPaint::FContext& P,const FVector2D& Size,FVector2D& Out) const;
+    void PaintBeats(const LDUIPaint::FContext& P,const FVector2D& Size,double Now) const;
+    // ---- HUD motion 11/12 (PO 2026-12-19, bold tier) ----
+    // 11: the lip over slot Index (the cancel capsule's band above its face; the capsule wins while it shows) and the face's
+    // spend and return answers, UiNow in world real seconds.
+    void PaintChargeLip(const LDUIPaint::FContext& P,int32 Index,const FBox2D& Capsule,double UiNow) const;
+    // 12: the own assists (public notices naming the own contender) and the growth each really paid; the assist plate in the
+    // centre queue: when it began, its victim and its notice; the orange motes that have knocked the points chip.
+    LDHudBeats::FAssistWatch AssistWatch;
+    double AssistMomentAt=-1.;
+    int32 AssistMomentVictimSeat=INDEX_NONE;
+    FString AssistMomentVictimName;
+    uint64 AssistMomentSerial=0;
+    int32 AssistPointsKnocked=0;
+    // A plain assist's REWARD.AssistPoints, only to tell a bounty share from it in the real pay (never shown as a figure).
+    int64 AssistPlainPoints=0;
+    const LDHudBeats::FAssistWatch::FPay* AssistMomentPay() const {return AssistMomentSerial!=0?AssistWatch.Find(AssistMomentSerial):nullptr;}
+    // The pay known this many plate seconds in (<=0: before it opened); a large figure while it is not known.
+    double AssistPaidAge() const;
+    void PaintAssistMoment(const LDUIPaint::FContext& P,const FVector2D& Size,double Age) const;
+    // 设置 · 减少战斗特效: the splinters, trails, dips and presses stay off.
+    bool ReducedFx() const;
     // Spec §12: the own life line (protection, death) above the seat block; plain alive shows none.
     UPROPERTY() TObjectPtr<UTextBlock> LifeText;
     // The own statuses (LDHUD::SelfIcons) are painted by ULDWorldLabels above the own overhead bars, as LoL-style icons
