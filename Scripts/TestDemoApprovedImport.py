@@ -321,7 +321,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("STAT.CritChance.Base", "ratio", "0"), ("STAT.CritMultiplier", "ratio", "2"),
             ("STAT.CooldownHaste.Base", "points", "0"), ("STAT.CooldownHaste.Max", "points", "400"),
             # Momentum, combo and overdrive (issue #287 spec §3.3-§3.5, approved with every P1 number).
-            ("SKILL.GrowthPerLevel", "ratio", "0.09"), ("SKILL.CooldownFloorSec", "ms", ".3"),
+            ("SKILL.GrowthPerLevel", "ratio", "0.15"), ("SKILL.CooldownFloorSec", "ms", ".3"),
             ("SKILL.BlankDamageGrowthPerLevel", "ratio", "0.205"),
             # 战术专精 (the non-attack toggle) replaces its slot's table: its momentum and cooldown shares and the +45% gain.
             ("SKILL.NonAttackCostRatio", "ratio", ".5"), ("SKILL.NonAttackCooldownRatio", "ratio", ".7"),
@@ -381,7 +381,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MATCH.WinnerMomentSec", "ms", "4"), ("MATCH.RematchCountdownSec", "ms", "15"), ("MATCH.RematchExtendSec", "ms", "10"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "100"),
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.2"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("PRESENTATION.ThreatFarCm", "cm", "400"), ("PRESENTATION.ThreatFarDim", "ratio", ".4"), ("PRESENTATION.ThreatFrameLiftCm", "cm", "4"), ("PRESENTATION.FlightHeavyBelowRatio", "ratio", ".8"), ("PRESENTATION.FlightFastRatio", "ratio", "1.25"), ("PRESENTATION.FlightSupersonicRatio", "ratio", "1.6"), ("SHOWDOWN.KillMomentum", "momentum", "40"),
             # PO 「好玩 2 倍」: the final-field kill points, overtime second hotspot, gate respawn guard and delivery kill advance.
             ("SHOWDOWN.OvertimeDailyRemainingSec", "ms", "90"), ("SHOWDOWN.EmblemPickupFloorSec", "ms", "15"), ("SHOWDOWN.RespawnGateThreatCm", "cm", "4500"),
             ("SHOWDOWN.RespawnGateGuardCm", "cm", "1400"), ("TURF.DeliverKillAdvanceSec", "ms", ".8"),
@@ -480,7 +480,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("AI.RetryPolicy.MaxBackoffSec", "ms", ".50"), ("AI.ExploreRevisitIntervalSec", "ms", "20"),
             ("AI.EngagementBudgetSec", "ms", "40"),
             ("COMBAT.BreachPerStack", "points", "5"), ("COMBAT.BreachSec", "ms", "4"),
-            ("COMBAT.BreachResistRatio", "ratio", ".12"), ("STAT.MaxHP.LevelAmpPerLevel", "ratio", ".07"),
+            ("COMBAT.BreachResistRatio", "ratio", ".08"), ("STAT.MaxHP.LevelAmpPerLevel", "ratio", ".07"),
             ("CARDS.SkillScaleStrengthAD", "ratio", ".2"), ("CARDS.SkillScaleBrainsAP", "ratio", ".2"),
             ("CARDS.SkillScalePhysiqueMaxHP", "ratio", ".005"), ("CARDS.SkillScaleThickSkinResist", "ratio", ".22"),
             ("CARDS.SkillScaleAgilityAttackSpeed", "points", "24"), ("CARDS.BasicScaleStrengthAD", "ratio", ".05"),
@@ -593,7 +593,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementFireBurnStacks", 3),
             ("REWARD.PlayerXP.Base", 75), ("REWARD.PlayerXP.PerLevel", 22), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
             ("REWARD.BountyPoints", 3), ("REWARD.AssistPoints", 1), ("REWARD.KillPointsPerSegment", 5), ("REWARD.BossStatPoints", 2),
-            ("REST.BuildOffers", 1), ("REST.MechanismOffers", 1), ("CARDS.SellPoints", 1),
+            ("REST.BuildOffers", 1), ("REST.MechanismOffers", 1), ("CARDS.SellPoints", 2),
             ("CARDS.HitGrowthContenderProgress", 2), ("CARDS.HitGrowthMonsterProgress", 1),
             ("RUNE.MapCount", 3),
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
@@ -630,7 +630,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
             ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.RecipeCompleteScore", 5), ("AI.LeaderHuntMaxLevelGap", 5), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
-            ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 3), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
+            ("CARDS.SkipPoints", 2), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 5), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
         ):
             expected[key] = (None, value)
         expected["COMBO.StepRatios"] = ("ratio", (".75", ".75", "1.1"))
@@ -777,7 +777,10 @@ class ApprovedDemoData(unittest.TestCase):
         # Every ability is a crafted delivery row of one slot carrying one value set at G=1; a slot's rows share its family.
         # Phase 2A slot skeletons on each delivery's frame: Q 4.0 s / 20 momentum (x0.8 / x0.8) with its windup -15% (whole ms
         # down), W 5.5 s / 25 (x1.1 / x1) with reach and radii +12%, E 8.0 s / 35 (x1.6 / x1.4); a delivery keeps its own premium.
+        # 2026-12-20 numbers review: W's blank damage (base and AP ratio) x1.3, E's x1.8, so each slot's damage keeps up with its
+        # cooldown and cost.
         skeletons = {"q": (r(".8"), r(".8"), r(".85"), 1), "w": (r("1.1"), 1, 1, r("1.12")), "e": (r("1.6"), r("1.4"), 1, 1)}
+        damage_shares = {"q": 1, "w": r("1.3"), "e": r("1.8")}
         for identity in CRAFTED_NAMES:
             delivery = identity.split("_", 2)[2]
             mode, reach, windup, momentum, cooldown = CRAFT_FRAMES[delivery]
@@ -785,7 +788,10 @@ class ApprovedDemoData(unittest.TestCase):
             cooldown, momentum = cooldown * cooldown_share, momentum * momentum_share
             windup = Fraction(math.floor(windup * windup_share * 1000), 1000)
             reach = None if reach is None else reach * reach_share
-            effects = [(op, {key: value * reach_share if key in ("radius", "inner_radius") else value for key, value in terms.items()})
+            damage_share = damage_shares[identity[6]]
+            effects = [(op, {key: value * reach_share if key in ("radius", "inner_radius")
+                             else value * damage_share if op == "damage" and key in ("base", "ap_ratio") else value
+                             for key, value in terms.items()})
                        for op, terms in CRAFT_EFFECTS[delivery]]
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
@@ -1063,7 +1069,7 @@ class ApprovedDemoData(unittest.TestCase):
     def test_approved_boss(self):
         boss = self.data["boss"]
         self.assertEqual(boss["id"], "monster_dean")
-        for key, expected in (("hp", 5500), ("resist", 30), ("attack", 210), ("attack_range", 250),
+        for key, expected in (("hp", 11000), ("resist", 30), ("attack", 210), ("attack_range", 250),
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],

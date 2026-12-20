@@ -61,6 +61,27 @@ class OfflineContractTests(unittest.TestCase):
         content["camps"]["monsters"][2]["reward_xp"] = 100000
         self.assertTrue(any("pool" in e for e in gate.check_economy(content, WORLD)))
 
+    def test_balance_bounds(self):
+        def ability(slot, cooldown, cost, base=100, ap=1.0):
+            return {"id": f"craft_{slot}_directional", "cooldown": value(cooldown), "momentum_cost": value(cost),
+                    "effects": [{"op": "damage", "base": value(base), "ap_ratio": value(ap)}]}
+        content = {"parameters": {"SKILL.GrowthPerLevel": value(0.15), "SKILL.BlankDamageGrowthPerLevel": value(0.205),
+                                  "SHOWDOWN.KillMomentum": value(40)},
+                   "abilities": [ability("q", 4, 20), ability("w", 5.5, 25, 130, 1.3), ability("e", 8, 35, 180, 1.8)],
+                   "cards": [{"id": "chase", "effects": [{"op": "chase_steal", "ratio": value(0.03),
+                                                           "resist_ratio": value(0.012), "max_stacks": 15}]}],
+                   "recipes": []}
+        self.assertEqual(gate.check_balance(content), [])
+        for change, needle in (
+                (lambda c: c["abilities"][2].update(effects=[{"op": "damage", "base": value(100), "ap_ratio": value(1.0)}]), "Q/W/E"),
+                (lambda c: c["parameters"].update({"SKILL.GrowthPerLevel": value(0.09)}), "GrowthPerLevel"),
+                (lambda c: c["parameters"].update({"SHOWDOWN.KillMomentum": value(100)}), "KillMomentum"),
+                (lambda c: c["cards"][0]["effects"][0].update(max_stacks=50), "chase_steal")):
+            with self.subTest(needle=needle):
+                bad = copy.deepcopy(content)
+                change(bad)
+                self.assertTrue(any(needle in e for e in gate.check_balance(bad)))
+
     def test_objective_regressions_fail(self):
         for key, bad in (("OBJECTIVE.ArenaMinOpenSec", value(4)), ("OBJECTIVE.ArenaFloorDamage", value(1)),
                          ("OBJECTIVE.EscortSec", value(45))):

@@ -4706,13 +4706,22 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     if(!Grown.bValid){return Out;}
     LDCombatSourceRules::FLDReleaseGrowthInput NoTally=Release;NoTally.bTallyDue=false;
     const FCraftTerms Untallied=CraftTerms(Content,*Ability,Stats.Level,Cards,false,Final.GetPtrOrNull(),&NoTally,Elements,&Points);
-    if(Grown.AllInBp!=10000)
-    {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::AllIn),Grown.AllInBp,FString::Printf(TEXT("劲满 %lld 时"),HudWholePoints(Release.PaidP2,false))});}
-    if(Grown.ChargeBp!=10000){Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::Charge),Grown.ChargeBp,TEXT("蓄满时")});}
-    if(Untallied.bValid&&Untallied.AmpBp!=10000)
-    {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::LowHpAmp),Untallied.AmpBp,TEXT("生命见底时")});}
-    if(Untallied.bValid&&Untallied.AmpBp>0&&Grown.AmpBp!=Untallied.AmpBp)
-    {Factors.Add({EBreakdownKind::Multiplier,TallyCard,Grown.AmpBp*10000/Untallied.AmpBp,TEXT("记满一轮时")});}
+    // The release steps add their gains, held at LDCombatSourceRules::ReleaseGrowthCapBp (LDCombatSourceRules::ReleasePackageBp):
+    // each row is the step from the running sum before it to the sum with its own gain, so the rows multiply to the server's x.
+    {
+        int64 SumBp=10000;
+        const auto Step=[&Factors,&SumBp](FName Card,int64 GainBp,const FString& Detail)
+        {
+            if(GainBp<=0){return;}
+            const int64 Before=SumBp;
+            SumBp=FMath::Min<int64>(SumBp+GainBp,LDCombatSourceRules::ReleaseGrowthCapBp);
+            if(SumBp!=Before){Factors.Add({EBreakdownKind::Multiplier,Card,SumBp*10000/Before,Detail});}
+        };
+        Step(CardWith(ELDDemoEffectOp::AllIn),Grown.AllInBp-10000,FString::Printf(TEXT("劲满 %lld 时"),HudWholePoints(Release.PaidP2,false)));
+        Step(CardWith(ELDDemoEffectOp::Charge),Grown.ChargeBp-10000,TEXT("蓄满时"));
+        if(Untallied.bValid){Step(CardWith(ELDDemoEffectOp::LowHpAmp),Untallied.AmpBp-10000,TEXT("生命见底时"));}
+        if(Untallied.bValid&&Untallied.AmpBp>0){Step(TallyCard,Grown.AmpBp-Untallied.AmpBp,TEXT("记满一轮时"));}
+    }
     // A skill crit card (stat_scale crit or always crit) lets its hits crit.
     const bool bCrits=Cards.ContainsByPredicate([&Content](FName Card)
     {
@@ -8674,7 +8683,8 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
             Add(FString::Printf(TEXT("  × %s %s（按现在的生命 %lld%%）"),*HudPercent(Terms.AmpBp),*CardOf(ELDDemoEffectOp::LowHpAmp,TEXT("残血")),
                 Release.HpP2*100/Release.MaxHpP2),EFormulaKind::Release);
         }
-        if(Terms.bPackageClamped){Add(TEXT("  载荷倍率封顶 ×10"),EFormulaKind::Release);}
+        if(Terms.bPackageClamped||int32(Terms.ChargeBp!=10000)+int32(Terms.AllInBp!=10000)+int32(Terms.AmpBp!=10000)>1)
+        {Add(TEXT("  以上释放倍率相加，不相乘，合计最多 ×3"),EFormulaKind::Release);}
         if(Terms.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==ELDDemoEffectOp::TallyDouble;}))
         {Add(FString::Printf(TEXT("  攒满后的那一次 ×2（%s）"),*CardOf(ELDDemoEffectOp::TallyDouble,TEXT("记账"))),EFormulaKind::Release);}
         if(Result.bTemporaryDamage)
