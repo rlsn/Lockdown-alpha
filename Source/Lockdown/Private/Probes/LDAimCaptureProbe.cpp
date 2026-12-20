@@ -494,15 +494,16 @@ public:
         return Run;
     }
     // How far a body's own capsule (the Pawn channel its movement and the server's push sweep use, so blocking volumes and
-    // low curbs count, other bodies not) runs from Foot along Way before something stops it, up to MaxCm.
-    static double BodyRun(UWorld& World,const FVector& Foot,const FVector& Way,double MaxCm)
+    // low curbs count, other bodies not) runs from Foot along Way before something stops it, up to MaxCm. OutHit: what stopped it.
+    static double BodyRun(UWorld& World,const FVector& Foot,const FVector& Way,double MaxCm,FHitResult* OutHit=nullptr)
     {
         FCollisionQueryParams Query(SCENE_QUERY_STAT(LDMechBodyRun),false);
         for(TActorIterator<APawn> It(&World);It;++It){Query.AddIgnoredActor(*It);}
         FHitResult Hit;
         const FVector Start=Foot+FVector(0,0,96);
-        return World.SweepSingleByChannel(Hit,Start,Start+Way*MaxCm,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(40.f,92.f),Query)
-            &&!Hit.bStartPenetrating?Hit.Distance:Hit.bStartPenetrating?0.:MaxCm;
+        const bool bHit=World.SweepSingleByChannel(Hit,Start,Start+Way*MaxCm,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(40.f,92.f),Query);
+        if(OutHit){*OutHit=Hit;}
+        return bHit&&!Hit.bStartPenetrating?Hit.Distance:Hit.bStartPenetrating?0.:MaxCm;
     }
     static FVector FootOf(const ALDCharacter& Body)
     {
@@ -520,8 +521,9 @@ public:
         return Out;
     }
     // A camp member with a run of MinCm..MaxCm from its foot along one of 16 ways (bWallEnds: the run ends on a wall in
-    // range; otherwise at least MaxCm clear). MechOther, MechPoint (its foot) and MechDir on success.
-    bool FindMemberRun(ALDPlayerController& PC,double MinCm,double MaxCm,bool bWallEnds)
+    // range; otherwise at least MaxCm clear; bConcrete: that wall is concrete by the server's own wall classes, so a slam
+    // throws chips). MechOther, MechPoint (its foot) and MechDir on success.
+    bool FindMemberRun(ALDPlayerController& PC,double MinCm,double MaxCm,bool bWallEnds,bool bConcrete=false)
     {
         UWorld* World=PC.GetWorld();
         if(!World){return false;}
@@ -537,8 +539,10 @@ public:
                 const double Run=ClearRun(*World,Foot,Way,MaxCm+200.,bGround);
                 if(!(bWallEnds?(Run>=MinCm&&Run<=MaxCm&&bGround):(Run>=MaxCm&&bGround))){continue;}
                 // The body's own sweep agrees: it meets that wall (not a blocking volume sooner, nor nothing at all).
-                const double BodyCm=BodyRun(*World,Foot,Way,MaxCm+200.);
+                FHitResult WallHit;
+                const double BodyCm=BodyRun(*World,Foot,Way,MaxCm+200.,&WallHit);
                 if(bWallEnds?FMath::Abs(BodyCm-Run)>60.:BodyCm<MaxCm){continue;}
+                if(bConcrete&&(!WallHit.bBlockingHit||ULDCharacterMovementComponent::SurfaceOf(WallHit)!=ELDWallSurface::Concrete)){continue;}
                 // Nobody else on the way: the pushed member must meet the wall (or run its whole way), not another body.
                 bool bOpen=true;
                 for(ALDCharacter* Near:Others(PC))
@@ -950,7 +954,8 @@ public:
         Wait(.2,[this](ALDPlayerController& PC)
         {
             PC.CancelArmedCombat();
-            if(!FindMemberRun(PC,300.,600.,true)){SkipCell(TEXT("no camp member 3-6 m from a wall"));return;}
+            // A concrete wall first, so the slam shows its chips; any wall when none stands in reach.
+            if(!FindMemberRun(PC,300.,600.,true,true)&&!FindMemberRun(PC,300.,600.,true)){SkipCell(TEXT("no camp member 3-6 m from a wall"));return;}
             GoTo(PC,MechPoint+MechDir*300.+FVector::CrossProduct(MechDir,FVector::UpVector)*320.);
         });
         Wait(1.,nullptr);

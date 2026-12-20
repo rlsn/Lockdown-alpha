@@ -5,6 +5,8 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Framework/LDPlayerController.h"
@@ -1032,8 +1034,18 @@ ELDWallSurface ULDCharacterMovementComponent::SurfaceOf(const FHitResult& Hit)
 {
     const UPrimitiveComponent* Part=Hit.GetComponent();
     const bool bCreation=Cast<ALDCombatBagBlocker>(Hit.GetActor())!=nullptr;
-    const bool bBlocksSight=!Part || Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block;
-    return LDCombatSourceRules::WallSurfaceOf(bCreation,bBlocksSight);
+    TArray<FName> HitTags;
+    FString MeshName;
+    if (Part)
+    {
+        HitTags.Append(Part->ComponentTags);
+        for (const AActor* Holder=Part->GetOwner(); Holder; Holder=Holder->GetAttachParentActor()) { HitTags.Append(Holder->Tags); }
+        // A collision box (a breakable's Solid) names its actor's root mesh.
+        const auto* MeshPart=Cast<UStaticMeshComponent>(Part);
+        if (!MeshPart && Part->GetOwner()) { MeshPart=Cast<UStaticMeshComponent>(Part->GetOwner()->GetRootComponent()); }
+        if (MeshPart && MeshPart->GetStaticMesh()) { MeshName=MeshPart->GetStaticMesh()->GetName(); }
+    }
+    return LDCombatSourceRules::WallSurfaceOf(bCreation,MeshName,HitTags);
 }
 
 TOptional<ULDCharacterMovementComponent::FKnockbackBlock> ULDCharacterMovementComponent::TakeKnockbackBlock()

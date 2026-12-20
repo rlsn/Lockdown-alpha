@@ -469,9 +469,37 @@ bool LDCombatSourceRules::ApplyCommitWindow(const FLDDemoContentParameters& Para
     return true;
 }
 
-ELDWallSurface LDCombatSourceRules::WallSurfaceOf(bool bCreation, bool bBlocksSight)
+ELDWallSurface LDCombatSourceRules::WallSurfaceOf(bool bCreation, FStringView MeshName, TConstArrayView<FName> Tags)
 {
-    return bCreation ? ELDWallSurface::Creation : bBlocksSight ? ELDWallSurface::Concrete : ELDWallSurface::Rail;
+    if (bCreation) { return ELDWallSurface::Creation; }
+    for (const FName Tag : Tags)
+    {
+        const FString Text=Tag.ToString();
+        if (Text.Equals(TEXT("LDSurface:Rail"),ESearchCase::IgnoreCase)) { return ELDWallSurface::Rail; }
+        if (Text.Equals(TEXT("LDSurface:Concrete"),ESearchCase::IgnoreCase)) { return ELDWallSurface::Concrete; }
+    }
+    static const TCHAR* const MetalWords[]={TEXT("fence"),TEXT("rail"),TEXT("rails"),TEXT("railing"),TEXT("railings"),
+        TEXT("guardrail"),TEXT("gate"),TEXT("iron"),TEXT("metal"),TEXT("steel"),TEXT("lamp"),TEXT("pole"),TEXT("hoop"),
+        TEXT("container"),TEXT("ship"),TEXT("grille"),TEXT("grate"),TEXT("hydrant"),TEXT("car"),TEXT("sedan"),TEXT("van"),
+        TEXT("truck"),TEXT("bus")};
+    const auto IsMetal=[](FStringView Word)
+    {
+        for (const TCHAR* Metal : MetalWords) { if (Word.Equals(FStringView(Metal),ESearchCase::IgnoreCase)) { return true; } }
+        return false;
+    };
+    int32 Start=0;
+    for (int32 Index=1; Index<=MeshName.Len(); ++Index)
+    {
+        const bool bEnd=Index==MeshName.Len();
+        const bool bBreak=bEnd || MeshName[Index]==TCHAR('_') || MeshName[Index]==TCHAR(' ')
+            || (FChar::IsUpper(MeshName[Index]) && FChar::IsLower(MeshName[Index-1]));
+        if (!bBreak) { continue; }
+        FStringView Word=MeshName.Mid(Start,Index-Start);
+        while (!Word.IsEmpty() && (Word[0]==TCHAR('_') || Word[0]==TCHAR(' '))) { Word.RightChopInline(1); }
+        if (IsMetal(Word)) { return ELDWallSurface::Rail; }
+        Start=Index;
+    }
+    return ELDWallSurface::Concrete;
 }
 
 int64 LDCombatSourceRules::BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content)

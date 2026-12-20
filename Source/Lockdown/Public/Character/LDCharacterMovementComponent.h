@@ -223,8 +223,8 @@ public:
         ELDWallSurface Surface=ELDWallSurface::Concrete;
         FVector Contact=FVector::ZeroVector;
     };
-    // The material class of a blocking hit (LDCombatSourceRules::WallSurfaceOf): a bag's blocker is a creation, a component
-    // that does not block sight a rail, anything else concrete.
+    // The material class of a blocking hit (LDCombatSourceRules::WallSurfaceOf): a bag's blocker is a creation; the hit
+    // part's LDSurface:* tag (or its actors'), else its static mesh's name, picks rail or concrete.
     static ELDWallSurface SurfaceOf(const FHitResult& Hit);
     void WatchKnockbackBlock() { bWatchKnockbackBlock=true; KnockbackBlock.Reset(); }
     // The native block, else (once the push's motion has ended) the static geometry its landing stopped short of.

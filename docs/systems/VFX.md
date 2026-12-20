@@ -207,8 +207,8 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   本人读条从服务器的真实起手时刻（`FLDCombatCueFacts::ActingStartedAtMs`）起算、110 ms 以上就显示，读条显示中服务器确实释放了这次技能（`ReleasedAtMs` 变化且不是普攻）才白闪 0.24 s，
   换命或离开世界清零；被冲刺取消时沿斜缝裂成两截旋转下坠，裂缝先白闪并飞出三颗火花。均为 Slate 手绘 UI（非世界特效）。
 - **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，
-  再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
-  材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。
+  再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（金属栏杆、铁栅、铁门、灯杆、篮架、集装箱、船）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
+  材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf` → `LDCombatSourceRules::WallSurfaceOf`）：书包阻挡体算筑墙；被撞组件或其 Actor 带 `LDSurface:Rail` / `LDSurface:Concrete` 标签时按标签；否则按静态网格名的整词（按 `_` 与小写转大写处切分）含 fence、rail、railing、guardrail、gate、iron、metal、steel、lamp、pole、hoop、container、ship、grille、grate、hydrant、car、sedan、van、truck、bus 算栏杆（碰撞盒取其 Actor 根网格的名字），其余（楼房、围墙、石头、地面、无网格的阻挡体积）算水泥墙。挡不挡视线与材质无关（L_Demo 的楼房不挡 LDVision 通道，视线靠地形高度）。未实机验证。
 - **免控霸体与抵抗火花**（P1-D，`ULDHumanoidVisualComponent::UpdateImmuneStance`，挂在 `UpdateStates` 的 Guards 循环之后）：身体处于「急眼了」守护期或 ST-01 预算免控期
   （公开 `CueFlags` 的 `ProtoAgencyGuard` / `ControlImmune`，本人读 `OwnProtoFlags`，`LDObservation::HoldsControlImmunity`）时，
   每 0.25 s 叠一层持续 0.5 s 的琥珀金 `bShell` 边光壳（`LDHitVfx::ImmuneLookOf`，复用 `BodyGlowMaterial`，两层交叠不留空档），脚下贴地一块 130 cm 的六边形重锚底座

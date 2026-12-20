@@ -22,8 +22,8 @@ enum class ELDMilestoneStat : uint8;
 class FLDDemoContentSnapshot;
 class FLDCompileContent;
 
-// The material class of the wall a push struck (the pin's sparks and thud only): a player-built wall or bag, a blocker
-// that stops bodies but not sight (a rail or fence), or anything else (concrete).
+// The material class of the wall a push struck (the pin's grit and thud only): a player-built wall or bag, a metal rail,
+// fence, gate or pole, or anything else (concrete: masonry, stone, brick, ground, invisible blockers).
 enum class ELDWallSurface : uint8 { Concrete, Rail, Creation };
 
 // The executable terms of the innate D dash (D19).
@@ -300,7 +300,13 @@ namespace LDCombatSourceRules
     // COMBAT.CommitDisplaceCm, a 王牌·E release included) winds up at least its carrier's window; an ordinary push keeps its own
     // windup, and so does a quick skill whose only control a completed recipe added (配方豁免). True when the windup grew.
     LOCKDOWN_API bool ApplyCommitWindow(const FLDDemoContentParameters& Parameters, FLDCombatActiveTerms& Terms);
-    LOCKDOWN_API ELDWallSurface WallSurfaceOf(bool bCreation, bool bBlocksSight);
+    // The wall class of a blocking hit (pure, server-side; the class goes into the pin and slam events): a creation first;
+    // then an explicit tag on the hit part or its actors, LDSurface:Rail or LDSurface:Concrete (case-insensitive); then the
+    // hit mesh's name: a metal word in it (split on '_' and on lower-to-upper case: fence, rail, railing, guardrail, gate,
+    // iron, metal, steel, lamp, pole, hoop, container, ship, grille, grate, hydrant, car, sedan, van, truck, bus) makes a
+    // rail; anything else, a nameless part (a blocking volume) included, is concrete. Sight blocking says nothing about the material: the map's buildings do not
+    // block the LDVision channel (their sight comes from terrain height).
+    LOCKDOWN_API ELDWallSurface WallSurfaceOf(bool bCreation, FStringView MeshName, TConstArrayView<FName> Tags);
 
     // Skill charges: a skill that keeps N live placed objects of its own (N4 bags: the bag count; N2 fans: one) holds N
     // charges, so it can place them back to back; Y12 adds one per copy to both. Every other skill holds one.

@@ -10440,10 +10440,39 @@ bool FLDCombatWallPinTest::RunTest(const FString&)
     bGood &= TestTrue(TEXT("An upgrade stuns instead of pinning, and still needs the 80 cm"), WallImpactOutcome(G, 200., 600).StunMs == 600
         && WallImpactOutcome(G, 200., 600).PinMs == 0 && !WallImpactOutcome(G, 40., 600).bPinned && WallImpactOutcome(G, 40., 600).StunMs == 0);
     bGood &= TestEqual(TEXT("The impact: 30 + 30% of the pusher's AD"), LDCombatSourceRules::PinImpactP2(G, 10000), int64(3000 + 3000));
-    bGood &= TestTrue(TEXT("Material classes: a creation, a rail (blocks bodies, not sight), concrete"),
-        LDCombatSourceRules::WallSurfaceOf(true, true) == ELDWallSurface::Creation
-        && LDCombatSourceRules::WallSurfaceOf(false, false) == ELDWallSurface::Rail
-        && LDCombatSourceRules::WallSurfaceOf(false, true) == ELDWallSurface::Concrete);
+    {
+        using LDCombatSourceRules::WallSurfaceOf;
+        const TArray<FName> NoTags;
+        const TArray<FName> RailTag={FName(TEXT("Static")), FName(TEXT("LDSurface:Rail"))};
+        const TArray<FName> ConcreteTag={FName(TEXT("ldsurface:concrete"))};
+        bGood &= TestTrue(TEXT("Material classes: a creation first, whatever its mesh or tags"),
+            WallSurfaceOf(true, TEXT("SM_QD_Church_Fence"), RailTag) == ELDWallSurface::Creation
+            && WallSurfaceOf(true, TEXT(""), NoTags) == ELDWallSurface::Creation);
+        bGood &= TestTrue(TEXT("Masonry, stone, ground and nameless blockers are concrete"),
+            WallSurfaceOf(false, TEXT("SM_QD_B_LaneHouse"), NoTags) == ELDWallSurface::Concrete
+            && WallSurfaceOf(false, TEXT("SM_QD_School_BoundaryWall"), NoTags) == ELDWallSurface::Concrete
+            && WallSurfaceOf(false, TEXT("SM_QD_StreetPark_StoneBollard"), NoTags) == ELDWallSurface::Concrete
+            && WallSurfaceOf(false, TEXT("SM_QD_UrbanRock_F_UrbanButtress"), NoTags) == ELDWallSurface::Concrete
+            && WallSurfaceOf(false, TEXT("SM_EM_Cube"), NoTags) == ELDWallSurface::Concrete
+            && WallSurfaceOf(false, TEXT(""), NoTags) == ELDWallSurface::Concrete);
+        bGood &= TestTrue(TEXT("Metal by whole words of the mesh name: fence, gate, lamp, hoop, container, ship, guardrail"),
+            WallSurfaceOf(false, TEXT("SM_QD_Church_Fence"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_QD_School_OpenIronGate"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_QD_StreetPark_HeritageLamp"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_QD_School_BasketballHoop"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_QD_Container_Blue"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_QD_HarborShip_L1"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_GuardRail_A"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_RAILING"), NoTags) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_QD_Breakable_Van_Ivory"), NoTags) == ELDWallSurface::Rail);
+        bGood &= TestTrue(TEXT("Only whole words count: trail, hardship, polestar stay concrete"),
+            WallSurfaceOf(false, TEXT("SM_Trail_Edge"), NoTags) == ELDWallSurface::Concrete
+            && WallSurfaceOf(false, TEXT("SM_Hardship_Wall"), NoTags) == ELDWallSurface::Concrete
+            && WallSurfaceOf(false, TEXT("SM_Polestar_Plinth"), NoTags) == ELDWallSurface::Concrete);
+        bGood &= TestTrue(TEXT("An explicit LDSurface tag overrides the mesh name either way"),
+            WallSurfaceOf(false, TEXT("SM_QD_B_LaneHouse"), RailTag) == ELDWallSurface::Rail
+            && WallSurfaceOf(false, TEXT("SM_QD_Church_Fence"), ConcreteTag) == ELDWallSurface::Concrete);
+    }
 
     // The upgrade sources on a release's payload: 拿你当球踢's 0.6 s, 王牌·E's 0.5 s; a plain heavy push carries none.
     const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody();
