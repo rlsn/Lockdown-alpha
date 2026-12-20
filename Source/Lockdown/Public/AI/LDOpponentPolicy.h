@@ -508,20 +508,6 @@ struct FLDOpponentSighting
     FVector VelocityCm = FVector::ZeroVector;
 };
 
-// Threat dossier (OPPONENT_AI.md「威胁档案」): what the own body has seen one rival contender do to it this match, kept across
-// visibility intervals and lives (a human remembers who hurt him). Only the own health drops while that rival stood in its
-// acquisition radius and nothing else could have hit it (no camp member near, no Boss in sight) are counted, split among the
-// rivals then near; ExposureMs is the time any rival stood that near. Never a hidden fact: the own health and the own sight.
-struct FLDOpponentDossier
-{
-    FGuid Contender;
-    double DamageP2 = 0;
-    double ExposureMs = 0;
-    // Where and when he was last seen (a rival out of sight is still remembered).
-    FVector LastSeenCm = FVector::ZeroVector;
-    int64 LastSeenMs = -1;
-};
-
 // Strategy-only memory: never a second body, cooldown or camp table.
 struct FLDOpponentPolicyState
 {
@@ -591,16 +577,6 @@ struct FLDOpponentPolicyState
     // bStepOut a walk out of a telegraph) is kept while its walk is live and until StepUntilMs.
     int64 StepUntilMs = 0;
     bool bStepOut = false;
-    // Threat dossier: one row per rival contender seen this match (bounded by the roster), and the own health at the last
-    // running field decision of this life (-1: none yet) it measures drops against.
-    TArray<FLDOpponentDossier> Dossiers;
-    int64 ThreatHpP2 = -1;
-    int64 ThreatHpAtMs = -1;
-    // A recovering body with nothing hostile in sight farms a camp its cost model still clears above the reserve instead of
-    // standing still; its own visit's members then do not count as a threat that sends it away (OPPONENT_AI.md「恢复中清野」).
-    bool bRecoverFarm = false;
-    // 终局重整: since when the body has held at the turf's edge (-1: not holding).
-    int64 FinalHoldSinceMs = -1;
 };
 
 enum class ELDCampCostStatus : uint8 { Ok, NotFeasible, EstimateUnavailable };
@@ -928,37 +904,6 @@ namespace LDOpponentPolicy
     // visibility interval within MaxLeadSampleGapMs gets the velocity between its two feet (capped at MaxLeadSpeedCmPerSec);
     // every unit out of sight is dropped. Decide calls it on every running field frame.
     LOCKDOWN_API void ObserveMotion(const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState& State);
-    // Threat dossier (FLDOpponentDossier): the own health drop since the last sample of this life (within ThreatSampleGapMs)
-    // is split among the visible rival contenders within AcquireRadiusCm when no camp member stands within that radius and
-    // no Boss (BossId) is in sight; each of them gains the span as exposure. Every visible rival's last sighting is kept.
-    // Decide calls it on every running field frame.
-    LOCKDOWN_API void ObserveThreats(const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState& State, double AcquireRadiusCm,
-        const FString& BossId);
-    // The rival's damage on the own body per ms (P2): his observed rate blended with the mirror prior PriorPerMs (the own
-    // output scaled by his visible pool over the own) at a weight of ThreatPriorWeightMs of exposure.
-    LOCKDOWN_API double RivalDamagePerMs(const FLDOpponentPolicyState& State, const FGuid& Rival, double PriorPerMs);
-    // The chance to win a straight fight from the two kill times: the time he needs to kill the own body over the sum of
-    // both (0.5 when they are equal; 0 when either is unknown or zero).
-    LOCKDOWN_API double DuelWinChance(double OwnKillMs, double HisKillMs);
-    // Threat dossier constants (placeholders, OPPONENT_AI.md「威胁档案」): the prior's weight in ms of exposure, the longest gap
-    // between two health samples that still counts, a new fight needs at least ThreatOpenWinBp, and a rival the own body wins
-    // against below ThreatAvoidWinBp counts as stronger and is stepped away from.
-    constexpr double ThreatPriorWeightMs = 4000.;
-    constexpr int64 ThreatSampleGapMs = 1000;
-    constexpr int64 ThreatOpenWinBp = 3500;
-    constexpr int64 ThreatAvoidWinBp = 2500;
-    // 冲刺预留: with a rival contender in sight the innate dash is kept for dodging; it chases only a rival at or below this share
-    // of his visible health (a kill within reach), a reading carrier or a sprayer.
-    constexpr int64 DashChaseExecuteBp = 3500;
-    // 残血收尾: a body that falls below AI.RetreatHPRatio while the last visible member of its camp is under AI.CampFinishHPRatio
-    // finishes it when nothing hostile is in sight and the own health is at least this share.
-    constexpr int64 FinishCampMinHPBp = 1000;
-    // 终局重整: a body outside the turf waits this far outside its edge, at most FinalHoldMaxMs, while a visible rival inside it
-    // would beat it alone (below FinalEnterWinBp) and is not fighting anyone else; inside the turf, a body under AI.ResumeFarmHPRatio
-    // facing such a rival steps out to that edge.
-    constexpr double FinalHoldOutsideCm = 400.;
-    constexpr int64 FinalHoldMaxMs = 8000;
-    constexpr int64 FinalEnterWinBp = 3500;
     // The velocity the sightings show for Unit (zero for a unit first seen, still or out of sight).
     LOCKDOWN_API FVector SightedVelocity(const FLDOpponentPolicyState& State, const FLDOpponentUnit& Unit);
     // Phase 2F 推人几何预判, the one forecast every push decision of the final uses: a push of PushCm from TargetFootCm along
