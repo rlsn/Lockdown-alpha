@@ -1,5 +1,6 @@
 #include "LDVisionTestParameters.h"
 #include "Vision/LDViewTypes.h"
+#include "Combat/LDCombatElements.h"
 #include "Vision/LDVisionDirector.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "UI/LDHUDModel.h"
@@ -263,6 +264,9 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     }
     for (uint32 Sequence = 1; Sequence <= uint32(LDObservation::MaxTerminations); ++Sequence)
     { Full.RecentTerminations.Add(Death(ContenderUnit(100 + Sequence), 3, Sequence)); }
+    Full.RecentTerminations[0].RecentReaction = uint8(ELDCombatReaction::Fog);
+    Full.RecentTerminations[0].RecentReactionElement = uint8(ELDCombatElement::Water);
+    Full.RecentTerminations[0].RecentReactionAgeMs = 12;
     Full.RecoveryOrbs.Add({11, FVector(-1250.4, 840.7, 0.0)});
     Full.RecoveryOrbs.Add({27, FVector(2100.2, -630.5, 50.0), ELDFieldPickupKind::Damage});
     Full.OwnRuneFlags = LDObservation::RuneSightFlag | LDObservation::RuneStealthBrokenFlag;
@@ -345,7 +349,9 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
         const FLDObservedUnitTermination& Sent = Full.RecentTerminations[Index];
         const FLDObservedUnitTermination& Got = Read.RecentTerminations[Index];
         TerminationsKeepIdentity = Got.Handle == Sent.Handle && Got.ObservationEpoch == Sent.ObservationEpoch && Got.Generation == Sent.Generation
-            && Got.TerminationSequence == Sent.TerminationSequence && Got.OccurredAtServerMs == Sent.OccurredAtServerMs && Got.Kind == Sent.Kind;
+            && Got.TerminationSequence == Sent.TerminationSequence && Got.OccurredAtServerMs == Sent.OccurredAtServerMs && Got.Kind == Sent.Kind
+            && Got.RecentReaction == Sent.RecentReaction && Got.RecentReactionElement == Sent.RecentReactionElement
+            && Got.RecentReactionAgeMs == Sent.RecentReactionAgeMs;
     }
     TestTrue(TEXT("Every termination keeps its handle, epoch, generation and sequence"), TerminationsKeepIdentity);
     {
@@ -437,7 +443,19 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     })));
     TestFalse(TEXT("A commit tell without a cue is refused"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[0].CueFlags = LDObservation::CommitWindup; })));
-    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 128; })));
+    // Schema 50 (mechanics feel pass): bit 128, the last unknown cue flag, is now Shoved (a forced push moving the body); every
+    // bit of the byte is a known flag, so the refusal of an unknown one became the mask covering the whole byte, and a shoved
+    // body encodes on a contender and a camp member alike.
+    static_assert(LDObservation::CueFlagsMask == 0xFF, "Every cue flag bit is allocated");
+    TestTrue(TEXT("A shoved body encodes on any body kind"), Encodes(Mutated([](FLDWorldView& V)
+    { V.Units[0].CueFlags = LDObservation::Shoved; V.Units[1].CueFlags = LDObservation::Shoved; })));
+    // The same mask check, where unknown bits still exist: the observer's own flag byte takes only OwnFlagsMask, so a cue-only
+    // bit (a committed windup, a reconnecting seat) there is an unknown own flag and refused; Shoved is a known one.
+    TestFalse(TEXT("An own flag outside the own mask (a windup cue) is refused"), Encodes(Mutated([](FLDWorldView& V)
+    { V.OwnProtoFlags = LDObservation::CommitWindup; })));
+    TestFalse(TEXT("An own flag outside the own mask (reconnecting) is refused"), Encodes(Mutated([](FLDWorldView& V)
+    { V.OwnProtoFlags = LDObservation::Reconnecting; })));
+    TestTrue(TEXT("The own shoved flag encodes"), Encodes(Mutated([](FLDWorldView& V) { V.OwnProtoFlags = LDObservation::Shoved; })));
     TestFalse(TEXT("Reconnecting is a contender-only flag"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[1].CueFlags = LDObservation::Reconnecting; })));
     TestTrue(TEXT("Phase 2E card looks encode on a contender, the chase ring on a camp member and both as own flags"),
@@ -621,6 +639,31 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
         && NoticeRead.Termination.Generation == 3 && NoticeRead.Termination.TerminationSequence == 1 && NoticeRead.Termination.OccurredAtServerMs == 4000);
     Notice.Termination.Kind = static_cast<ELDObservedTerminationKind>(2);
     TestFalse(TEXT("Only ObservedDeath terminates"), Encodes(Notice));
+    // The killing blow's reaction riding the termination: the same ranges as a unit's recent reaction, both or neither.
+    Notice.Termination.Kind = ELDObservedTerminationKind::ObservedDeath;
+    const auto Reacted = [&Notice](uint8 Reaction, uint8 Element, uint16 AgeMs)
+    {
+        FLDObservedTerminationNotice Copy = Notice;
+        Copy.Termination.RecentReaction = Reaction;
+        Copy.Termination.RecentReactionElement = Element;
+        Copy.Termination.RecentReactionAgeMs = AgeMs;
+        return Copy;
+    };
+    FLDObservedTerminationNotice ReactedRead;
+    FLDObservedTerminationNotice Melted = Reacted(uint8(ELDCombatReaction::Melt), uint8(ELDCombatElement::Fire), 0);
+    TestTrue(TEXT("A killing reaction at the death itself round-trips"), Wire(Melted, ReactedRead)
+        && ReactedRead.Termination.RecentReaction == uint8(ELDCombatReaction::Melt)
+        && ReactedRead.Termination.RecentReactionElement == uint8(ELDCombatElement::Fire) && ReactedRead.Termination.RecentReactionAgeMs == 0);
+    TestTrue(TEXT("A killing reaction inside the recent window is accepted"),
+        Encodes(Reacted(uint8(ELDCombatReaction::Frostbite), uint8(ELDCombatElement::Chill), uint16(LDObservation::RecentReactionWindowMs - 1))));
+    TestFalse(TEXT("A killing reaction at the window's end is refused"),
+        Encodes(Reacted(uint8(ELDCombatReaction::Fog), uint8(ELDCombatElement::Water), uint16(LDObservation::RecentReactionWindowMs))));
+    TestFalse(TEXT("An unknown reaction number is refused"), Encodes(Reacted(16, uint8(ELDCombatElement::Water), 10)));
+    TestFalse(TEXT("An unknown reaction element is refused"), Encodes(Reacted(uint8(ELDCombatReaction::Fog), 7, 10)));
+    TestFalse(TEXT("A reaction without its element is refused"), Encodes(Reacted(uint8(ELDCombatReaction::Fog), 0, 10)));
+    TestFalse(TEXT("An element without a reaction is refused"), Encodes(Reacted(0, uint8(ELDCombatElement::Water), 0)));
+    TestFalse(TEXT("An age without a reaction is refused"), Encodes(Reacted(0, 0, 10)));
+    TestTrue(TEXT("No reaction is the plain death"), Encodes(Reacted(0, 0, 0)));
     return true;
 }
 
@@ -659,7 +702,8 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     // creation, what just happened to it and from where).
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
         TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements"),
-        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm"), TEXT("FlightVisual"), TEXT("bRecipe")});
+        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm"), TEXT("FlightVisual"), TEXT("bRecipe"),
+        TEXT("Creation"), TEXT("HealthQ"), TEXT("TimeQ")});
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
@@ -667,7 +711,8 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     // A cast shows its delivery, elements, payload kinds, weight and warned reach; never its cards or target.
     Exact(FLDObservedCastView::StaticStruct(), {TEXT("Delivery"), TEXT("Elements"), TEXT("Ops"), TEXT("Threat"), TEXT("Tier"), TEXT("ReachCm"), TEXT("WidthCm")});
     Exact(FLDObservedUnitTermination::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("Generation"),
-        TEXT("TerminationSequence"), TEXT("OccurredAtServerMs"), TEXT("Kind")});
+        TEXT("TerminationSequence"), TEXT("OccurredAtServerMs"), TEXT("Kind"), TEXT("RecentReaction"), TEXT("RecentReactionElement"),
+        TEXT("RecentReactionAgeMs")});
     Exact(FLDObservedFootprint::StaticStruct(), {TEXT("SourceStatus"), TEXT("SourceFeetCm"), TEXT("RadiusCm"), TEXT("CurrentBits")});
     Exact(FLDWorldView::StaticStruct(), {TEXT("Schema"), TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"), TEXT("Revision"),
         TEXT("WorldMapId"), TEXT("WorldLayoutRevision"), TEXT("WorldGeometryRevision"), TEXT("SampledAtServerSec"), TEXT("Footprint"),
@@ -800,9 +845,16 @@ bool FLDDemoVisionOrderingTest::RunTest(const FString& Parameters)
     Notice.MatchGeneration = 9;
     Notice.Revision = 3;
     Notice.Termination = Death(E, 1, 1);
+    // The killing blow's reaction rides on the termination to the falling copy.
+    Notice.Termination.RecentReaction = uint8(ELDCombatReaction::Fog);
+    Notice.Termination.RecentReactionElement = uint8(ELDCombatElement::Water);
+    Notice.Termination.RecentReactionAgeMs = 30;
     Cleared.Reset();
     TestTrue(TEXT("Reliable termination reports ObservedDeath"), Deaths.AcceptTermination(Notice, Cleared, Error) == EResult::Applied
         && HasReason(Cleared, E.Handle, ELDObservedClearReason::ObservedDeath));
+    TestTrue(TEXT("The termination carries its killing reaction to the clear"), Cleared.Num() == 1 && Cleared[0].Reaction == uint8(ELDCombatReaction::Fog)
+        && Cleared[0].ReactionElement == uint8(ELDCombatElement::Water) && FMath::IsNearlyEqual(Cleared[0].ReactionAgeSeconds, .03f)
+        && FMath::IsNearlyEqual(Cleared[0].ReactionAtServerSec, 3.97));
     FLDWorldView Recovery = ActiveFrame(9, 1, 5);
     Recovery.Units = {G};
     Recovery.RecentTerminations = {Death(E, 1, 1), Death(F, 1, 2)};
@@ -1725,8 +1777,52 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         Bolt.Look = ELDObservedProjectileLook::Chalk;
         TestFalse(TEXT("Other flight looks decline directional visual flags"), LDObservation::ValidateProjectile(Bolt, Reason));
         Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
-        Bolt.FlightVisual = 16;
+        // Schema 50: bit 16 is now the returning flight's (ReturningSkillFlight); 32 stays unknown.
+        Bolt.FlightVisual = 32;
         TestFalse(TEXT("Unknown flight presentation bits are refused"), LDObservation::ValidateProjectile(Bolt, Reason));
+        Bolt.FlightVisual = LDObservation::ReturningSkillFlight;
+        FLDWorldView Back = Sent;
+        Back.Projectiles[0] = Bolt;
+        FLDWorldView BackRead;
+        TestTrue(TEXT("A returning flight keeps its return look on the wire"), Wire(Back, BackRead) && !BackRead.Projectiles.IsEmpty()
+            && (BackRead.Projectiles[0].FlightVisual & LDObservation::ReturningSkillFlight) != 0);
+    }
+    {
+        // Schema 50 (mechanics feel pass): a creation's kind and its health and life shares ride a bag, wall or tape record only.
+        FLDWorldView Sent = Full;
+        auto& Wall = Sent.Projectiles[0];
+        Wall.Look = ELDObservedProjectileLook::BagWall;
+        Wall.RadiusCm = 30.f;
+        Wall.LengthCm = 440.f;
+        Wall.HealthQ = 128;
+        Wall.TimeQ = 40;
+        auto& Board = Sent.Projectiles[1];
+        Board.Look = ELDObservedProjectileLook::Bag;
+        Board.RadiusCm = 40.f;
+        Board.Creation = LDObservation::CreationBoard;
+        auto& Link = Sent.Projectiles[2];
+        Link.Look = ELDObservedProjectileLook::CordonTape;
+        Link.RadiusCm = 20.f;
+        Link.LengthCm = 400.f;
+        Link.Creation = LDObservation::CreationLinkLine;
+        FLDWorldView Received;
+        TestTrue(TEXT("A creation's kind and shares survive the wire"), Wire(Sent, Received) && Received.Projectiles.Num() >= 3
+            && Received.Projectiles[0].HealthQ == 128 && Received.Projectiles[0].TimeQ == 40
+            && Received.Projectiles[1].Creation == LDObservation::CreationBoard
+            && Received.Projectiles[2].Creation == LDObservation::CreationLinkLine);
+        FString Reason;
+        FLDObservedProjectileView Odd = Wall;
+        Odd.Look = ELDObservedProjectileLook::Chalk;
+        TestFalse(TEXT("A flight carries no creation fields"), LDObservation::ValidateProjectile(Odd, Reason));
+        Odd = Wall;
+        Odd.Creation = LDObservation::CreationBoard;
+        TestFalse(TEXT("A wall is a plain creation"), LDObservation::ValidateProjectile(Odd, Reason));
+        Odd = Link;
+        Odd.Creation = LDObservation::CreationStake;
+        TestFalse(TEXT("A line is a tape or a link"), LDObservation::ValidateProjectile(Odd, Reason));
+        Odd = Board;
+        Odd.Creation = LDObservation::CreationTape;
+        TestFalse(TEXT("A bag is plain, a board or a stake"), LDObservation::ValidateProjectile(Odd, Reason));
     }
     {
         // S3 (schema 49): a recipe's area keeps its gold-rim mark on the wire; no other look may carry it.

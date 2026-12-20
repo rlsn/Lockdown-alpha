@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Character/LDMechanicFeel.h"
 #include "Framework/LDGameMode.h"
 #include "Combat/LDSkillCraft.h"
 #include "Framework/LDPacingTypes.h"
@@ -3275,7 +3276,7 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                 if (Impact.bCardImpact && !ResolveKnockbackImpact(Body,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
                 const FLDCombatBag* WallBag=Block->bBody ? nullptr : Bags.FindByPredicate([&Block](const FLDCombatBag& Bag)
                     { return Bag.HpP2>0 && Bag.Blocker.IsValid() && Bag.Blocker==Block->Blocker; });
-                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error,WallBag)) { return false; }
+                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error,WallBag,Block->RemainingCm)) { return false; }
                 if (Impact.bLibrary && !QueueFlightCrash(Impact,SelfRef,FlownCm,Error)) { return false; }
                 if (!Block->bBody)
                 {
@@ -3326,7 +3327,21 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                 }
                 // Phase 2C 重推钉墙壁咚 (LDCombatSourceRules::WallImpactOutcome): a push a wall stops with enough of it left pins
                 // the body (its push window held longer, not a Stun) and hurts it, or with an upgrade stuns it outright.
-                if (!Block->bBody && !PinOnWall(Body,*Actor,Impact,Block->RemainingCm,Block->Surface,NowMs,Error)) { return false; }
+                bool bPinned=false;
+                if (!Block->bBody && !PinOnWall(Body,*Actor,Impact,Block->RemainingCm,Block->Surface,NowMs,Error,&bPinned)) { return false; }
+                // Presentation: the slam (or a light bump below the pin) or the body crash at the contact point, with what the
+                // push had left; the pusher's player is told it pushed.
+                const double LeftCm=FMath::Max(0.,Block->RemainingCm);
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_BLOCK t=%lld body=%s by=%s kind=%s at=%s left_cm=%.0f pinned=%d"),NowMs,
+                    *LDLog::Id(Body.Victim.EntityId),*LDLog::Id(Impact.Holder.Victim.EntityId),Block->bBody ? TEXT("body") : TEXT("wall"),
+                    *Block->Contact.ToCompactString(),LeftCm,bPinned ? 1 : 0);
+                if (ALDGameMode* FxMode=Core())
+                {
+                    const uint8 Strength=uint8(FMath::Clamp(FMath::RoundToInt(LeftCm/4.),1,255));
+                    const ELDMechanicFx Kind=Block->bBody ? ELDMechanicFx::BodyCrash : bPinned ? ELDMechanicFx::WallSlam : ELDMechanicFx::WallBump;
+                    FxMode->ShowBodyMechanicFx(SelfRef,*Actor,Kind,Block->Contact,Block->Direction,Block->bBody ? 0 : uint8(Block->Surface),Strength,
+                        Impact.Holder.Victim.EntityId);
+                }
             }
         }
     }
@@ -3334,16 +3349,19 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
 }
 
 bool ALDCombatDirector::PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact,
-    double RemainingCm, ELDWallSurface Surface, int64 NowMs, FString& Error)
+    double RemainingCm, ELDWallSurface Surface, int64 NowMs, FString& Error, bool* bOutPinned)
 {
+    if (bOutPinned) { *bOutPinned=false; }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { Error=TEXT("A wall pin requires the approved Demo content."); return false; }
-    // A pull, or a body's own move, never pins it.
+    // A body's own move never pins it; a pull only through a wall stun its card promises (漩涡: the pulled body flung on into a
+    // wall is stunned), never the plain pin.
     const bool bOwnMove=Impact.Holder.Victim.EntityId.IsValid() && Impact.Holder.Victim.EntityId==Body.Victim.EntityId;
-    if (bOwnMove || (Impact.Push && Impact.Push->bKnockbackPull)) { return true; }
+    if (bOwnMove || (Impact.Push && Impact.Push->bKnockbackPull && Impact.WallStunMs<=0)) { return true; }
     const FLDDemoGrammarParameters& Grammar=Content->Get().Parameters.Grammar;
     const LDCombatSourceRules::FLDWallImpactOutcome Outcome=LDCombatSourceRules::WallImpactOutcome(Grammar,RemainingCm,Impact.WallStunMs);
     if (!Outcome.bPinned) { return true; }
+    if (bOutPinned) { *bOutPinned=true; }
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
     const FLDBodyCombatState* Holder=FindBody(Impact.Holder);
     const bool bHolder=Holder && !Holder->bPendingDeath;
@@ -3408,7 +3426,8 @@ bool ALDCombatDirector::PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& 
         Held.Source=Impact.PushSource;
         RecapControlCommitted(Body,Held,Outcome.PinMs,NowMs);
     }
-    if (ALDGameMode* GameMode=Core())
+    // The old body-centre pin effect only under ld.Feel.Legacy; the slam at the contact point is sent by AdvanceCards.
+    if (ALDGameMode* GameMode=Core(); GameMode && LDMechanicFeel::Legacy())
     {
         const ELDObservedBodyHitFx Fx=Surface==ELDWallSurface::Rail ? ELDObservedBodyHitFx::WallPinRail
             : Surface==ELDWallSurface::Creation ? ELDObservedBodyHitFx::WallPinCreation : ELDObservedBodyHitFx::WallPinConcrete;

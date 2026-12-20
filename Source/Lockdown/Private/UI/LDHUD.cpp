@@ -6,6 +6,7 @@
 #include "UI/LDArtPerformance.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Core/LDLog.h"
+#include "HAL/IConsoleManager.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDUIInks.h"
 #include "UI/LDWorldProject.h"
@@ -912,7 +913,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
                 // The hotspot's icon before its full name (collapsed while its texture is missing: the name alone then).
                 DailyBadgeIcon=WidgetTree->ConstructWidget<UImage>();DailyBadgeIcon->SetVisibility(ESlateVisibility::Collapsed);
-                DailyBadgeIcon->SetDesiredSizeOverride(FVector2D(30,30));
                 // A square 30 px box: the icon's 128 px brush never widens the slab row (it squashed to a 128 x 30 strip).
                 auto* BadgeIconAt=Row->AddChildToHorizontalBox(Fixed(DailyBadgeIcon,30.f,30.f));BadgeIconAt->SetVerticalAlignment(VAlign_Center);BadgeIconAt->SetPadding(FMargin(0,0,8,0));
                 DailyBadgeGlyph=Words(TEXT(""),22.f,LDAstra::Linen,true);
@@ -930,7 +930,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 // same square 30 px box, then its full name; a live-red rim tells it joined late); the rule is the tooltip.
                 auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
                 SecondaryDailyBadgeIcon=WidgetTree->ConstructWidget<UImage>();SecondaryDailyBadgeIcon->SetVisibility(ESlateVisibility::Collapsed);
-                SecondaryDailyBadgeIcon->SetDesiredSizeOverride(FVector2D(30,30));
                 auto* IconAt=Row->AddChildToHorizontalBox(Fixed(SecondaryDailyBadgeIcon,30.f,30.f));IconAt->SetVerticalAlignment(VAlign_Center);IconAt->SetPadding(FMargin(0,0,8,0));
                 SecondaryDailyBadgeGlyph=Words(TEXT(""),22.f,LDAstra::Linen,true);
                 Row->AddChildToHorizontalBox(SecondaryDailyBadgeGlyph)->SetVerticalAlignment(VAlign_Center);
@@ -1126,7 +1125,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 ArenaLinePanel=Panel(ArenaLineText,false);ArenaLinePanel->SetVisibility(ESlateVisibility::Collapsed);
                 auto* ArenaSlot=TopCentre->AddChildToVerticalBox(ArenaLinePanel);ArenaSlot->SetHorizontalAlignment(HAlign_Center);ArenaSlot->SetPadding(FMargin(0,6,0,0));
             }
-            UndoButton=LDWidgets::Button(WidgetTree,TEXT("↶ 撤回"),[this](){if(ChoicesPanel){ChoicesPanel->UndoLast();}},true,TEXT("HUDUndo"));
+            UndoButton=LDWidgets::Button(WidgetTree,TEXT("← 撤回"),[this](){if(ChoicesPanel){ChoicesPanel->UndoLast();}},true,TEXT("HUDUndo"));
             UndoPanel=Panel(UndoButton,true);UndoPanel->SetVisibility(ESlateVisibility::Collapsed);
             auto* UndoSlot=TopCentre->AddChildToVerticalBox(UndoPanel);UndoSlot->SetHorizontalAlignment(HAlign_Center);UndoSlot->SetPadding(FMargin(0,6,0,0));
             // Under the target card: the rest actions and the undo.
@@ -1184,7 +1183,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 CardHead->AddChildToHorizontalBox(GlyphChip)->SetVerticalAlignment(VAlign_Center);
                 // The hotspot's icon in the chip's place; the chip shows only while the texture is missing.
                 UImage* HotIcon=WidgetTree->ConstructWidget<UImage>();HotIcon->SetVisibility(ESlateVisibility::Collapsed);
-                HotIcon->SetDesiredSizeOverride(FVector2D(40,40));
                 CardHead->AddChildToHorizontalBox(HotIcon)->SetVerticalAlignment(VAlign_Center);
                 UTextBlock* NameText=LDPopup::Line(WidgetTree,TEXT(""),22.f,LDPopup::TextInk,1.f,LDUIFonts::ERole::Title);
                 auto* NameFit=WidgetTree->ConstructWidget<UScaleBox>();NameFit->SetStretch(EStretch::ScaleToFit);NameFit->SetStretchDirection(EStretchDirection::DownOnly);
@@ -1726,7 +1724,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 Entry.ElementChip=Chip(ElementText,LDBroadcast::Ink,FLinearColor::Transparent,false);Entry.ElementGlyph=ElementText;
                 Entry.ElementChip->SetPadding(FMargin(0));
                 auto* ElementFace=WidgetTree->ConstructWidget<UOverlay>();
-                Entry.ElementPicture=WidgetTree->ConstructWidget<UImage>();Entry.ElementPicture->SetDesiredSizeOverride(FaceZones.Element.GetSize());
+                Entry.ElementPicture=WidgetTree->ConstructWidget<UImage>();
                 Entry.ElementPicture->SetVisibility(ESlateVisibility::Collapsed);
                 ElementFace->AddChildToOverlay(Entry.ElementPicture);
                 auto* ElementGlyphLayer=ElementFace->AddChildToOverlay(ElementText);ElementGlyphLayer->SetHorizontalAlignment(HAlign_Center);ElementGlyphLayer->SetVerticalAlignment(VAlign_Center);
@@ -1740,7 +1738,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 Entry.EmblemChip=Chip(EmblemText,LDBroadcast::White,FLinearColor::Transparent,false);Entry.EmblemGlyph=EmblemText;
                 Entry.EmblemChip->SetPadding(FMargin(0));
                 auto* EmblemFace=WidgetTree->ConstructWidget<UOverlay>();
-                Entry.EmblemPicture=WidgetTree->ConstructWidget<UImage>();Entry.EmblemPicture->SetDesiredSizeOverride(FaceZones.Emblem.GetSize());
+                Entry.EmblemPicture=WidgetTree->ConstructWidget<UImage>();
                 Entry.EmblemPicture->SetVisibility(ESlateVisibility::Collapsed);
                 EmblemFace->AddChildToOverlay(Entry.EmblemPicture);
                 auto* EmblemGlyphLayer=EmblemFace->AddChildToOverlay(EmblemText);EmblemGlyphLayer->SetHorizontalAlignment(HAlign_Center);EmblemGlyphLayer->SetVerticalAlignment(VAlign_Center);
@@ -2426,6 +2424,82 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     HudSetText(DiagnosticsText,bCompact?Summary:Text);
 }
 
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarLDHudRebuildCauses(TEXT("ld.HUD.RebuildCauses"),0,
+    TEXT("1: count why the HUD read model rebuilds and log LD_HUD_REBUILD_CAUSES every 5 s (dev diagnostics)."));
+#endif
+// The fields of two values of one struct that differ, down to Depth levels into nested structs and equal-length struct
+// arrays (the dev rebuild-cause counters).
+static void LDHudDevDiff(const UStruct* Struct,const void* A,const void* B,const FString& Prefix,int32 Depth,TArray<FString>& Out)
+{
+    for(TFieldIterator<FProperty> It(Struct);It;++It)
+    {
+        if(It->Identical_InContainer(A,B)){continue;}
+        const FString Name=Prefix+It->GetName();
+        if(Depth>0)
+        {
+            if(const FStructProperty* Inner=CastField<FStructProperty>(*It))
+            {LDHudDevDiff(Inner->Struct,Inner->ContainerPtrToValuePtr<void>(A),Inner->ContainerPtrToValuePtr<void>(B),Name+TEXT("."),Depth-1,Out);continue;}
+            if(const FArrayProperty* Array=CastField<FArrayProperty>(*It);Array&&Array->Inner->IsA<FStructProperty>())
+            {
+                FScriptArrayHelper First(Array,Array->ContainerPtrToValuePtr<void>(A)),Second(Array,Array->ContainerPtrToValuePtr<void>(B));
+                if(First.Num()==Second.Num())
+                {
+                    const UScriptStruct* Row=CastField<FStructProperty>(Array->Inner)->Struct;
+                    for(int32 Index=0;Index<First.Num();++Index){LDHudDevDiff(Row,First.GetRawPtr(Index),Second.GetRawPtr(Index),Name+TEXT("[]."),Depth-1,Out);}
+                    continue;
+                }
+            }
+        }
+        Out.AddUnique(Name);
+    }
+}
+bool ULDHUD::DevCausesOn() const
+{
+#if !UE_BUILD_SHIPPING
+    return CVarLDHudRebuildCauses.GetValueOnGameThread()!=0;
+#else
+    return false;
+#endif
+}
+void ULDHUD::DevNoteCause(const FString& Cause)
+{
+    ++DevRebuildCauses.FindOrAdd(Cause);
+}
+bool ULDHUD::DevLive(int32 Line,bool bLive)
+{
+    if(bLive&&DevCausesOn()){DevNoteCause(FString::Printf(TEXT("live@LDHUD.cpp:%d"),Line));}
+    return bLive;
+}
+void ULDHUD::DevNoteRebuild(const LDHUD::FReadModelKey& Key,bool bSlotPassOnly)
+{
+    const double Now=FPlatformTime::Seconds();
+    if(DevCausesSince<0.){DevCausesSince=Now;}
+    ++(bSlotPassOnly?DevSlotPasses:DevFullBuilds);
+    const TCHAR* const Kind=bSlotPassOnly?TEXT("slot"):TEXT("full");
+    const LDHUD::FReadModelKey& Last=ReadModelGate.LastKey();
+    if(!ReadModelGate.HasLast()){DevNoteCause(FString::Printf(TEXT("%s:gate.first"),Kind));}
+    else
+    {
+        if(ReadModelGate.WasLive()){DevNoteCause(FString::Printf(TEXT("%s:gate.live"),Kind));}
+        if(ReadModelGate.OwesSettle()){DevNoteCause(FString::Printf(TEXT("%s:gate.settle"),Kind));}
+        if(Key.Clock!=Last.Clock){DevNoteCause(FString::Printf(TEXT("%s:gate.clock"),Kind));}
+        const auto Input=[this,Kind](bool bSame,const TCHAR* Name){if(!bSame){DevNoteCause(FString::Printf(TEXT("%s:key.%s"),Kind,Name));}};
+        Input(Key.Views==Last.Views,TEXT("Views"));Input(Key.Local==Last.Local,TEXT("Local"));
+        Input(Key.CombatReceipts==Last.CombatReceipts,TEXT("CombatReceipts"));Input(Key.Feedback==Last.Feedback,TEXT("Feedback"));
+        Input(Key.Frame==Last.Frame,TEXT("Frame"));Input(Key.Interaction==Last.Interaction,TEXT("Interaction"));
+        Input(Key.Pointer==Last.Pointer,TEXT("Pointer"));Input(Key.Viewport==Last.Viewport,TEXT("Viewport"));
+        Input(Key.TextScale==Last.TextScale,TEXT("TextScale"));
+        if(Key.Flags!=Last.Flags){DevNoteCause(FString::Printf(TEXT("%s:key.Flags^%llx"),Kind,Key.Flags^Last.Flags));}
+    }
+    if(Now-DevCausesSince<5.){return;}
+    DevRebuildCauses.ValueSort([](int32 A,int32 B){return A>B;});
+    FString Line;
+    for(const TPair<FString,int32>& Cause:DevRebuildCauses){Line+=FString::Printf(TEXT(" %s=%d"),*Cause.Key,Cause.Value);}
+    UE_LOG(LogLDUI,Display,TEXT("LD_HUD_REBUILD_CAUSES seconds=%.1f samples=%d full=%d slot=%d%s"),Now-DevCausesSince,DevSamples,DevFullBuilds,DevSlotPasses,*Line);
+    DevRebuildCauses.Reset();DevSamples=DevFullBuilds=DevSlotPasses=0;DevCausesSince=Now;
+}
+
 void ULDHUD::SampleReadModel()
 {
     UWorld* World=GetWorld();
@@ -2438,11 +2512,15 @@ void ULDHUD::SampleReadModel()
     ObserveAudio(*PC,*GS);
     LDHUD::FReadModelKey Key;
     {TRACE_CPUPROFILER_EVENT_SCOPE(LDHUDReadModelKey);Key=ReadModelKey(*PC,*GS);}
+    const bool bDevCauses=DevCausesOn();
+    DevSamples+=bDevCauses?1:0;
     if(!ReadModelGate.ShouldRebuild(Key)){return;}
+    const bool bSlotPassOnly=ReadModelGate.OnlyLive(Key)&&bReadModelSlotsLive&&!bReadModelOtherLive&&!bReadModelSlotHovered;
+    if(bDevCauses){DevNoteRebuild(Key,bSlotPassOnly);}
     // Nothing read changed and only the slot pass moved with time in the last full build (no other part live, no slot's
     // popup open): the slot pass alone. The rest of the build has nothing time-driven to redraw before its next clock bucket
     // or input change, which builds it in full again.
-    if(ReadModelGate.OnlyLive(Key)&&bReadModelSlotsLive&&!bReadModelOtherLive&&!bReadModelSlotHovered)
+    if(bSlotPassOnly)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDHUDSlotPass);
         FSlotPassOut Out;
@@ -2495,26 +2573,46 @@ LDHUD::FReadModelKey ULDHUD::ReadModelKey(ALDPlayerController& PC,const ALDGameS
     LDHUD::FReadModelKey Key;
     {
         bool bChanged=false;
-        const auto Compared=[&bChanged](auto& Kept,const auto& Now)
+        const bool bDev=DevCausesOn();
+        const auto Compared=[this,bDev,&bChanged](const TCHAR* Name,auto& Kept,const auto& Now)
         {
-            if(!std::decay_t<decltype(Now)>::StaticStruct()->CompareScriptStruct(&Kept,&Now,PPF_None)){Kept=Now;bChanged=true;}
+            const UScriptStruct* Struct=std::decay_t<decltype(Now)>::StaticStruct();
+            if(Struct->CompareScriptStruct(&Kept,&Now,PPF_None)){return;}
+            if(bDev)
+            {
+                TArray<FString> Fields;
+                LDHudDevDiff(Struct,&Kept,&Now,FString::Printf(TEXT("seen.%s."),Name),2,Fields);
+                for(const FString& Field:Fields){DevNoteCause(Field);}
+            }
+            Kept=Now;bChanged=true;
         };
-        const auto Same=[&bChanged](auto& Kept,const auto& Now){if(!(Kept==Now)){Kept=Now;bChanged=true;}};
+        const auto Same=[this,bDev,&bChanged](const TCHAR* Name,auto& Kept,const auto& Now)
+        {if(!(Kept==Now)){if(bDev){DevNoteCause(FString::Printf(TEXT("seen.%s"),Name));}Kept=Now;bChanged=true;}};
         FReadModelSeen& Seen=ReadModelSeen;
-        Compared(Seen.Owner,PC.OwnerState);
+        Compared(TEXT("Owner"),Seen.Owner,PC.OwnerState);
         // The public match and the lobby advance their revision with every publication (PublishPublicMatch, PublishLobby).
-        Same(Seen.PublicGeneration,GS.PublicMatch.Generation);Same(Seen.PublicRevision,GS.PublicMatch.PublicRevision);
-        Same(Seen.LobbyRevision,GS.DemoLobby.PublicRevision);Same(Seen.RosterRevision,GS.DemoLobby.RosterRevision);
-        Compared(Seen.Kills,GS.KillFeed);Compared(Seen.Result,GS.MatchResult);Compared(Seen.Recap,PC.DeathRecap);
-        Compared(Seen.Summary,PC.DamageSummary);
+        Same(TEXT("PublicGeneration"),Seen.PublicGeneration,GS.PublicMatch.Generation);Same(TEXT("PublicRevision"),Seen.PublicRevision,GS.PublicMatch.PublicRevision);
+        Same(TEXT("LobbyRevision"),Seen.LobbyRevision,GS.DemoLobby.PublicRevision);Same(TEXT("RosterRevision"),Seen.RosterRevision,GS.DemoLobby.RosterRevision);
+        Compared(TEXT("Kills"),Seen.Kills,GS.KillFeed);Compared(TEXT("Result"),Seen.Result,GS.MatchResult);Compared(TEXT("Recap"),Seen.Recap,PC.DeathRecap);
+        Compared(TEXT("Summary"),Seen.Summary,PC.DamageSummary);
         // Each accepted reaction-assist prompt advances the controller's serial (ClientReactionAssist).
-        Same(Seen.ReactionAssistSerial,PC.ReactionAssistSerial);
+        Same(TEXT("ReactionAssistSerial"),Seen.ReactionAssistSerial,PC.ReactionAssistSerial);
         // Combat replaces its owner view only with a new revision, generation, life or body (ALDCombatDirector::PublishOwnerViews).
-        Same(Seen.CombatGeneration,PC.CombatView.Generation);Same(Seen.CombatLife,PC.CombatView.Life);
-        Same(Seen.CombatRevision,PC.CombatView.Revision);Same(Seen.bCombatBody,PC.CombatView.bHasBody);
+        Same(TEXT("CombatGeneration"),Seen.CombatGeneration,PC.CombatView.Generation);Same(TEXT("CombatLife"),Seen.CombatLife,PC.CombatView.Life);
+        if(bDev&&Seen.CombatRevision!=PC.CombatView.Revision)
+        {
+            // What the new owner view carries that the last one did not.
+            static TMap<const ULDHUD*,FLDCombatOwnerView> DevCombatSeen;
+            FLDCombatOwnerView& Kept=DevCombatSeen.FindOrAdd(this);
+            TArray<FString> Fields;
+            LDHudDevDiff(FLDCombatOwnerView::StaticStruct(),&Kept,&PC.CombatView,TEXT("combat."),2,Fields);
+            for(const FString& Field:Fields){DevNoteCause(Field);}
+            Kept=PC.CombatView;
+        }
+        Same(TEXT("CombatRevision"),Seen.CombatRevision,PC.CombatView.Revision);Same(TEXT("CombatBody"),Seen.bCombatBody,PC.CombatView.bHasBody);
         const auto* Body=Cast<ALDCharacter>(PC.GetPawn());
-        Same(Seen.Body,TWeakObjectPtr<const AActor>(Body));Same(Seen.Presentation,Body?int32(Body->PresentationKey):-1);
-        Same(Seen.Content,static_cast<const void*>(DisplayContent.Get()));
+        Same(TEXT("Body"),Seen.Body,TWeakObjectPtr<const AActor>(Body));Same(TEXT("Presentation"),Seen.Presentation,Body?int32(Body->PresentationKey):-1);
+        Same(TEXT("Content"),Seen.Content,static_cast<const void*>(DisplayContent.Get()));
         if(bChanged){++ReadModelViews;}
     }
     Key.Views=ReadModelViews;Key.Local=HashCombineFast(GetTypeHash(ReadModelLocal),PC.GetNoTargetSerial());
@@ -2601,7 +2699,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
         bLaneInCombat=bClock&&LaneContent&&LDHUD::LaneInCombat(bOwnCombatView?&PC->CombatView:nullptr,LaneContent->Parameters.BuildSafeWindowMs,
             LaneContent->Parameters.Momentum.IdleDelayMs,NowMs);
         if(!bLaneInCombat&&!CalmNotices.IsEmpty()){ReleaseCalmNotices();}
-        bReadModelLive|=bLaneInCombat&&!CalmNotices.IsEmpty();
+        bReadModelLive|=DevLive(__LINE__,bLaneInCombat&&!CalmNotices.IsEmpty());
     }
     if(bOwnMatch&&bAlive&&O.Life!=0&&bClock&&(LifeSeenMatch!=O.Match||LifeSeenLife!=O.Life)){LifeSeenMatch=O.Match;LifeSeenLife=O.Life;LifeSeenAliveMs=NowMs;}
     // Settings draws its scrim and page above this widget; like the in-match menu card it keeps the play corners
@@ -2824,7 +2922,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
                 SonarEchoes.Observe(~uint64(Goal.Serial),Goal.Phase==ELDObjectivePhase::Open&&Goal.Carrier.IsValid(),Goal.BoxCm,Goal.Ping,NowMs);
                 if(SonarEchoes.Waves!=WavesBefore&&Goal.Carrier!=O.ContenderId){SonarWaveFrom=SonarEchoes.WaveAt;SonarWaveAt=FPlatformTime::Seconds();}
             }
-            bReadModelLive|=!SonarEchoes.Echoes.IsEmpty();
+            bReadModelLive|=DevLive(__LINE__,!SonarEchoes.Echoes.IsEmpty());
         }
         if(TurfBarView.bOwnChannel&&TurfBarView.OwnProgress>=0.f)
         {
@@ -2894,9 +2992,9 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             RimHiss->FadeOut(.08f,0.f);
             RimLoop.Reset();
         }
-        bReadModelLive|=RimView.bShown||RimSnapAt>=0.;
+        bReadModelLive|=DevLive(__LINE__,RimView.bShown||RimSnapAt>=0.);
     }
-    bReadModelLive|=TurfBarView.bShown;
+    bReadModelLive|=DevLive(__LINE__,TurfBarView.bShown);
     const bool bPhaseLine=!TurfBarView.bShown&&!bChoicesRestOpen&&(Public.Phase!=ELDMatchPhase::Development||Public.Showdown.bStarted)&&Public.Phase!=ELDMatchPhase::Rest;
     HudSetShown(PhaseText,bPhaseLine,ESlateVisibility::HitTestInvisible);
     HudSetText(PhaseOwnerText,Circle.Owner);HudSetText(PhaseAsideText,Circle.Aside);
@@ -2927,8 +3025,8 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
         HudSetShown(ScorePlateSpot,false,ESlateVisibility::Visible);
         ShownPlates=LDHUD::SeatPlates(Lobby,Public,GS->KillFeed,O.ContenderId,bClock,NowMs,ALDVFXTestGameMode::IsTestWorld(GetWorld()));
         // A downed seat's seconds move with time.
-        bReadModelLive|=ShownPlates.ContainsByPredicate([](const LDHUD::FSeatPlateView& Plate){return !Plate.RespawnSeconds.IsEmpty();});
-        bReadModelLive|=ShownPlates.ContainsByPredicate([](const LDHUD::FSeatPlateView& Seat){return Seat.bRecentKO;});
+        bReadModelLive|=DevLive(__LINE__,ShownPlates.ContainsByPredicate([](const LDHUD::FSeatPlateView& Plate){return !Plate.RespawnSeconds.IsEmpty();}));
+        bReadModelLive|=DevLive(__LINE__,ShownPlates.ContainsByPredicate([](const LDHUD::FSeatPlateView& Seat){return Seat.bRecentKO;}));
         const FString StepLine=Public.Timeline.Stage==ELDMatchStage::Rest
             ?LDHUD::RestStepText(Public.Timeline.Step)+(Public.Timeline.bCountdownPaused?TEXT(" · 计时已暂停"):TEXT(""))
             :Public.Timeline.Stage==ELDMatchStage::FinalField&&!Public.Showdown.bStarted?Timeline.Headline:FString();
@@ -3009,7 +3107,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             const LDHUD::FDailyCandidateView& Candidate=DailyVoteShown.Candidates[Index];
             HudSetText(DailyVoteGlyphs[Index],LDTerms::DailyGlyph(Candidate.Modifier));
             {
-                const bool bIcon=DailyVoteIcons.IsValidIndex(Index)&&LDUIIcons::Apply(DailyVoteIcons[Index],LDUIIcons::DailyIcon(Candidate.Modifier),6.f);
+                const bool bIcon=DailyVoteIcons.IsValidIndex(Index)&&LDUIIcons::Apply(DailyVoteIcons[Index],LDUIIcons::DailyIcon(Candidate.Modifier),6.f,FLinearColor::White,FVector2D(40.,40.));
                 if(DailyVoteGlyphChips.IsValidIndex(Index)){HudSetShown(DailyVoteGlyphChips[Index],!bIcon,ESlateVisibility::HitTestInvisible);}
             }
             HudSetText(DailyVoteNames[Index],LDTerms::DailyName(Candidate.Modifier));
@@ -3037,7 +3135,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             LDMotion::Stagger(Deal,.09,How);
             if(!Deal.IsEmpty()){LDWidgets::PlayCue(this,ELDAudioCue::UIOfferDeal);}
         }
-        bReadModelLive|=bVote;
+        bReadModelLive|=DevLive(__LINE__,bVote);
         // The result: centred under the rest actions for a moment after the vote closes, then (or at once with the build open)
         // folded into the score bug's badge until the field starts (LDHUD::DailyResultPlace).
         DailyResultShown=FDailyStrip();
@@ -3086,7 +3184,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             // The full name (combat HUD review §5): in a fight the pointer is in the world, so a one-character glyph would
             // need a hover nobody makes.
             HudSetText(DailyBadgeGlyph,LDTerms::DailyName(Badged));
-            LDUIIcons::Apply(DailyBadgeIcon,LDUIIcons::DailyIcon(Badged),6.f);
+            LDUIIcons::Apply(DailyBadgeIcon,LDUIIcons::DailyIcon(Badged),6.f,FLinearColor::White,FVector2D(30.,30.));
             // The square box follows its icon: no empty gap before the name while the texture is missing.
             if(UWidget* IconBox=DailyBadgeIcon->GetParent()){IconBox->SetVisibility(DailyBadgeIcon->GetVisibility()==ESlateVisibility::Collapsed
                 ?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}
@@ -3102,7 +3200,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
                 const bool bJoined=SecondHot!=ELDDailyModifier::None&&bClock&&Daily.SecondaryAtMs>0&&NowMs-Daily.SecondaryAtMs<5000;
                 ShownSecondaryDailyBadge=SecondHot;
                 HudSetText(SecondaryDailyBadgeGlyph,LDTerms::DailyName(SecondHot));
-                LDUIIcons::Apply(SecondaryDailyBadgeIcon,LDUIIcons::DailyIcon(SecondHot),6.f);
+                LDUIIcons::Apply(SecondaryDailyBadgeIcon,LDUIIcons::DailyIcon(SecondHot),6.f,FLinearColor::White,FVector2D(30.,30.));
                 if(UWidget* SecondIconBox=SecondaryDailyBadgeIcon?SecondaryDailyBadgeIcon->GetParent():nullptr)
                 {SecondIconBox->SetVisibility(SecondaryDailyBadgeIcon->GetVisibility()==ESlateVisibility::Collapsed?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}
                 if(SecondaryDailyBadge)
@@ -3170,7 +3268,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
                 PushNotice(LDHUD::SwapWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs),ENoticeTone::Milestone,LDTerms::DailyGlyph(Active));
             }
         }
-        bReadModelLive|=DailyWarning.bTyphoon||DailyWarning.bSwap;
+        bReadModelLive|=DevLive(__LINE__,DailyWarning.bTyphoon||DailyWarning.bSwap);
     }
     {TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_Scoreboard);RefreshScoreboard(*GS,O);}
     {TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_EventFeed);RefreshEventFeed(*GS,O,Content,bClock,NowMs);}
@@ -3245,7 +3343,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             if(!PendingKillShows.IsEmpty()){PendingKillShows.RemoveAt(0);}
             KillMomentKillerName=LDHUD::RosterName(Lobby,O.ContenderId);
         }
-        bReadModelLive|=!PendingKillSeats.IsEmpty();
+        bReadModelLive|=DevLive(__LINE__,!PendingKillSeats.IsEmpty());
     }
     HudSetText(MatchTimerText,LDHUD::MatchTimer(Public,bClock,NowMs));
     HudSetShown(MatchTimerText,!MatchTimerText->GetText().IsEmpty(),ESlateVisibility::HitTestInvisible);
@@ -3263,7 +3361,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
         if(!bDeathPanel){DeathTimelineAt=-1.;}
     }
     // Moving with time: the gate rings, the flagpole bar and the death countdown with its ring.
-    bReadModelLive|=!GateRings.IsEmpty()||Circle.bProgress||Death.bVisible;
+    bReadModelLive|=DevLive(__LINE__,!GateRings.IsEmpty()||Circle.bProgress||Death.bVisible);
     bDeathViewShown=bDeathPanel&&!bWorkshopOpen;
     {
         // The death panel's spawn choice (own owner projection only). Each row names its key (Shift+N, the numbers alone
@@ -3324,7 +3422,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             const bool bEnabled=!bSpawnChoiceInFlight&&!Choice.bLocked&&!bSealed;
             if(Button->GetIsEnabled()!=bEnabled){Button->SetIsEnabled(bEnabled);}
         }
-        bReadModelLive|=Choice.bVisible||Choice.bLocked;
+        bReadModelLive|=DevLive(__LINE__,Choice.bVisible||Choice.bLocked);
     }
     DeathRingFraction=Death.bProgressKnown?Death.Progress:-1.f;
     if(bDeathPanel)
@@ -3397,7 +3495,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
     const bool bPlainAlive=bAlive&&(O.ProtectedUntilMs<=0||(bClock&&O.ProtectedUntilMs<=NowMs));
     HudSetText(LifeText,LDHUD::LifeStatus(O,bClock,NowMs));HudSetShown(LifeText,!bPlainAlive&&!Death.bVisible,ESlateVisibility::HitTestInvisible);
     // The protection countdown shows tenths.
-    bReadModelLive|=!bPlainAlive;
+    bReadModelLive|=DevLive(__LINE__,!bPlainAlive);
     HudSetColor(LifeText,bAlive?LDBroadcast::White:O.LifePhase==ELDLifePhase::Dead?LDBroadcast::LiveRed:LDBroadcast::Grey);
     // Owner projections of this match and life only; anything older reads as syncing, never as zero.
     const FLDProgressionView* Progression=PC->ReadOwnProgression();
@@ -3524,7 +3622,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             {return uint8(Mark.StatusId!=0?LDWorldLabels::StatusTone(Mark.StatusId):Mark.bPositive?LDWorldLabels::EStatusTone::Helps:LDWorldLabels::EStatusTone::Hurts);};
             return Rank(A)<Rank(B);
         });
-        bReadModelLive|=!LiveRings.IsEmpty();
+        bReadModelLive|=DevLive(__LINE__,!LiveRings.IsEmpty());
         const bool bShown=Band&&Band->IsVisible();
         if(!bShown){OwnStatusMarks.Reset();}
         OwnStatusNotice=LDHUD::SelfIconsNotice(Icons,bShown);
@@ -3551,7 +3649,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             if(!FMath::IsNearlyEqual(BarStatusSpot->GetHeightOverride(),Height)){BarStatusSpot->SetHeightOverride(Height);}
             // It stays a moment longer than its last icon, which shrinks away in it.
             HudSetShown(BarStatusSpot,Rows>0||!BarStatusMotion.IsEmpty(),ESlateVisibility::HitTestInvisible);
-            bReadModelLive|=Rows==0&&!BarStatusMotion.IsEmpty();
+            bReadModelLive|=DevLive(__LINE__,Rows==0&&!BarStatusMotion.IsEmpty());
         }
         if(BarStatusItems.IsEmpty()){BarStatusHits.Reset();}
     }
@@ -3845,7 +3943,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
         const bool bDetail=(DetailOver!=nullptr||DetailMark.IsSet())&&!(DetailView.Name.IsEmpty()&&DetailView.Body.IsEmpty());
         HudSetShown(Popup,bDetail,ESlateVisibility::HitTestInvisible);
         // A mark's popup follows the own body, which moves every frame.
-        bReadModelLive|=DetailMark.IsSet();
+        bReadModelLive|=DevLive(__LINE__,DetailMark.IsSet());
         if(bDetail)
         {
             // The summary and body lines break between their " · " parts first (LDHUD::WrapFormulaLine), so a figure keeps its
@@ -4027,7 +4125,7 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
     const bool bShowTarget=(bSelected||bLostVisionGhost)&&!bWorkshopOpen;
     const bool bCardComes=bShowTarget&&!LDMotion::IsShown(TargetCard);
     HudPresent(TargetCard,bShowTarget,ESlateVisibility::Visible,LDMotion::EFrom::Above,26.f);
-    bReadModelLive|=bLostVisionGhost;
+    bReadModelLive|=DevLive(__LINE__,bLostVisionGhost);
     if(TargetCardSlot)
     {
         // The final's broadcast spine keeps the first top-centre row; the card stands under it, never over it (LDHUD::TopStack).
@@ -4278,8 +4376,8 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
         }
     }
     PresentPersonalLane(UiNow,!WinnerMomentActive());
-    bReadModelLive|=AutoOpenSince>=0||(Workshop&&(Workshop->IsOpening()||Workshop->ShowsCountdown()||(Workshop->IsOpen()&&bRestPhase
-        &&LDHUD::ReadModelRingMoves(Public.Timeline.StepStartedAtMs,Public.Timeline.StepEndsAtMs))));
+    bReadModelLive|=DevLive(__LINE__,AutoOpenSince>=0||(Workshop&&(Workshop->IsOpening()||Workshop->ShowsCountdown()||(Workshop->IsOpen()&&bRestPhase
+        &&LDHUD::ReadModelRingMoves(Public.Timeline.StepStartedAtMs,Public.Timeline.StepEndsAtMs)))));
 }
 
 ULDHUD::FSlotPassScope ULDHUD::SlotPassScopeOf(ALDPlayerController& PC,const ALDGameState& GS,bool bOwnHit) const
@@ -4361,7 +4459,7 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
     {
         // The widget's own centre in this frame's layout, so the point follows a resized window.
         Pointer=FVector2D(Over->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(.5,.5)));
-        bReadModelLive=true;
+        bReadModelLive=DevLive(__LINE__,true);
     }
 #endif
     int32 DetailIndex=INDEX_NONE;LDHUD::FActionDetailView DetailView;
@@ -4457,8 +4555,8 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
         const bool bHover=Entry.Button->IsHovered();
         const bool bRejected=Entry.RejectedAt>=0&&UiNow-Entry.RejectedAt<LDHUDStyle::NoticeSeconds;
         // The cooldown mask and its tenths, the ready flash and the red ring move with time.
-        bReadModelLive|=bCooling||bRejected||Entry.FlashAt>=0||Entry.CancelledAt>=0;
-        bReadModelLive|=LDHUD::SlotPrimed(Entry.Prime,UiNow);
+        bReadModelLive|=DevLive(__LINE__,bCooling||bRejected||Entry.FlashAt>=0||Entry.CancelledAt>=0);
+        bReadModelLive|=DevLive(__LINE__,LDHUD::SlotPrimed(Entry.Prime,UiNow));
         Entry.bHasSource=Index<3&&Input.bHasSource;
         const int32 LookKey=((int32(Look)*4+int32(IconKind))*2+(bHover?1:0))*2+(bRejected?1:0);
         if(Entry.AppliedLook!=LookKey)
@@ -4476,8 +4574,7 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
         // The skill's composed icon: its base (a recipe's or the delivery's), its main card's emblem, its element's badge.
         const LDHUD::FComposedIcon Composed=Index<3&&Input.bHasSource
             ?LDHUD::ComposedIcon(Content,Progression,Input.DefinitionId):LDHUD::FComposedIcon();
-        const FString Painted=LDHUD::ShownIconId(Composed);
-        const FString& BaseIcon=Painted.IsEmpty()?View.IconId:Painted;
+        const FString& BaseIcon=Composed.BaseIconId.IsEmpty()?View.IconId:Composed.BaseIconId;
         {
             // The same artwork in every state, square and filling the face (no rounded corner showing the backing).
             const int32 Tint=int32(HudIconTintOf(Look));
@@ -4497,7 +4594,7 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
                 Entry.AppliedEmblem=Composed.EmblemIconId;
                 // The card icon's own outline (circle, plug square, shield) tells its type; P3-A: no black square behind it.
                 // Without its imported texture the corner stays empty: a bare character over the main icon reads as noise.
-                LDUIIcons::Apply(Entry.EmblemPicture,Composed.EmblemIconId,0.f);
+                LDUIIcons::Apply(Entry.EmblemPicture,Composed.EmblemIconId,0.f,FLinearColor::White,FVector2D(LDHUD::SlotEmblemIconPx,LDHUD::SlotEmblemIconPx));
                 HudSetText(Entry.EmblemGlyph,FString());
                 Entry.EmblemChip->SetBrushColor(FLinearColor::Transparent);
             }
@@ -4511,7 +4608,8 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
                 if(Entry.AppliedElement!=Element)
                 {
                     Entry.AppliedElement=Element;
-                    const bool bBadge=LDUIIcons::Apply(Entry.ElementPicture,LDUIIcons::ElementIcon(Element),0.f);
+                    const bool bBadge=LDUIIcons::Apply(Entry.ElementPicture,LDUIIcons::ElementIcon(Element),0.f,FLinearColor::White,
+                        LDHUD::SlotFaceLayout(HudSlotSide-2.f*LDBroadcast::RuleWidth,LDBroadcast::RuleWidth).Element.GetSize());
                     HudSetText(Entry.ElementGlyph,bBadge?FString():LDHUD::ElementGlyph(Element));
                     Entry.ElementChip->SetPadding(bBadge?FMargin(0):FMargin(4,0));
                     Entry.ElementChip->SetBrushColor(bBadge?FLinearColor::Transparent:Inks[Element]);
@@ -4526,13 +4624,13 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
         }
         HudSetText(Entry.ChargeCount,View.Charges);HudSetShown(Entry.ChargeChip,!View.Charges.IsEmpty(),ESlateVisibility::HitTestInvisible);
         // The ready charge count changes with time alone: keep the read model live while a charge is recovering.
-        bReadModelLive|=!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs;
+        bReadModelLive|=DevLive(__LINE__,!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs);
         Entry.CooldownFraction=bCooling?View.CooldownFraction:0.f;
         Entry.InstallmentFraction=bCooling?View.InstallmentFraction:0.f;
         Entry.CooldownLeftMs=bCooling?View.CooldownRemainingMs:0;
         Entry.bQuickWitArc=View.bQuickWitArc;
         // The arcs end with the window on the clock alone: keep the read model live while they show.
-        bReadModelLive|=View.bQuickWitArc;
+        bReadModelLive|=DevLive(__LINE__,View.bQuickWitArc);
         // A Q/W/E slot not open yet names the rest that opens it (R1 W, R2 E) where its countdown would be.
         FString LockedRest;
         {
@@ -4547,7 +4645,7 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
             // refused short press shakes) and the whole slot dimmed while short.
             const double GapShakeAge=Entry.GapShakeAt>=0.?UiNow-Entry.GapShakeAt:-1.;
             if(GapShakeAge>=LDHUD::SlotRefusalShakeSeconds){Entry.GapShakeAt=-1.;}
-            bReadModelLive|=Entry.GapShakeAt>=0.;
+            bReadModelLive|=DevLive(__LINE__,Entry.GapShakeAt>=0.);
             const LDHUD::FSlotFace FaceView=LDHUD::SlotFace(View,LockedRest,GapShakeAge);
             const bool bCentreControl=FaceView.Centre==LDHUD::ESlotCentre::Control;
             const bool bCentreCooldown=FaceView.Centre==LDHUD::ESlotCentre::Cooldown;
@@ -4604,19 +4702,19 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
             const float Wave=bEmpowerReady?.45f+.55f*LDTween::PingPong(UiNow,1.):.4f;
             Entry.Flash->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,0.f,LDBroadcast::Gold.CopyWithNewOpacity(Wave),bEmpowerReady?3.f:1.5f));
             Entry.Flash->SetBrushColor(LDBroadcast::Gold.CopyWithNewOpacity(bEmpowerReady?.14f*Wave:0.f));
-            bReadModelLive|=bEmpowerReady;
+            bReadModelLive|=DevLive(__LINE__,bEmpowerReady);
         }
         const float Pop=bFlash?1.f+(LDHUDStyle::ReadyPopScale-1.f)*LDTween::PingPong(FlashAge,LDHUDStyle::ReadyFlashSeconds):1.f;
         // A cast presses the slot in for a moment.
         const double CastAge=Entry.CastAt>=0.?UiNow-Entry.CastAt:1.;
-        bReadModelLive|=CastAge<.16;
+        bReadModelLive|=DevLive(__LINE__,CastAge<.16);
         LDTween::SetScale(Entry.Box,Pop*LDHudFx::Settle(CastAge,.9f,.16));
         {
             // Quick side-to-side swings over ShakeSeconds (0.35 s for a missing target, 0.5 s for a refused short press), easing out.
             const double ShakeSpan=FMath::Max(Entry.ShakeSeconds,.05);
             const double ShakeAge=Entry.ShakeAt>=0.?UiNow-Entry.ShakeAt:ShakeSpan+1.;
             const float Shake=ShakeAge<ShakeSpan?float(FMath::Sin(ShakeAge*UE_DOUBLE_PI*2./.1167)*6.*(1.-ShakeAge/ShakeSpan)):0.f;
-            if(ShakeAge>=ShakeSpan){Entry.ShakeAt=-1.;}else{bReadModelLive=true;}
+            if(ShakeAge>=ShakeSpan){Entry.ShakeAt=-1.;}else{bReadModelLive=DevLive(__LINE__,true);}
             if(!FMath::IsNearlyEqual(float(Entry.Box->GetRenderTransform().Translation.X),Shake)){Entry.Box->SetRenderTranslation(FVector2D(Shake,0.f));}
         }
         Entry.Button->SetIsEnabled(View.bCanSubmitIntent);
@@ -4648,7 +4746,7 @@ void ULDHUD::PresentActionSlots(ALDPlayerController& PlayerController,const FSlo
     {
         int32 Step=0;
         if(OwnCombat&&Content&&bClock&&OwnCombat->ComboStep>0&&NowMs-OwnCombat->ComboStartMs<=Content->Parameters.Combo.ResetMs)
-        {Step=OwnCombat->ComboStep;bReadModelLive=true;}
+        {Step=OwnCombat->ComboStep;bReadModelLive=DevLive(__LINE__,true);}
         StripPaint.Combo=Step;
     }
     {
@@ -4687,6 +4785,9 @@ void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead
 {
     MarkReadModelDirty();
     if(Text.IsEmpty()){return;}
+#if WITH_DEV_AUTOMATION_TESTS
+    if(bDevQuietLane){PersonalNotices.Reset();CalmNotices.Reset();return;}
+#endif
     // In combat only refusals, milestones and what concerns the fight show; the rest waits for the calm.
     if(bLaneInCombat&&LDHUD::NoticeWaitsForCalm(uint8(Tone))){CalmNotices.Add({Text,Lead,Tone});return;}
     const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
@@ -4767,7 +4868,11 @@ void ULDHUD::PresentPersonalLane(double UiNow,bool bShown)
     PersonalNotices.RemoveAll([UiNow](const FPersonalNotice& Item){return UiNow-Item.At>=HudNoticeSeconds(uint8(Item.Tone));});
     const bool bLane=bShown&&!PersonalNotices.IsEmpty();
     HudSetShown(PersonalLaneBox,bLane,ESlateVisibility::HitTestInvisible);
-    bReadModelLive|=bLane;
+    // Each row's rise, glide, fade and knock are animated every frame (AnimateLane from AnimateCombatFx); the build only has to
+    // remove a row on time. With the clock's rebuilds at least every 1/ReadModelClockHz, the full rate starts half a second
+    // before the oldest row leaves (as the event feed does); without the clock every sample builds.
+    bReadModelLive|=DevLive(__LINE__,bLane&&(!bReadModelClocked||PersonalNotices.ContainsByPredicate([UiNow](const FPersonalNotice& Item)
+        {return UiNow-Item.At>=HudNoticeSeconds(uint8(Item.Tone))-.5;})));
     // Oldest at the top, the newest right above the bar; each row rises in over LDBroadcast::SlideIn and fades at its end.
     for(int32 Row=0;Row<PersonalLaneLines.Num();++Row)
     {
@@ -5209,7 +5314,11 @@ void ULDHUD::ReleaseAimDecals()
 void ULDHUD::CollectAimMarks(TArray<LDAimDecal::FMark>& Out) const
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_CollectAimMarks);
-    WorldPreviews(nullptr,nullptr,0,&Out);
+#if WITH_DEV_AUTOMATION_TESTS
+    if(bDevAimMarksOnly){Out.Append(DevAimMarks);return;}
+#endif
+    // The dev warning preview shows the own cast as the other players see it: they never see its aim.
+    if(!LDWorldLabels::bDevOwnAsThreat){WorldPreviews(nullptr,nullptr,0,&Out);}
     // The own windup's ground warning and the own landings in flight keep the same art after the key is released.
     if(const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());PC&&!bFrozenForTeardown){LDWorldLabels::CollectOwnGroundMarks(*PC,DisplayContent?&DisplayContent->Get():nullptr,Out);}
 #if WITH_DEV_AUTOMATION_TESTS
@@ -5232,6 +5341,10 @@ uint8 ULDHUD::RecentOwnCastElement() const
 bool ULDHUD::AimDecalsLive() const
 {
     return AimDecals.IsValid()&&AimDecals->IsLive();
+}
+bool ULDHUD::ShowsOwnLockOn(const FGuid& Handle) const
+{
+    return Handle.IsValid()&&Handle==OwnLockHandle&&OwnLockFrame+1>=GFrameCounter&&AimDecalsLive();
 }
 void ULDHUD::LeaveCombatPresentation()
 {
@@ -5326,7 +5439,7 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
         Public.DemoLobby,Own.ContenderId,ScoreSightings,PC->ReadOwnProgression(),DisplayDefinitions(),bClock,NowMs,
         ALDVFXTestGameMode::IsTestWorld(GetWorld()));
     // A running spray on the final turf fills its row's bar.
-    bReadModelLive|=Public.PublicMatch.Showdown.bStarted&&Public.PublicMatch.Sprays.ContainsByPredicate([](const FLDSprayView& Spray){return Spray.bRunning;});
+    bReadModelLive|=DevLive(__LINE__,Public.PublicMatch.Showdown.bStarted&&Public.PublicMatch.Sprays.ContainsByPredicate([](const FLDSprayView& Spray){return Spray.bRunning;}));
     const float Scale=AppliedScale>0.f?AppliedScale:1.f;
     const float Height=HudScoreHeadH*Scale+float(FMath::Max(1,ScoreBoard.Num()))*(HudScoreRowH*Scale+HudScoreGap);
     if(ScoreSpot&&!FMath::IsNearlyEqual(ScoreSpot->GetHeightOverride(),Height)){ScoreSpot->SetHeightOverride(Height);}
@@ -5515,7 +5628,7 @@ void ULDHUD::RefreshEventFeed(const ALDGameState& Public,const FLDOwnerState& Ow
         else if(OwnPawn){Feet=OwnPawn->GetActorLocation();}
         CalloutWords=Callout?LDHUD::CalloutText(*Callout,OwnPawn?&Feet:nullptr):FString();
         CalloutKind=Callout?Callout->PublicEvent:LDHUD::EPublicEvent::None;
-        bReadModelLive|=EventCallouts.IsBusy();
+        bReadModelLive|=DevLive(__LINE__,EventCallouts.IsBusy());
     }
     const auto& Lines=ScoreHold==LDHUD::EScoreboardHold::Board?EventFeed.Lines():LiveAlerts;
     // The rows are painted (PaintFeed); the spot's height follows the shown lines so the world labels keep clear of them.
@@ -5530,13 +5643,13 @@ void ULDHUD::RefreshEventFeed(const ALDGameState& Public,const FLDOwnerState& Ow
         const bool bKillMoment=KillMomentAt>=0.&&FPlatformTime::Seconds()-KillMomentAt<KillMomentSeconds;
         for(UWidget* Back:{static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(PersonalLaneBox.Get())})
         {if(Back&&!FMath::IsNearlyEqual(Back->GetRenderOpacity(),bKillMoment?.7f:1.f)){Back->SetRenderOpacity(bKillMoment?.7f:1.f);}}
-        bReadModelLive|=bKillMoment;
+        bReadModelLive|=DevLive(__LINE__,bKillMoment);
     }
     // Each line fades in and out as it is painted (PaintFeed reads its age); the build only has to remove it on time. With
     // the clock's rebuilds at least every 1/ReadModelClockHz, the full rate starts half a second before the oldest line leaves.
     const double FeedNow=GetWorld()->GetRealTimeSeconds();
-    bReadModelLive|=Lines.ContainsByPredicate([this,FeedNow,bLiveFeed](const LDHUD::FEventLine& Line)
-        {return !bReadModelClocked||FeedNow-Line.At>=(bLiveFeed&&LDHUD::IsKillRow(Line)?LDHUD::LiveKillSeconds:LDHUD::FEventFeed::LineSeconds)-.5;});
+    bReadModelLive|=DevLive(__LINE__,Lines.ContainsByPredicate([this,FeedNow,bLiveFeed](const LDHUD::FEventLine& Line)
+        {return !bReadModelClocked||FeedNow-Line.At>=(bLiveFeed&&LDHUD::IsKillRow(Line)?LDHUD::LiveKillSeconds:LDHUD::FEventFeed::LineSeconds)-.5;}));
 }
 void ULDHUD::SelectResultContender(const FGuid& ContenderId)
 {
@@ -6736,9 +6849,11 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
     };
     // The aim preview's ground marks are decals (ALDAimDecalsActor, LDAimDecal): the decal pass records them; the paint pass
     // learns from each call whether the decals carry it, and otherwise draws its screen lines.
+    // The armed skill's element (OwnSkillInk), carried on its own marks for the targeting look's colour; -1 outside one.
+    int8 AimElement=-1;
     auto AimMark=[&](const LDAimDecal::FMark& Mark)
     {
-        if(Marks){Marks->Add(Mark);return true;}
+        if(Marks){LDAimDecal::FMark& Laid=Marks->Add_GetRef(Mark);if(!Laid.bThreat){Laid.Element=AimElement;}return true;}
         return bDecalsLive;
     };
     // A ground area: its rim on Radius, its fill and tick ring; Strength under .9 for a secondary one (no reticle).
@@ -6770,9 +6885,12 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
         Mark.HalfAngleDeg=HalfDegrees;Mark.Ink=Color;
         return AimMark(Mark);
     };
-    auto AimLock=[&](const FVector& Feet,float RadiusCm,const FLinearColor& Color)
+    // A lock: the reticle at the unit's feet (its invalid look out of reach) and a tether from the caster at From.
+    auto AimLock=[&](const FVector& Feet,float RadiusCm,const FLinearColor& Color,bool bInReach=true,const FVector* From=nullptr)
     {
         LDAimDecal::FMark Mark;Mark.Kind=LDAimDecal::EKind::Lock;Mark.At=Feet;Mark.RadiusCm=RadiusCm;Mark.Ink=Color;Mark.Fill=.1f;
+        Mark.bValid=bInReach;
+        if(From){Mark.bArc=true;Mark.From=*From;}
         return AimMark(Mark);
     };
     auto RangeRing=[&](const FVector& Centre,float RadiusCm,const FLinearColor& Color,float Thickness)
@@ -6998,19 +7116,28 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
             }
         }
     }
-    // A self skill fired on its key's press (no aim shown) flashes its true area round the feet once (ReadSelfImprint).
+    // A self skill fired on its key's press (no aim shown) shows its true area round the feet through the cast's own active
+    // window (ReadSelfImprint): it opens at once, stays up while the own windup runs (at least SelfAreaHoldSeconds, the
+    // windup's echo) and fades over SelfAreaFadeSeconds after it, so the player sees what the cast struck.
     {
-        ELDCombatEntry SelfEntry=ELDCombatEntry::None;float SelfShare=0.f;
-        if(Self&&PC->ReadSelfImprint(SelfEntry,SelfShare))
+        ELDCombatEntry SelfEntry=ELDCombatEntry::None;double SelfAge=0.;
+        if(Self&&PC->ReadSelfImprint(SelfEntry,SelfAge))
         {
             const FLDCombatEntryView* SelfSource=PC->CombatView.Entries.FindByPredicate([SelfEntry](const FLDCombatEntryView& Candidate){return Candidate.Entry==SelfEntry;});
             const float SelfRadius=SelfSource?FMath::Max(SelfSource->AreaRadiusCm,SelfSource->ZoneRadiusCm):0.f;
-            if(SelfRadius>1.f)
+            const double Now=PC->GetWorld()?PC->GetWorld()->GetRealTimeSeconds():0.;
+            const double PressAt=Now-SelfAge;
+            if(FMath::Abs(PressAt-SelfAreaPressAt)>.02){SelfAreaPressAt=PressAt;SelfAreaWindupAt=-1.;}
+            ULDHumanoidVisualComponent::FGroundWindup OwnTell;
+            if(Self->Body&&Self->Body->ReadGroundWindup(OwnTell)&&OwnTell.ComboStep==0){SelfAreaWindupAt=Now;}
+            constexpr double SelfAreaHoldSeconds=.2;
+            const double HeldTo=FMath::Max(PressAt+SelfAreaHoldSeconds,SelfAreaWindupAt);
+            if(SelfRadius>1.f&&Now-HeldTo<SelfAreaFadeSeconds)
             {
                 const FVector SelfFeet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-                // A quick bloom: it opens to the area over its first quarter and fades out.
-                const float Open=FMath::Clamp(SelfShare/.25f,0.f,1.f);
-                const float Fade=1.f-FMath::Clamp((SelfShare-.25f)/.75f,0.f,1.f);
+                // A quick bloom: it opens to the area over its first 0.075 s, holds, then fades out.
+                const float Open=FMath::Clamp(float(SelfAge/.075),0.f,1.f);
+                const float Fade=1.f-FMath::Clamp(float((Now-HeldTo)/SelfAreaFadeSeconds),0.f,1.f);
                 const float Radius=SelfRadius*(.82f+.18f*FMath::InterpEaseOut(0.f,1.f,Open,2.f));
                 const FLinearColor Flash=LDHudNext::OwnSkillInk(SelfSource?OwnEntryElement(SelfSource->Entry):0).CopyWithNewOpacity(.95f*Fade);
                 if(!AimArea(SelfFeet,Radius,Flash,.8f,.6f*Fade)){RangeRing(SelfFeet+FVector(0,0,4.f),Radius,Flash,3.f);}
@@ -7091,6 +7218,7 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
         const FVector Feet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
         // An armed skill's preview is the skill's one colour (no element: the plain aim cyan); the attack-move's basic range gold.
         FLinearColor Preview=bArmedEntry?LDHudNext::OwnSkillInk(uint8(SkillElem)).CopyWithNewOpacity(.85f):LDInk::AimDefault;
+        AimElement=bArmedEntry?int8(SkillElem):int8(-1);
         // A unit skill (or the attack-move's basic) locks what its quick cast would strike (ResolveQuickCastUnit: the unit within
         // QuickCastSnapPx of the pointer, else the latest attack target): its feet ring in range or out of it.
         if(bUnitTarget&&RangeCm>0)
@@ -7101,10 +7229,15 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
             if(bResolved&&Relay&&Relay->ReadUnit(Handle,Epoch,Locked))
             {
                 const bool bInRange=FVector::Dist2D(AuthorityFeet,FVector(Locked.FeetCm))<=RangeCm;
-                Preview=bInRange?LDInk::AimInRange:LDInk::AimOutOfRange;
+                // The targeting decal draws the lock and the reach in the skill's one colour (the lock's invalid look out of
+                // reach); the attack-move's basic range turns green or red with the lock.
+                const FLinearColor SkillInk=Preview;
+                const FLinearColor ReachInk=bInRange?LDInk::AimInRange:LDInk::AimOutOfRange;
+                if(!bArmedEntry){Preview=ReachInk;}
                 const float LockRadius=Locked.Kind==ELDObservedUnitKind::CampMember?66.f:58.f;
-                if(bArmedEntry&&!AimLock(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,Preview))
-                {RangeRing(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,Preview,2.4f);}
+                if(bArmedEntry&&!AimLock(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,bInRange?SkillInk:ReachInk,bInRange,&Feet))
+                {RangeRing(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,ReachInk,2.4f);}
+                else if(bArmedEntry&&Marks){OwnLockHandle=Handle;OwnLockFrame=GFrameCounter;}
             }
         }
         if(RangeCm>0&&!AimReach(Feet,RangeCm,Preview.CopyWithNewOpacity(.6f))){RangeRing(Feet,RangeCm,Preview.CopyWithNewOpacity(.55f),1.5f);}

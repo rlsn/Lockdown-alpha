@@ -47,6 +47,8 @@ namespace
     constexpr int64 CreationBurstMs=400;
 }
 
+uint8 ALDCombatDirector::PublicElementsOf(const FLDCombatHit& Hit) { return ElementsOfHit(Hit); }
+
 void ALDCombatDirector::CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs)
 {
     if (!Key.IsValid() || Cue==0 || Cue>LDObservation::MaxCreationCue) { return; }
@@ -274,6 +276,7 @@ uint8 ALDCombatDirector::ControlWindowFlags(const FLDBodyCombatState& Body, int6
     uint8 Flags=0;
     if (NowMs<Body.ControlBudget.ImmuneUntilMs) { Flags|=LDObservation::ControlImmune; }
     if (NowMs<Body.Displacement.SteadyUntilMs) { Flags|=LDObservation::PushSteady; }
+    if (NowMs<Body.ForcedPushUntilMs) { Flags|=LDObservation::Shoved; }
     return Flags;
 }
 
@@ -427,6 +430,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             if (Projectile.PriorTravelCm+Projectile.TravelledCm >= Projectile.SpeedCmPerSec * LDObservation::SkillFlightEntryAgeSeconds)
             { Fact.FlightVisual |= LDObservation::OngoingSkillFlight; }
             Fact.FlightVisual |= uint8((Projectile.Payload.FlightTier & 3) << LDObservation::FlightTierShift);
+            // The way back wears the return look (its trail's return dust).
+            if (Projectile.bReturned) { Fact.FlightVisual |= LDObservation::ReturningSkillFlight; }
         }
         // A crafted flight carries its hit's elements, so its body takes their ink.
         if (!bSpellWave && !bMonster && !bFlyingBasic) { Fact.Elements=ElementsOfHit(Projectile.Payload); }
@@ -503,6 +508,16 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.PositionCm=Bag.CentreCm;
         Fact.RadiusCm=float(Bag.BodyRadiusCm);
         Fact.Elements=Bag.bEscort || Bag.bStake ? 0 : ElementsOfHit(Bag.Payload);
+        // Presentation: what it is, and how much of its health and life is left (a wall's bar and clock).
+        Fact.Creation=Bag.bEscort ? LDObservation::CreationBoard : Bag.bStake ? LDObservation::CreationStake : LDObservation::CreationPlain;
+        {
+            const int64 MaxHp=FMath::Max(Bag.MaxHpP2,Bag.HpP2);
+            const int64 Life=Bag.ExpiresAtMs-Bag.PlacedAtMs;
+            const auto Share=[](int64 Part, int64 Whole)
+            { return Whole>0 ? uint8(FMath::Clamp<int64>((FMath::Clamp<int64>(Part,0,Whole)*255+Whole-1)/Whole,1,255)) : uint8(0); };
+            Fact.HealthQ=Bag.HpP2>0 ? Share(Bag.HpP2,MaxHp) : 0;
+            Fact.TimeQ=Bag.ExpiresAtMs>NowMs ? Share(Bag.ExpiresAtMs-NowMs,Life) : 0;
+        }
         if (Bag.HalfLengthCm>0)
         {
             Fact.Heading=FVector2D(Bag.Along.X,Bag.Along.Y).GetSafeNormal();
@@ -514,7 +529,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.Look=ELDObservedProjectileLook::Bag;
     }
     // Tapes and link lines are public lines a crossing body trips; a tape carries its release's elements.
-    const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B, uint8 Elements)
+    const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B, uint8 Elements, uint8 Kind)
     {
         const FVector Span=B-A;
         FLDObservedProjectileFact& Line=Out.AddDefaulted_GetRef();
@@ -526,16 +541,17 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Line.LengthCm=float(Span.Size2D());
         Line.RadiusCm=TripLineHalfWidthCm;
         Line.Elements=Elements;
+        Line.Creation=Kind;
     };
     for (const FLDCombatTape& Tape : Tapes)
     {
         if (Tape.EndMs<=NowMs || FVector::Dist2D(Tape.A,Tape.B)<1.) { continue; }
         const uint8 Elements=Tape.CastLedger && Tape.CastLedger->SourcePayload ? ElementsOfHit(*Tape.CastLedger->SourcePayload) : 0;
-        AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B,Elements);
+        AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B,Elements,LDObservation::CreationTape);
     }
     TArray<FLDCombatLinkSegment> Links;
     LinkSegments(Links);
-    for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B,0); }
+    for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B,0,LDObservation::CreationLinkLine); }
     // Shield shard bursts, and bags and traps going off.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {

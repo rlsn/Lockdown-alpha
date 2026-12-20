@@ -1476,6 +1476,9 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.Elements = Fact->Elements;
         View.FlightVisual = Fact->FlightVisual;
         View.bRecipe = Fact->bRecipe;
+        View.Creation = Fact->Creation;
+        View.HealthQ = Fact->HealthQ;
+        View.TimeQ = Fact->TimeQ;
         View.Cue = Fact->Cue;
         View.CueAgePlusOneMs = Fact->Cue != 0 ? Fact->CueAgePlusOneMs : 0;
         View.CueFromCm = Fact->Cue == 0 ? FVector::ZeroVector
@@ -2617,6 +2620,15 @@ bool ALDVisionDirector::RecordObservedDeath(const FLDGameplayWritePermit& Permit
             FLDObservedTerminationNotice Notice;
             Notice.MatchGeneration = ActiveMatch.Generation;
             Notice.Termination = Fact.Wire;
+            // The killing blow's reaction rides on the termination: the dead body is in no later frame.
+            const FLDBodyCombatState* Dying = Core->Combat ? Core->Combat->StateFor(VictimBody) : nullptr;
+            if (Dying && Dying->Cues.LastReaction != 0 && Dying->Cues.LastReactionAtMs > 0 && Dying->Cues.LastReactionAtMs <= OccurredAtMs
+                && OccurredAtMs - Dying->Cues.LastReactionAtMs < LDObservation::RecentReactionWindowMs)
+            {
+                Notice.Termination.RecentReaction = Dying->Cues.LastReaction;
+                Notice.Termination.RecentReactionElement = Dying->Cues.LastReactionElement;
+                Notice.Termination.RecentReactionAgeMs = uint16(OccurredAtMs - Dying->Cues.LastReactionAtMs);
+            }
             if (!Observer.Ledger.AllocateRevision(Notice.Revision, Error)) { return false; }
             Relay->ClientTermination(Notice);
         }

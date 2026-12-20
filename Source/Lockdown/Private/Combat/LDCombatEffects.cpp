@@ -384,8 +384,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDDamageEvaluationResult Evaluated=LDTactical::EvaluateDamage(Evaluation,*Content);
     if (!Evaluated.IsSuccess())
     {
-        Error=FString::Printf(TEXT("Hit %s could not be evaluated: %s: %s"),
-            *Hit.HitId.ToString(),*Evaluated.Error.Field,*Evaluated.Error.Message);
+        // Where the hit came from: the rule names only the broken field.
+        Error=FString::Printf(TEXT("Hit %s could not be evaluated: %s: %s. src=%s via=%s class=%u effect=%s victim=%s life=%u added=%d derived=%d rider=%d periodic=%d recorded=%d"),
+            *Hit.HitId.ToString(),*Evaluated.Error.Field,*Evaluated.Error.Message,*LDLog::Id(Hit.SourceEntity),*LDLog::Source(Hit.Source),
+            uint32(Hit.HitClass),*LDLog::Id(Hit.EffectId),*LDLog::Id(Body->Victim.EntityId),Body->Victim.Life,Hit.bAddedDamage?1:0,
+            Hit.bDerived?1:0,Hit.bRider?1:0,Hit.bPeriodic?1:0,bRecordedDamage?1:0);
         return false;
     }
     FLDDamageEvaluation Damage=Evaluated.Value.GetValue();
@@ -1126,8 +1129,15 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             // 势大力沉: the first body a fast flight strikes is pushed farther (a pull or a carry keeps its own distance).
             if (bFirstContact && Projectile.KineticPushBp>0 && !Projectile.bCarry && !Contact.bKnockbackPull && Contact.KnockbackCm>0)
             { Contact.KnockbackCm*=double(10000+Projectile.KineticPushBp)/10000.; }
-            // A centre pull gathers on the body the flight strikes (the zone it leaves where it stops pulls toward its own centre).
-            if (Contact.bKnockbackFromAnchor) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm; }
+            // A centre pull gathers on the body the flight strikes (the zone it leaves where it stops pulls toward its own centre);
+            // a push drives the struck body along the flight's own travel (a bounced or reflected flight's leg too), whoever faces
+            // where at impact and whether its caster still lives.
+            if (Contact.bKnockbackFromAnchor)
+            {
+                const FVector Flying=FVector(Heading.X,Heading.Y,0.).GetSafeNormal();
+                if (Contact.bKnockbackPull) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm; }
+                else if (!Flying.IsNearlyZero()) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm-Flying*100.; }
+            }
             // projectile_carry: the struck body is pushed along the flight for the reach it has left.
             if (Projectile.bCarry)
             {
@@ -1262,6 +1272,10 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             --Projectile.WallBounces;
             const double Flown=FVector::Dist2D(From,Stop);
             const double Left=FMath::Max(0.,Projectile.RangeCm-Projectile.TravelledCm-Flown);
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLIGHT_BOUNCE t=%lld flight=%s owner=%s at=%s out=%s left_cm=%.0f bounces=%d"),NowMs,
+                *LDLog::Id(Projectile.FlightId),*LDLog::Id(Projectile.SourceEntity),*Stop.ToCompactString(),*Out.ToCompactString(),Left,
+                Projectile.WallBounces);
+            NoteFlightTurn(Projectile,ELDMechanicFx::FlightBounce,OnGround(Stop),Out.IsNearlyZero() ? -In : Out,NowMs);
             if (Left>0)
             {
                 Projectile.PriorTravelCm+=Projectile.TravelledCm+Flown;
@@ -1282,6 +1296,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             const FVector Back(Home.X-Stop.X,Home.Y-Stop.Y,0.);
             if (Back.Size2D()>1.)
             {
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLIGHT_RETURN t=%lld flight=%s owner=%s at=%s home=%s"),NowMs,*LDLog::Id(Projectile.FlightId),
+                    *LDLog::Id(Projectile.SourceEntity),*Stop.ToCompactString(),*Home.ToCompactString());
+                NoteFlightTurn(Projectile,ELDMechanicFx::FlightReturn,OnGround(Stop),Back.GetSafeNormal2D(),NowMs);
                 Projectile.bReturned=true;
                 Projectile.PriorTravelCm+=Projectile.TravelledCm+Step;
                 Projectile.OriginCm=FVector(Stop.X,Stop.Y,Origin.Z);
@@ -1358,9 +1375,22 @@ bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBody
     Flight.OriginCm=FVector(At.X,At.Y,Flight.OriginCm.Z);
     Flight.Direction=-Heading;
     Flight.TravelledCm=0;
-    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_REFLECT t=%lld from=%s by=%s count=%d"),NowMs,*LDLog::Id(FirstOwner),
-        *LDLog::Id(Reflector.Victim.EntityId),Flight.Reflections);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_REFLECT t=%lld from=%s by=%s count=%d at=%s flight=%s"),NowMs,*LDLog::Id(FirstOwner),
+        *LDLog::Id(Reflector.Victim.EntityId),Flight.Reflections,*At.ToCompactString(),*LDLog::Id(Flight.FlightId));
+    NoteFlightTurn(Flight,ELDMechanicFx::FlightReflect,At,-Heading,NowMs);
     return true;
+}
+
+void ALDCombatDirector::NoteFlightTurn(const FLDCombatProjectile& Flight, ELDMechanicFx Kind, const FVector& At, const FVector& Out, int64 NowMs)
+{
+    // A turn is sampled at once, so observers draw its corner sharp instead of a chord across it.
+    if (Flight.bSkillProjectile)
+    {
+        const ILDLifeAuthority* Mode=Authority();
+        if (ALDVisionDirector* Vision=Mode ? Mode->GetVisionAuthority() : nullptr) { Vision->RequestSkillFlightSample(NowMs); }
+    }
+    if (ALDGameMode* FxMode=Core())
+    { FxMode->ShowPointMechanicFx(Kind,At,At+Out.GetSafeNormal2D()*100.,PublicElementsOf(Flight.Payload),0,Flight.SourceEntity); }
 }
 
 bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusCm, const FLDBodyCombatState* Excluded,

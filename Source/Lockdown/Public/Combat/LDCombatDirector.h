@@ -560,6 +560,8 @@ struct FLDBodyCombatState
     int64 BoostWardUntilMs=0;
     // Phase 2C wall pin: the latest pin's end (its push window held until then; never a Stun).
     int64 PinnedUntilMs=0;
+    // A forced push (ForcedPush: no control) moves the body until here; observers see it pushed (LDObservation::Shoved).
+    int64 ForcedPushUntilMs=0;
     // control_guard: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls other bodies land
     // on it (the next GuardLeft of them; every one while GuardLeft is negative).
     int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0;
@@ -944,6 +946,9 @@ struct FLDCombatHit
     bool bBodyRebound=false;
     // A rebound leg of such a push on the same body: no new link of its displacement chain (DiminishDisplacement).
     bool bReboundLeg=false;
+    // A later leg of one push on the same body (a wall rebound, a pass through a body): its distance is what the first leg had
+    // left, which already took the displacement chain, the passive keep and enemy ice, so none of them applies again.
+    bool bKnockbackLeg=false;
     // projectile_pierce on a pushing skill: the knocked body passes through KnockbackPierce more bodies it runs into, each
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
@@ -1187,6 +1192,9 @@ struct FLDCombatBag
     FVector Along=FVector(1,0,0);
     int64 HpP2=0;
     int64 ExpiresAtMs=0;
+    // Presentation: its health at placement and when it was placed (the observed health and life shares).
+    int64 MaxHpP2=0;
+    int64 PlacedAtMs=0;
     uint64 CreatedSerial=0;
     TWeakObjectPtr<AActor> Blocker;
     // wall_bounce on its release: a slide that meets static geometry turns off it this many more times, and the knocked
@@ -1364,6 +1372,10 @@ struct FLDCombatZone
     uint64 CreatedSerial=0;
     // zone_attach: the zone rides the release's rider (CastLedger->AttachTo; its centre follows that body while it lives).
     bool bAttach=false;
+    // 火墙 / 护城河 / 封街夜市 ("墙立着时"): a recipe zone laid with its release's wall stands round that wall (WallKey, the
+    // nearest wall of the release, bound on the first step): it moves with a kicked or sliding wall and ends when it ends.
+    bool bFollowsWall=false;
+    FGuid WallKey;
 };
 
 // tape: a segment A-B until EndMs; an enemy whose foot crosses it is stunned StunMs and slowed SlowBp for SlowMs, once.
@@ -1499,6 +1511,10 @@ public:
     bool SetTestDummyHealth(bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Detail);
     // Authority footpoint: capsule centre minus scaled half-height (same as Vision).
     static FVector FootOf(const ALDCharacter& Body);
+    // A hit's public elements in the observation packing (LDObservation::MainElementOf), for presentation only.
+    static uint8 PublicElementsOf(const FLDCombatHit& Hit);
+    // Presentation of a flight's turn (a terrain bounce, a reflection, its return): a forced observation sample and the cue.
+    void NoteFlightTurn(const struct FLDCombatProjectile& Flight, ELDMechanicFx Kind, const FVector& At, const FVector& Out, int64 NowMs);
     // D26 (#79): the current foot of every registered living contender body (no pending death), for the airdrop pickup.
     void ReadLivingContenderFeet(TArray<LDAirdrop::FCandidate>& Out) const;
     // The sole authority driver: advances native steps and runs every commit phase in order.
@@ -1678,6 +1694,15 @@ public:
     // takes the ordinary death lock (credited to nobody, no reward), so that boundary's DeathsAndRewards settles it.
     bool DevKill(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Detail);
     TSet<FGuid> DevKills;
+    // Captures only (LDAimCaptureProbe, mechanics evidence): the real push of Victim by Holder along Direction through
+    // ApplyKnockback (watched, blocked and answered as any push; TransferBp hands it on to a body run into), a hit from By on
+    // the creations round At (HitBagsInCircle), and a flight of Shooter's at BoardOwner's first board.
+    bool DevKnockback(ALDCharacter& Victim, ALDCharacter& Holder, const FVector& Direction, double Cm, int64 Ms, int64 TransferBp, FString& Error);
+    bool DevStrikeCreations(ALDCharacter& By, const FVector& At, double RadiusCm, int64 DamageP2, FString& Error);
+    bool DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharacter& BoardOwner, FString& Error);
+    // Captures only: From's newest standing wall handed to To (its owner, credit and source body), so a single-player room
+    // shows a wall another seat raised.
+    bool DevHandWallTo(ALDCharacter& From, ALDCharacter& To, FString& Error);
     // DEV: the living body's HP to Percent (1..100) of its maximum, at least 1 P2.
     bool DevSetHealthPercent(const FGuid& Contender, int64 Percent, const FLDGameplayWritePermit& Permit, FString& Detail);
     // DEV: Element (ELDCombatElement 1..5) on the living body from nobody. False when the body holds an element it would
@@ -1916,6 +1941,8 @@ private:
     void RemoveRegisteredBody(const FLDCombatBodyRef& Ref);
     // Leave: cancel every unsettled effect owned by the entity; committed facts stay.
     void CancelEntityEffects(const FGuid& Entity);
+    // Tapes and link lines forget the entity's last foot (a teleport or a departure is no crossing).
+    void ForgetCrossingFoot(const FGuid& Entity);
     // #198: ends every control, mark, burn, breach, shield, taunt, empower, temporary term and the DR chain of one body.
     bool ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter* Actor, int64 NowMs, FString& Error);
 
@@ -2012,10 +2039,15 @@ private:
         const FVector& OriginFoot, const FVector& TargetPoint, const FVector& Direction, const FGuid& EffectId, int64 NowMs,
         FString& Error, const FVector& LineAlong=FVector::ZeroVector);
     bool TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs, bool& bVoided, FString& Error);
-    // WallBag: the bag whose blocker stopped the push (a wall); a bouncy one turns it back off its face.
+    // WallBag: the bag whose blocker stopped the push (a wall); a bouncy one turns it back off its face. RemainingCm: what the
+    // push had still to go where it was stopped (the movement's block, the same distance a wall pin reads).
     bool AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
-        const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag=nullptr);
+        const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag, double RemainingCm);
     bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
+    // D12: a board or a reflect stance turned a knocked body (StartDemoDash ended its watch): the push's pending answers watch
+    // the turned leg (Out, Cm over Seconds from NowMs), so a wall or body it runs into next still settles them.
+    void RewatchTurnedPush(FLDBodyCombatState& Body, class ULDCharacterMovementComponent& Move, const FVector& Out, double Cm,
+        double Seconds, int64 NowMs);
     // 连体婴's rope: moves Actor Cm along Way at once (no push, control or cue), no further than legal push ground and the
     // arena fence allow, and continues its motion stream from there.
     bool ReelTether(ALDCharacter& Actor, const FLDCombatBodyRef& Ref, const FVector& Way, double Cm, int64 NowMs, FString& Error);
@@ -2630,7 +2662,7 @@ private:
     // Phase 2C 重推钉墙壁咚: a wall stopped Impact's push with RemainingCm still to go (LDCombatSourceRules::WallImpactOutcome):
     // a pin queues the impact damage, holds the push window and shows the Surface's sparks; an upgrade queues a true Stun.
     bool PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, double RemainingCm,
-        ELDWallSurface Surface, int64 NowMs, FString& Error);
+        ELDWallSurface Surface, int64 NowMs, FString& Error, bool* bOutPinned=nullptr);
     // chase_steal terms of a holder's copies (layer shares add, the largest layer cap, radius, grace and mark window).
     struct FChaseTerms { int64 MoveBp=0, ResistBp=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
     bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;

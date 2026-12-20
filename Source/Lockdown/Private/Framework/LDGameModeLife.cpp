@@ -683,6 +683,7 @@ bool ALDGameMode::RebaseBodyMotion(const FLDCombatBodyRef& Body, int64 AtMs, ELD
     Movement->SetBaseFromFloor(Movement->CurrentFloor);
     // The next native batch starts where the body now stands, with the support the capture will read there.
     Life->MotionLastFoot = Movement->GetActorFeetLocation();
+    if (Combat) { Combat->ForgetCrossingFoot(Body.Victim.EntityId); }
     if (ArenaFenceFor(Body)) { Objective.NoteArenaEntry(Body.Victim.EntityId, Life->MotionLastFoot); }
     Life->MotionGrounded = Movement->IsMovingOnGround() && Movement->CurrentFloor.IsWalkableFloor();
     Life->MotionFloor = Life->MotionGrounded ? Movement->CurrentFloor.HitResult.GetComponent() : nullptr;

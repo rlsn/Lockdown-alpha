@@ -755,6 +755,25 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(LDDashCurve::ReleaseFraction(225., .09, 240.), Release, 1e-9)
         && LDDashCurve::ReleaseFraction(450., .18, 0.) == 1. && LDDashCurve::ReleaseFraction(30., 1., 240.) == 1.
         && LDDashCurve::ReleaseFraction(150., 1., 240.) == LDDashCurve::MinReleaseFraction);
+    // D2 (mechanics phase 0): a push planned into a wall ends its curve where the progress reaches the wall, so the body
+    // arrives still moving; TimeAtProgress inverts BlendedProgress for every start ratio.
+    {
+        bool bInverts = true, bMoving = true;
+        for (const double Ratio : {0., .3, 1.})
+        {
+            for (const double Share : {.05, .34, .7, .95})
+            {
+                const double At = LDDashCurve::TimeAtProgress(Share, Ratio);
+                bInverts &= At > 0. && At < 1. && FMath::IsNearlyEqual(LDDashCurve::BlendedProgress(At, Ratio), Share, 1e-6);
+                // The speed at the stop (the curve's slope there) is well above zero: it meets the wall moving.
+                const double Slope = (LDDashCurve::BlendedProgress(At + 1e-5, Ratio) - LDDashCurve::BlendedProgress(At - 1e-5, Ratio)) / 2e-5;
+                bMoving &= Slope > .1;
+            }
+        }
+        TestTrue(TEXT("TimeAtProgress inverts the push curve"), bInverts);
+        TestTrue(TEXT("A push stopped by a wall still moves when it reaches it"), bMoving);
+        TestTrue(TEXT("TimeAtProgress keeps its ends"), LDDashCurve::TimeAtProgress(0., 1.) == 0. && LDDashCurve::TimeAtProgress(1., 1.) == 1.);
+    }
 
     // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.10s (S0, was 0.18s) tap/hold release-cast & right-click kiting vs cancel.
     {

@@ -482,6 +482,47 @@ public:
     // (its own view: the rope, both status badges, the partner's name); once that rope lets go the host and that AI may not
     // tie again for the re-tie wait, so a second AI called to the same spot ties to the first and the host is shot watching
     // their rope as a third party.
+    // -LDUICoveragePages names only Match_Fault pages: the host alone with its AI opens the first rest, the probe reports an
+    // authority fault (the line carries LD_UI_COVERAGE_FORCED_FAULT so the capture script accepts it), the stopped-room
+    // bumper with its leave button is shot, then the button is pressed through routed pointer input (its hit-test path) and
+    // the room must let the host go.
+    bool WantsOnlyFault() const
+    {
+        for(const FString& Prefix:Wanted){if(!Prefix.StartsWith(TEXT("Match_Fault"))){return false;}}
+        return !Wanted.IsEmpty();
+    }
+    bool bFaultLeft=false;
+    void PlanFault()
+    {
+        Pages.RemoveAll([](const FPage& Planned){return Planned.Name!=TEXT("Lobby_Solo")&&Planned.Name!=TEXT("Match_RestOpening");});
+        Pages.Insert(FPage{TEXT("Fault_Room"),[this](ALDPlayerController& PC,double Now)
+            {if(Once(Now,0)){PC.SetDemoAICount(2);}return Settled(Now,1.5);},10.,false},1);
+        Pages.Add({TEXT("Match_Fault"),[this](ALDPlayerController& PC,double Now)
+            {
+                auto* Mode=PC.GetWorld()?PC.GetWorld()->GetAuthGameMode<ALDGameMode>():nullptr;
+                if(Once(Now,0))
+                {
+                    Check(Mode&&Mode->ReportAuthorityFault(Mode->GetMatchContext(),TEXT("LD_UI_COVERAGE_FORCED_FAULT the UI coverage probe stops the room.")),
+                        TEXT("The probe stops the room with an authority fault"));
+                }
+                ULDCommandButton* Leave=FindButton(PC.RootUI,TEXT("BumperLeave"));
+                if(!InPhase(PC,ELDMatchPhase::Faulted)||!PC.RootUI||!PC.RootUI->IsBumperShown()||!Leave||!Leave->IsVisible()){return false;}
+                if(!Settled(Now,2.)){return false;}
+                Check(LDSlateProbeInput::Path(Leave).IsValid(),TEXT("The stopped room's leave button takes the pointer"),
+                    LDSlateProbeInput::Describe(Leave));
+                return true;
+            },30.,false});
+        Pages.Add({TEXT("Match_FaultLeave"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0))
+                {
+                    Check(LDSlateProbeInput::SendClick(FindButton(PC.RootUI,TEXT("BumperLeave"))),
+                        TEXT("The leave button is pressed through routed pointer input"));
+                }
+                bFaultLeft=PC.bExplicitRoomLeave;
+                return bFaultLeft;
+            },15.,false});
+    }
     bool WantsOnlyTether() const
     {
         for(const FString& Prefix:Wanted){if(!Prefix.StartsWith(TEXT("Match_Tether"))){return false;}}
@@ -1628,6 +1669,12 @@ public:
     bool Tick(float)
     {
         const double Now=FPlatformTime::Seconds();
+        // The fault plan's last page left the room: the host travels to the frontend, so the run ends here.
+        if(bFaultLeft)
+        {
+            Check(Missed.IsEmpty(),TEXT("Every planned page was reached"),FString::Join(Missed,TEXT(", ")));
+            return Finish();
+        }
         if(Now-Began>1750.){Check(false,TEXT("The UI coverage capture finished in time"),FString::Printf(TEXT("page %d"),Page));return Finish();}
         ALDPlayerController* PC=Owner.Get();
         if(!PC||!PC->GetLocalPlayer()){return true;}
@@ -1733,7 +1780,7 @@ void StartUICoverageProbe(ALDPlayerController& PC)
     FString Names;
     if(FParse::Value(FCommandLine::Get(),TEXT("LDUICoveragePages="),Names,false)){Names.ParseIntoArray(Probe->Wanted,TEXT(","));}
     if(Probe->bFrontend){Probe->PlanFrontend();}else if(bClient){Probe->PlanClient();}
-    else{Probe->PlanMatch();if(Probe->WantsOnlyResults()){Probe->PlanDirectResults();}else if(Probe->WantsOnlyTether()){Probe->PlanTether();}}
+    else{Probe->PlanMatch();if(Probe->WantsOnlyResults()){Probe->PlanDirectResults();}else if(Probe->WantsOnlyTether()){Probe->PlanTether();}else if(Probe->WantsOnlyFault()){Probe->PlanFault();}}
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float Delta){return Probe->Tick(Delta);}));
 }
 }

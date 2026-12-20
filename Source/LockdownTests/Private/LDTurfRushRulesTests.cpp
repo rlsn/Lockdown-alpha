@@ -742,9 +742,9 @@ bool FLDTurfResultStripTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Decisive: every wave as a chip, no lead line"), Strip.Ending == EEnding::Decisive && Strip.Lead.IsEmpty()
             && Strip.Chips.Num() == 2);
         TestTrue(TEXT("Decisive: a solo wave reads as one spray and one delivery"), Strip.Chips.Num() == 2
-            && Strip.Chips[0].Text == TEXT("① 阿强独喷 ▸ 交成 09:42") && !Strip.Chips[0].bDecisive && !Strip.Chips[0].bOwnLost);
+            && Strip.Chips[0].Text == TEXT("① 阿强独喷 › 交成 09:42") && !Strip.Chips[0].bDecisive && !Strip.Chips[0].bOwnLost);
         TestTrue(TEXT("Decisive: the own emblem pickpocketed and sniped is the starred, orange-outlined chip"), Strip.Chips.Num() == 2
-            && Strip.Chips[1].Text == TEXT("② 你喷成 ▸ 被掏兜 ▸ ★阿强截胡绝杀 11:18") && Strip.Chips[1].bDecisive && Strip.Chips[1].bOwnLost);
+            && Strip.Chips[1].Text == TEXT("② 你喷成 › 被掏兜 › ★阿强截胡绝杀 11:18") && Strip.Chips[1].bDecisive && Strip.Chips[1].bOwnLost);
     }
     // (2) Time out on emblem count: the lead and the closing wave with the read it still lacked.
     {
@@ -762,7 +762,7 @@ bool FLDTurfResultStripTest::RunTest(const FString& Parameters)
         const ULDResultReport::FWaveStrip Strip = ULDResultReport::WaveStrip(View, Self);
         TestTrue(TEXT("Count timeout: most emblems leads"), Strip.Ending == EEnding::TimeoutCount && Strip.Lead == TEXT("时间到 · 阿强 1 枚最多"));
         TestTrue(TEXT("Count timeout: the closing wave says how far its carrier was from delivering"), Strip.Chips.Num() == 2
-            && Strip.Chips[1].Text == TEXT("② 老王喷成 ▸ 收场未完 · 老王持章（差 1.2 秒交成）") && !Strip.Chips[1].bDecisive);
+            && Strip.Chips[1].Text == TEXT("② 老王喷成 › 收场未完 · 老王持章（差 1.2 秒交成）") && !Strip.Chips[1].bDecisive);
     }
     // (3) Time out on equal emblems: the exact earlier delivery, or the sprays at the same instant.
     {
@@ -800,14 +800,14 @@ bool FLDTurfResultStripTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Zero emblems: the sprays compared, most first"), Strip.Ending == EEnding::ZeroEmblems
             && Strip.Lead == TEXT("无人交章 · 喷满 你 ×3 · 阿强 ×2"));
         TestTrue(TEXT("Zero emblems: each wave's cause of death"), Strip.Chips.Num() == 2
-            && Strip.Chips[0].Text == TEXT("① 你喷成 ▸ 被击落 ▸ 超时消散") && Strip.Chips[0].bOwnLost
-            && Strip.Chips[1].Text == TEXT("② 阿强喷成 ▸ 超时消散（差 0.4 秒交成）") && !Strip.Chips[1].bOwnLost);
+            && Strip.Chips[0].Text == TEXT("① 你喷成 › 被击落 › 超时消散") && Strip.Chips[0].bOwnLost
+            && Strip.Chips[1].Text == TEXT("② 阿强喷成 › 超时消散（差 0.4 秒交成）") && !Strip.Chips[1].bOwnLost);
         // Phase 4R: a name ending in a digit never runs into its count or its verb.
         View.Rows[0].Name = TEXT("AI 对手 1");
         const ULDResultReport::FWaveStrip Ascii = ULDResultReport::WaveStrip(View, Self);
         TestEqual(TEXT("Zero emblems: an AI name keeps its count apart"), Ascii.Lead, FString(TEXT("无人交章 · 喷满 你 ×3 · AI 对手 1 ×2")));
         TestTrue(TEXT("An AI name keeps a space before its verb"), Ascii.Chips.Num() == 2
-            && Ascii.Chips[1].Text == TEXT("② AI 对手 1 喷成 ▸ 超时消散（差 0.4 秒交成）"));
+            && Ascii.Chips[1].Text == TEXT("② AI 对手 1 喷成 › 超时消散（差 0.4 秒交成）"));
     }
     // (5) A host stop or no champion: one factual line, never a fight statistic.
     {
@@ -870,7 +870,7 @@ bool FLDTurfResultStripLongNamesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The full chip keeps every name whole"), Strip.Chips[1].Text.Contains(View.Rows[0].Name)
         && Strip.Chips[1].Text.Contains(View.Rows[1].Name) && Strip.Chips[1].Text.Contains(View.Rows[2].Name));
     TestEqualSensitive(TEXT("The short chip cuts each name to six characters and an ellipsis"), Strip.Chips[1].ShortText,
-        FString(TEXT("② 一二三四五六…喷成 ▸ 子丑寅卯辰巳…被掏兜 ▸ 易手 2 次 ▸ 收场未完 · 金木水火土日…持章（差 1.2 秒交成）")));
+        FString(TEXT("② 一二三四五六…喷成 › 子丑寅卯辰巳…被掏兜 › 易手 2 次 › 收场未完 · 金木水火土日…持章（差 1.2 秒交成）")));
     TestTrue(TEXT("The lead keeps the champion's full name"), Strip.Lead.Contains(View.Rows[0].Name));
 
     // The page's strip: chips in an 18 px face (CJK a full step, other characters half), the lead in a 20 px face after the tag.

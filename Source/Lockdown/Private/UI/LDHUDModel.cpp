@@ -2722,7 +2722,7 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return FString::Printf(TEXT("摆件结束时，对最多 %d 个敌人结算技能载荷的 %s，范围 %s 米"),
             Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm));
     case ELDDemoEffectOp::Demolish:
-        return TEXT("引爆敌我的墙、书包和布好的地雷，只炸敌人。敌方区域直接消失，这次刚放的摆件不引爆。");
+        return TEXT("范围里敌我的墙、桩和布好的地雷都当场引爆，只炸敌人；飞行物只引爆撞上的敌方墙和桩。敌方区域直接消失，这次刚放的摆件不引爆。");
     case ELDDemoEffectOp::AllIn:
         return TEXT("技能载荷倍率 = min（实际付出的劲 ÷ 技能劲耗，上限 ")+HudPercent(Effect.MultiplierBp)
             +TEXT("）；用生命付（血契）或劲不够走脑力「分期」时不生效");
@@ -4283,7 +4283,6 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     {Out.EmblemIconId=ContentIconId(Content,Main->Id);Out.EmblemGlyph=IconGlyph(ContentName(Content,Main->Id));}
     Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
     if(LDUIIcons::IsPendingArt(Out.BaseIconId)){Out.BaseIconId=DeliveryPlaceholderIcon(Crafted->Target.Mode);}
-    if(!Out.bRecipe){Out.PaintedIconId=LDUIIcons::PaintedSkillIcon(uint8(Crafted->Target.Mode),Out.Element);}
     return Out;
 }
 uint8 LDHUD::OwnSkillElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
@@ -4294,10 +4293,6 @@ uint8 LDHUD::OwnSkillElement(const FLDDemoContentDefinitions* Content,const FLDP
     if(!Progression||!Progression->bValid){return 0;}
     const FInstalledBuild Held=InstalledBuild(*Progression,DefinitionId,Content);
     return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
-}
-FString LDHUD::ShownIconId(const FComposedIcon& Icon)
-{
-    return !Icon.PaintedIconId.IsEmpty()&&LDUIIcons::Find(Icon.PaintedIconId)?Icon.PaintedIconId:Icon.BaseIconId;
 }
 FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
 {
@@ -5340,7 +5335,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 N*Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm)));
             break;
         case ELDDemoEffectOp::Demolish:
-            Out.Lines.Add(TEXT("打中墙、书包或布好的地雷就能引爆，不管是谁放的。爆炸只伤敌人，还会带上这招的全部效果。"));
+            Out.Lines.Add(TEXT("范围里的墙、桩和布好的地雷，不管是谁放的都当场引爆。爆炸只伤敌人，还会带上这招的全部效果。"));
+            Out.Lines.Add(TEXT("飞行物一路上只引爆撞上的敌方墙和桩，引不了地雷，也拆不了你自己的墙。"));
             Out.Lines.Add(TEXT("敌人铺的区域会直接消失，不会爆炸。这次出手刚放下的摆件不会被一起引爆。"));
             break;
         case ELDDemoEffectOp::AllIn:
@@ -5640,14 +5636,18 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             const FLDDemoEffectDefinition* AuthoredBag=Definition->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
                 {return Row.GetOp()==ELDDemoEffectOp::Bag;});
             const FLDDemoEffectDefinition& Wall=AuthoredBag?*AuthoredBag:Effect;
-            Out.Lines.Add(FString::Printf(TEXT("立墙：存在 %s · 生命 %s + 每级 %s%s · 长 %s · 厚 %s · 炸开半径 %s · 最多 %d 个"),
+            // The blocker as PlaceBag shapes it: the run plus the half-thickness at each end, twice the half-thickness across.
+            // Walls are not counted: each stands for its own life (PlaceBag).
+            const double ThickCm=2.*Effect.DistanceCm.ToDouble();
+            Out.Lines.Add(FString::Printf(TEXT("立墙：存在 %s · 生命 %s + 每级 %s + %s %s%s · 长 %s 米 · 厚 %s 米 · 炸开半径 %s"),
                 *HudSeconds(N*Effect.DurationMs),*HudPoints(N*Wall.BaseP2),*HudPoints(N*Wall.LimitP2),
+                *HudPercent(FMath::Min<int64>(N*Wall.MaxHPRatioBp,10000)),*LDTerms::MaxHealth(),
                 *(Wall.RatioBp>0?FString::Printf(TEXT("，再 ×%s"),*Times(Wall.RatioBp)):FString()),
-                *Meters(Effect.ExtraDistanceCm,1),*Meters(Effect.DistanceCm,1),*Meters(Effect.RadiusCm,1),Effect.Count));
+                *HudMeters(Effect.ExtraDistanceCm.ToDouble()+ThickCm),*HudMeters(ThickCm),*Meters(Effect.RadiusCm,1)));
             break;
         }
         case ELDDemoEffectOp::ChainBounce:
-            Out.Lines.Add(FString::Printf(TEXT("跳向附近敌人：%lld 跳 · 每跳保留 %s · 搜索 %s · 每跳间隔 %s"),N*int64(Effect.Count),
+            Out.Lines.Add(FString::Printf(TEXT("跳向附近敌人：%lld 跳 · 每跳伤害是上一跳的 %s · 搜索 %s · 每跳间隔 %s"),N*int64(Effect.Count),
                 *HudPercent(Effect.RatioBp),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.IntervalMs)));
             break;
         case ELDDemoEffectOp::ProjectilePierce:
@@ -5657,7 +5657,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("飞行物分成 %d 个，扇面 %s° · 每多一份再 +%d 个 · 每个都带完整效果"),Effect.Count,
                 *HudRational(Effect.AngleDegrees),Effect.BasicCount));
             break;
-        case ELDDemoEffectOp::WallBounce: Out.Lines.Add(FString::Printf(TEXT("飞行物撞墙反弹 %lld 次"),N*int64(Effect.Count)));break;
+        case ELDDemoEffectOp::WallBounce: Out.Lines.Add(FString::Printf(TEXT("飞行物撞上地形或地图边缘反弹 %lld 次"),N*int64(Effect.Count)));break;
         case ELDDemoEffectOp::PushRebound:
             Out.Lines.Add(FString::Printf(TEXT("被推的敌人撞墙弹回，保留剩余推距的 %s，最多 %lld 次"),*HudPercent(Effect.RatioBp),N*int64(Effect.Count)));
             break;
@@ -5777,13 +5777,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *Meters(Effect.DistanceCm,1),*Meters(Effect.RadiusCm,1)));
             break;
         case ELDDemoEffectOp::Tape:
-            Out.Lines.Add(FString::Printf(TEXT("封条长 %s · 存在 %s · 敌人跨过：%s %s，%s %s %s（每条一次）"),*Meters([&Effect,N]{FLDDemoRational Long=Effect.DistanceCm;Long.Numerator*=N;return Long;}(),1),
+            Out.Lines.Add(FString::Printf(TEXT("封条长 %s · 存在 %s · 敌人跨过：吃这招的完整效果，另%s %s，%s %s %s（每人每条一次）"),*Meters([&Effect,N]{FLDDemoRational Long=Effect.DistanceCm;Long.Numerator*=N;return Long;}(),1),
                 *HudSeconds(Effect.DurationMs),LDTerms::Stun,*HudSeconds(Effect.SecondaryDurationMs),LDTerms::Slow,*HudPercent(Effect.RatioBp),
                 *HudSeconds(Effect.ExtraDurationMs)));
             break;
         case ELDDemoEffectOp::EscortBag:
-            Out.Lines.Add(FString::Printf(TEXT("身后 %s 跟 %lld 块小墙：生命 %s · 半径 %s · 持续 %s，挡飞行物"),*Meters(Effect.DistanceCm,1),N,
-                *HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("%lld 块板跟在你身边 %s 处%s：每块生命 %s · 半径 %s · 持续 %s"),N,*Meters(Effect.DistanceCm,1),
+                N>1?TEXT("（第一块在身后，其余绕你均匀排开）"):TEXT("（在身后）"),*HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),
+                *HudSeconds(N*Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("敌方飞行物碰到板就被反弹回去，改归你，伤害留 %s · 同一飞行物最多被反弹 %d 次，之后板挡下它并掉血 · 被击退撞上板的人会被弹开"),
+                *HudPercent(ALDCombatDirector::ReflectKeepBp),ALDCombatDirector::MaxFlightReflections));
             break;
         case ELDDemoEffectOp::Flop:
             Out.Lines.Add(FString::Printf(TEXT("%s内下一次被技能或冲刺打中、被推：免掉，回 %s %s，%s内的出手者%s %s"),*HudSeconds(N*Effect.DurationMs),
@@ -5799,7 +5802,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(TEXT("桩会连到你放的其他摆件上。没有摆件可连，就连到你身上。"));
             Out.Lines.Add(FString::Printf(TEXT("敌人跨过线，会吃到这招 %s 的效果。桩有 %s 点生命，半径 %s，持续 %s。"),
                 *HudPercent(N*Effect.RatioBp),*HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
-            Out.Lines.Add(TEXT("得让敌人跨线，别指望甩着线扫中站着不动的人。"));
+            Out.Lines.Add(TEXT("桩像墙一样挡下敌方飞行物并掉血；你自己的命中、连锁和推不会打掉或推动它，结束时不爆炸。"));
+            Out.Lines.Add(TEXT("线扫过站着不动的人不算跨线。"));
             break;
         case ELDDemoEffectOp::Tab:
             Out.Lines.Add(FString::Printf(TEXT("命中照常生效，另把这次伤害的 %s 记在每个敌人身上 %s；你普攻打中他时兑现，到期没打也自动兑现"),

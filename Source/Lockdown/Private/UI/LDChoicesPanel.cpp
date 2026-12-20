@@ -243,9 +243,9 @@ ELDBuildCommandKind ULDChoicesPanel::UndoOffered(FString& OutLabel) const
     if(!Usable()||Latest.UndoKind==ELDBuildCommandKind::None){return ELDBuildCommandKind::None;}
     const FString First=Latest.UndoCards.IsEmpty()?FString():LDHUD::ContentName(LatestContent,Latest.UndoCards[0].ToString());
     if(Latest.UndoKind==ELDBuildCommandKind::ShopBuy)
-    {OutLabel=FString::Printf(TEXT("↶ 撤回购买「%s」 +%lld"),*First,Latest.UndoPoints);}
-    else if(Latest.UndoCards.Num()==1){OutLabel=FString::Printf(TEXT("↶ 撤回出售「%s」 −%lld"),*First,Latest.UndoPoints);}
-    else{OutLabel=FString::Printf(TEXT("↶ 撤回出售 %d 张 −%lld"),Latest.UndoCards.Num(),Latest.UndoPoints);}
+    {OutLabel=FString::Printf(TEXT("← 撤回购买「%s」 +%lld"),*First,Latest.UndoPoints);}
+    else if(Latest.UndoCards.Num()==1){OutLabel=FString::Printf(TEXT("← 撤回出售「%s」 −%lld"),*First,Latest.UndoPoints);}
+    else{OutLabel=FString::Printf(TEXT("← 撤回出售 %d 张 −%lld"),Latest.UndoCards.Num(),Latest.UndoPoints);}
     return Latest.UndoKind;
 }
 bool ULDChoicesPanel::UndoLast()

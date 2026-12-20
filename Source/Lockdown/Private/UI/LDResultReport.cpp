@@ -141,30 +141,30 @@ FString StripChipText(const FLDResultView& Result,const FLDResultWaveSummary& Wa
     const bool bSolo=Wave.FirstLoss==ELDResultWaveLoss::None&&Wave.HandChanges==0;
     if(Wave.Outcome==ELDResultWaveOutcome::Delivered&&bSolo&&Wave.SprayerSeat!=INDEX_NONE&&Wave.OutcomeSeat==Wave.SprayerSeat)
     {
-        return Text+StripNameVerb(Sprayer,TEXT("独喷 ▸ "))+(bDecisive?TEXT("★绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
+        return Text+StripNameVerb(Sprayer,TEXT("独喷 › "))+(bDecisive?TEXT("★绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
     }
     Text+=Wave.SprayerSeat==INDEX_NONE?FString(TEXT("章落地")):StripNameVerb(Sprayer,TEXT("喷成"));
     if(Wave.FirstLoss!=ELDResultWaveLoss::None)
     {
         const FString Loser=Wave.FirstLoserSeat==Wave.SprayerSeat?FString():StripSeatName(Result,Wave.FirstLoserSeat,SelfSeat,NameCap);
-        Text+=TEXT(" ▸ ")+StripNameVerb(Loser,StripLossWords(Wave.FirstLoss));
+        Text+=TEXT(" › ")+StripNameVerb(Loser,StripLossWords(Wave.FirstLoss));
     }
-    if(Wave.HandChanges>1){Text+=FString::Printf(TEXT(" ▸ 易手 %d 次"),int32(Wave.HandChanges));}
+    if(Wave.HandChanges>1){Text+=FString::Printf(TEXT(" › 易手 %d 次"),int32(Wave.HandChanges));}
     switch(Wave.Outcome)
     {
     case ELDResultWaveOutcome::Delivered:
     {
         const TCHAR* How=Wave.SprayerSeat==INDEX_NONE?TEXT("拾章"):Wave.OutcomeSeat==Wave.SprayerSeat?TEXT("夺回"):TEXT("截胡");
-        Text+=FString(TEXT(" ▸ "))+(bDecisive?TEXT("★"):TEXT(""))+StripNameVerb(StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap),How)
+        Text+=FString(TEXT(" › "))+(bDecisive?TEXT("★"):TEXT(""))+StripNameVerb(StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap),How)
             +(bDecisive?TEXT("绝杀 "):TEXT("交成 "))+StripClock(Result,Wave.OutcomeAtMs);
         break;
     }
     case ELDResultWaveOutcome::Expired:
-        Text+=TEXT(" ▸ 超时消散");
+        Text+=TEXT(" › 超时消散");
         if(Wave.ShortMs>0){Text+=FString::Printf(TEXT("（差 %s 秒交成）"),*StripSeconds(Wave.ShortMs));}
         break;
     default:
-        Text+=TEXT(" ▸ 收场未完");
+        Text+=TEXT(" › 收场未完");
         if(Wave.OutcomeSeat!=INDEX_NONE){Text+=TEXT(" · ")+StripNameVerb(StripSeatName(Result,Wave.OutcomeSeat,SelfSeat,NameCap),TEXT("持章"));}
         if(Wave.ShortMs>0){Text+=FString::Printf(TEXT("（差 %s 秒交成）"),*StripSeconds(Wave.ShortMs));}
         break;

@@ -4,6 +4,8 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Framework/LDGameMode.h"
+#include "Character/LDCharacter.h"
+#include "Engine/World.h"
 
 namespace
 {
@@ -394,5 +396,119 @@ int32 ALDCombatDirector::DevFinishReset(const FGuid& Contender, int64 NowMs)
     }
     MarkViewChanged(Contender);
     return Dropped;
+}
+
+bool ALDCombatDirector::DevKnockback(ALDCharacter& Victim, ALDCharacter& Holder, const FVector& Direction, double Cm, int64 Ms,
+    int64 TransferBp, FString& Error)
+{
+    FLDBodyCombatState* Body=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&Victim));
+    const FLDBodyCombatState* Pusher=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&Holder));
+    const ALDGameMode* Mode=Core();
+    const FVector Way=Direction.GetSafeNormal2D();
+    if (!Body || !Pusher || !Mode || Body->bPendingDeath || Way.IsNearlyZero() || Cm<=0. || Ms<=0)
+    { Error=TEXT("DevKnockback needs two living bodies, a way, a distance and a time."); return false; }
+    FLDCombatHit Hit;
+    Hit.HitId=FGuid::NewGuid();
+    Hit.EffectId=FGuid::NewGuid();
+    Hit.Target={Body->Victim,Body->Identity};
+    Hit.SourceBody={Pusher->Victim,Pusher->Identity};
+    Hit.SourceEntity=Pusher->Victim.EntityId;
+    Hit.CreditOwner=Pusher->Victim.EntityId;
+    Hit.HitClass=ELDCombatHitClass::Ability;
+    Hit.Source={ELDCombatSourceKind::Learned,FName(TEXT("craft_q_directional"))};
+    Hit.KnockbackSource=Hit.Source;
+    Hit.KnockbackCm=Cm;
+    Hit.KnockbackMs=Ms;
+    Hit.KnockbackTransferBp=TransferBp;
+    Hit.bKnockbackFromAnchor=true;
+    Hit.KnockbackAnchorCm=FootOf(Victim)-Way*100.;
+    bool bApplied=false;
+    return ApplyKnockback(Victim,*Body,Hit,Mode->GetAuthorityNowMs(),bApplied,Error);
+}
+
+bool ALDCombatDirector::DevStrikeCreations(ALDCharacter& By, const FVector& At, double RadiusCm, int64 DamageP2, FString& Error)
+{
+    const FLDBodyCombatState* Striker=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&By));
+    const ALDGameMode* Mode=Core();
+    if (!Striker || !Mode) { Error=TEXT("DevStrikeCreations needs a living body."); return false; }
+    FLDCombatHit Hit;
+    Hit.HitId=FGuid::NewGuid();
+    Hit.EffectId=FGuid::NewGuid();
+    Hit.SourceBody={Striker->Victim,Striker->Identity};
+    Hit.SourceEntity=Striker->Victim.EntityId;
+    Hit.CreditOwner=Striker->Victim.EntityId;
+    Hit.HitClass=ELDCombatHitClass::Ability;
+    Hit.Source={ELDCombatSourceKind::Learned,FName(TEXT("craft_q_ground"))};
+    Hit.BaseP2=DamageP2;
+    return HitBagsInCircle(At,RadiusCm,Hit,Mode->GetAuthorityNowMs(),Error);
+}
+
+bool ALDCombatDirector::DevLaunchFlightAtBoard(ALDCharacter& Shooter, ALDCharacter& BoardOwner, FString& Error)
+{
+    const FLDBodyCombatState* From=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&Shooter));
+    const FLDBodyCombatState* Keeper=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&BoardOwner));
+    const ALDGameMode* Mode=Core();
+    const FLDCombatBag* Board=Keeper ? Bags.FindByPredicate([Keeper](const FLDCombatBag& Bag)
+        { return Bag.bEscort && Bag.HpP2>0 && Bag.Payload.SourceEntity==Keeper->Victim.EntityId; }) : nullptr;
+    if (!From || !Board || !Mode) { Error=TEXT("DevLaunchFlightAtBoard needs a shooter and a standing board."); return false; }
+    // From 5 m out on the board's far side from its keeper, straight at it: the board is what it meets first. The first of
+    // a fan of ways round that side with a clear line to the board.
+    const FVector Behind=FVector(Board->CentreCm-FootOf(BoardOwner)).GetSafeNormal2D();
+    if (Behind.IsNearlyZero()) { Error=TEXT("The board stands on its keeper."); return false; }
+    UWorld* World=GetWorld();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LDDevBoardFlight),false);
+    FVector Origin=FVector::ZeroVector;
+    bool bClear=false;
+    for (const double Turn : {0.,30.,-30.,60.,-60.})
+    {
+        Origin=Board->CentreCm+Behind.RotateAngleAxis(Turn,FVector::UpVector)*500.;
+        FHitResult Hit;
+        if (World && !World->LineTraceSingleByChannel(Hit,Origin+FVector(0,0,90),Board->CentreCm+FVector(0,0,90),ECC_WorldStatic,Query))
+        { bClear=true; break; }
+    }
+    if (!bClear) { Error=TEXT("No clear line to the board."); return false; }
+    const FVector Way=FVector(Board->CentreCm-Origin).GetSafeNormal2D();
+    FLDCombatProjectile Flight;
+    Flight.EffectId=FGuid::NewGuid();
+    Flight.FlightId=FGuid::NewGuid();
+    Flight.SourceBody={From->Victim,From->Identity};
+    Flight.SourceEntity=From->Victim.EntityId;
+    Flight.CreditOwner=From->Victim.EntityId;
+    Flight.Source={ELDCombatSourceKind::Learned,FName(TEXT("craft_e_directional"))};
+    Flight.Payload.HitId=FGuid::NewGuid();
+    Flight.Payload.EffectId=Flight.EffectId;
+    Flight.Payload.SourceBody=Flight.SourceBody;
+    Flight.Payload.SourceEntity=Flight.SourceEntity;
+    Flight.Payload.CreditOwner=Flight.CreditOwner;
+    Flight.Payload.Source=Flight.Source;
+    Flight.Payload.HitClass=ELDCombatHitClass::Ability;
+    Flight.Payload.BaseP2=100;
+    Flight.OriginCm=Origin;
+    Flight.Direction=Way;
+    Flight.SpeedCmPerSec=1400;
+    Flight.RangeCm=FVector::Dist2D(Origin,Board->CentreCm)+600.;
+    Flight.RadiusCm=40;
+    Flight.AdvancedThroughMs=Mode->GetAuthorityNowMs();
+    Flight.bSkillProjectile=true;
+    Projectiles.Add(MoveTemp(Flight));
+    return true;
+}
+
+bool ALDCombatDirector::DevHandWallTo(ALDCharacter& From, ALDCharacter& To, FString& Error)
+{
+    const FLDBodyCombatState* Giver=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&From));
+    const FLDBodyCombatState* Taker=Bodies.Find(TWeakObjectPtr<ALDCharacter>(&To));
+    if (!Giver || !Taker) { Error=TEXT("DevHandWallTo needs two bodies."); return false; }
+    for (int32 Index=Bags.Num()-1; Index>=0; --Index)
+    {
+        FLDCombatBag& Bag=Bags[Index];
+        if (Bag.HalfLengthCm<=0 || Bag.HpP2<=0 || Bag.Payload.SourceEntity!=Giver->Victim.EntityId) { continue; }
+        Bag.Payload.SourceBody={Taker->Victim,Taker->Identity};
+        Bag.Payload.SourceEntity=Taker->Victim.EntityId;
+        Bag.Payload.CreditOwner=Taker->Victim.EntityId;
+        return true;
+    }
+    Error=TEXT("No standing wall of From's.");
+    return false;
 }
 #endif

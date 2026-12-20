@@ -363,6 +363,8 @@ void ALDCombatDirector::CancelEntityEffects(const FGuid& Entity)
     Fogs.RemoveAll([&Entity](const FLDCombatFog& Fog) { return Fog.Owner.SourceEntity==Entity; });
     // Its bags and ground states end with it.
     RemoveBags([&Entity](const FLDCombatBag& Bag) { return Bag.Payload.SourceEntity==Entity; });
+    Tapes.RemoveAll([&Entity](const FLDCombatTape& Tape) { return Tape.SourceEntity==Entity; });
+    ForgetCrossingFoot(Entity);
     ShardBursts.RemoveAll([&Entity](const FLDCombatShardBurst& Burst) { return Burst.OwnerEntity==Entity; });
     GroundStates.RemoveAll([&Entity](const FLDGroundState& Ground) { return Ground.Owner.SourceEntity==Entity; });
     ContactMotion.RemoveAll([&Entity](const auto& Frame) { return Frame.Batch->Body.Victim.EntityId==Entity; });

@@ -16,6 +16,7 @@ public:
     virtual void Tick(float Delta) override;
     // An observed body's published death: the fall plays at once. Null when the world cannot spawn it.
     static ALDBodyPuppet* SpawnFall(const ULDHumanoidVisualComponent& Source);
+    ULDHumanoidVisualComponent* FallingBody() const;
 private:
     static ALDBodyPuppet* Spawn(const ULDHumanoidVisualComponent& Source);
     UPROPERTY() TObjectPtr<ULDHumanoidVisualComponent> Body;

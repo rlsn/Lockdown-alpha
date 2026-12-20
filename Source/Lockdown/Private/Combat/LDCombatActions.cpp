@@ -264,6 +264,8 @@ void ALDCombatDirector::ClosePending(FLDCombatEntityRecord& Record, ELDCombatRej
 void ALDCombatDirector::EndMatchActions()
 {
     RemoveBags([](const FLDCombatBag&) { return true; });
+    Tapes.Reset();
+    LinkFeet.Reset();
     GroundEffects.Reset();
     MonsterStrikes.Reset();
     ContactMotion.Reset();
@@ -2929,9 +2931,10 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             { Prop->AcceptDamage(Template.EffectId, Template.DemolishBp>0, Template.CreditOwner); }
             return true;
         }
-        // A centre pull gathers on the locked target's feet (its zone stands there too).
+        // A centre pull gathers on the locked target's feet (its zone stands there too); a push keeps the release foot, so it
+        // drives the target along the caster-to-target line at the hit, not the caster's facing then (nor a dead caster's).
         FLDCombatHit Locked=Template;
-        if (Locked.bKnockbackFromAnchor) { Locked.KnockbackAnchorCm=TargetFoot; }
+        if (Locked.bKnockbackFromAnchor && Locked.bKnockbackPull) { Locked.KnockbackAnchorCm=TargetFoot; }
         Locked.HitId=FGuid::NewGuid();
         Locked.Target=UnitTarget;
         PendingHits.Add(Locked);

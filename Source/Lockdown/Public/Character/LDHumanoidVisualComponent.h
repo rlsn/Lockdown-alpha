@@ -99,7 +99,13 @@ public:
     // body's from its own flags): it wears the amber shell and hexagon anchor plate (LDHitVfx::ImmuneLookOf) and a knock-back
     // shows no flinch clip or lean.
     void SetControlImmune(bool bImmune) { bControlImmune = bImmune; }
+    // Mechanic presentation (LDMechanicFeel): a pushed body meeting a wall or a body holds its pose StopSeconds and jolts,
+    // Hard 0..1; its launch lift drops at once.
+    void MechanicImpact(float StopSeconds, float Hard);
+    // Captures only (LDAimCaptureProbe): the body shows as pushed for Seconds whatever its statuses say.
+    void DevHoldKnockback(float Seconds) { DevKnockbackUntil = Clock + FMath::Max(Seconds, 0.f); }
     bool IsControlImmune() const { return bControlImmune; }
+    bool IsInKnockback() const { return bKnockback; }
     // P1-D 迷雾消隐剪影: the owner of this shown body stops presenting it now (it left the local player's sight); a cold
     // grey-blue silhouette of its current pose that belongs to no body slides along Velocity (its last presented velocity)
     // and fades (LDHitVfx::FogSilhouetteOf). Nothing when the body cannot show an impact now.
@@ -243,10 +249,25 @@ private:
     int32 CarriedPickStacks = 0;
     void HideCarried();
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
+    // The knock-away (LDMechanicFeel): a pushed body's presented lift off the ground and its peak, the wake behind it, the
+    // hold of an impact and its jolt. Presentation only; the capsule never leaves the ground.
+    void UpdateLaunch(const FVector& Velocity, float Delta, bool bFalling, float EffectScale);
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> KnockTrail;
+    float LaunchLift = 0.f, LaunchPeak = 0.f, ImpactJolt = 0.f;
+    double ImpactStopUntil = -1., ImpactJoltAt = -1.;
+    bool bLaunchSeen = false, bAirborne = false;
+    // A pushed body's dust line: where its last puff went down; the landing's skid while the push still slides it.
+    FVector LaunchDustAt = FVector::ZeroVector;
+    bool bLaunchDust = false, bSkidding = false;
+    double DevKnockbackUntil = -1.;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
     double ChargeEffectOnset = -1.;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> WindupEffect;
     double WindupEffectOnset = -1.;
+    // When the windup aura was released (Deactivate), and the pulse was played: the Cobalt aura and nova carry a light whose
+    // particle outlives them, so each is cut LingerCutSeconds on (-1: nothing to cut).
+    double WindupReleasedAt = -1.;
+    double PulsePlayedAt = -1.;
     bool bWindupHeavy = false;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> PulseEffect;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> HandEffects[2];

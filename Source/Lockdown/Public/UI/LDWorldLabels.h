@@ -243,9 +243,15 @@ namespace LDWorldLabels
 
     // The ground marks the aim decals carry beside the aim preview (docs/systems/VISION_AND_UI.md, aim preview): the local body's
     // windup area and corridor layers (brightening with the windup), the landings of its own shots in flight, every visible cone
-    // warning (own or not), the own feet's ring and a living Boss's two gold rings. While the aim decals are live the ground and
-    // label passes draw no lines for these (a hand-anchored windup mark stays a line).
+    // warning (own or not), the own feet's ring and a living Boss's two gold rings; and the threats other players warn of
+    // (FMark::bThreat, closing with Progress): every presented body's windup areas and corridors, every visible landing of a
+    // shot not the local player's, and a lock on the local body (under its feet, closing with its caster's windup). While the
+    // aim decals are live the ground and label passes draw no lines for these (a hand-anchored windup mark and a heavy move's
+    // danger frame stay lines).
     LOCKDOWN_API void CollectOwnGroundMarks(const ALDPlayerController& PC,const FLDDemoContentDefinitions* Content,TArray<LDAimDecal::FMark>& Out);
+    // Dev (the aim capture's warning shots): the local body's own windup and landings are laid as the threats other players
+    // see of them, through the same marks.
+    LOCKDOWN_API extern bool bDevOwnAsThreat;
 
     // The motion of one status mark over a body: it pops in when its status starts, knocks when its stacks rise, blinks over
     // its last MarkBlinkSeconds and shrinks away where it last stood. A body first seen shows its marks at rest.

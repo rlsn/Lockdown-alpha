@@ -394,6 +394,8 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> BumperFormat;
     UPROPERTY() TObjectPtr<UHorizontalBox> BumperSeats;
     UPROPERTY() TObjectPtr<UTextBlock> BumperProblem;
+    // A faulted room never moves on by itself: its one way out, under the sentence (the room's ordinary leave).
+    UPROPERTY() TObjectPtr<ULDCommandButton> BumperLeave;
     // The picture and its words, and over them the slabs that bring it in and take it away (LDBumper::Wipe).
     UPROPERTY() TObjectPtr<UWidget> BumperPicture;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> BumperSeatStates;

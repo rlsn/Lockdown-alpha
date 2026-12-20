@@ -118,7 +118,7 @@
 
 ## 位移
 
-- 主动冲刺用复制根运动 `FLDRootMotionSource_EaseOutDash`；击退用线性常力。
+- 主动冲刺与击退都用根运动 `FLDRootMotionSource_EaseOutDash`：ease-out cubic 曲线 1−(1−t)³，静止起步时起速是平均速度的 3 倍，末速为 0（`LDDashCurve::EaseOutCubic`）；已经在动的身体以当前速度起步。
 - 技能跳跃由战斗层推进弧线；起跳切入飞行、逐步改位置及落地切回行走后，都同步权威运动流的位置和支撑状态。
   带返程的跳跃在落地同一步再次起跳，也必须同步为空中状态，避免下一步原生移动提交因支撑不一致而中止对局。
 - **落点截断**（`StartDemoDash`）：冲刺与技能位移按 `LDGroundLanding::Resolve` 截到“合法地面且有完整步行路线回到起点”的最远处；

@@ -167,6 +167,11 @@ struct FLDBuildPrimitivesAccess
     static void CueBody(ALDCombatDirector& Driver, FLDBodyCombatState& Body, uint8 Event, int64 NowMs) { Driver.CueBody(Body, Event, NowMs); }
     static void ExpireStatuses(ALDCombatDirector& Driver, int64 NowMs) { Driver.ExpireStatuses(NowMs); }
     static void CancelEntityEffects(ALDCombatDirector& Driver, const FGuid& Entity) { Driver.CancelEntityEffects(Entity); }
+    static void ForgetCrossingFoot(ALDCombatDirector& Driver, const FGuid& Entity) { Driver.ForgetCrossingFoot(Entity); }
+    static bool FollowAttached(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.FollowAttachedCreations(NowMs, Error); }
+    static bool PinWall(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact,
+        double RemainingCm, int64 NowMs, FString& Error, bool& bPinned)
+    { return Driver.PinOnWall(Body, Actor, Impact, RemainingCm, ELDWallSurface::Concrete, NowMs, Error, &bPinned); }
     static void KeywordStatuses(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out)
     { Driver.AppendKeywordStatuses(Body, NowMs, Out); }
     static void MarkBuildUnsafe(ALDCombatDirector& Driver, const FGuid& Entity, int64 NowMs) { Driver.MarkBuildUnsafe(Entity, NowMs); }
@@ -351,8 +356,8 @@ struct FLDBuildPrimitivesAccess
     static bool Catch(ALDCombatDirector& Driver, const FLDCombatProjectile& Flight, const FVector& At, int64 NowMs, FString& Error)
     { return Driver.CatchReturnedFlight(Flight, At, NowMs, Error); }
     static bool PushBlock(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact,
-        bool bBody, const ALDCharacter* Blocker, int64 NowMs, FString& Error)
-    { return Driver.AnswerPushBlock(Body, Actor, Impact, bBody, Blocker, NowMs, Error, nullptr); }
+        bool bBody, const ALDCharacter* Blocker, int64 NowMs, FString& Error, double RemainingCm = -1.)
+    { return Driver.AnswerPushBlock(Body, Actor, Impact, bBody, Blocker, NowMs, Error, nullptr, RemainingCm < 0. ? Impact.PushCm : RemainingCm); }
     static bool RefundJuggle(ALDCombatDirector& Driver, FLDBodyCombatState& Source, FName From, int64 NowMs, FString& Error)
     { return Driver.RefundJuggle(Source, From, NowMs, Error); }
     static bool HealTab(ALDCombatDirector& Driver, const FLDCombatHit& Settle, FString& Error) { return Driver.HealSettledTab(Settle, Error); }
@@ -7245,6 +7250,28 @@ bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
     F.Place(Walker, 0, 0);
     if (!TestTrue(TEXT("The return settles: ") + Error, Step(1200))) { return false; }
     bGood &= TestTrue(TEXT("Each body trips a tape once"), F.Body(Walker).Stuns.IsEmpty());
+    // Mechanics phase 0 (bug 5): a body that leaves the tape's check area forgets its last foot, so walking round an end and
+    // coming in from the other side is no crossing; neither is a teleport across.
+    {
+        const FLDCombatBodyRef Rounder = F.AddBody();
+        F.Place(Rounder, -120, 0);
+        if (!TestTrue(TEXT("The rounder is watched: ") + Error, Step(1300))) { return false; }
+        F.Place(Rounder, 1000, 0);
+        if (!TestTrue(TEXT("The rounder leaves the area: ") + Error, Step(1400))) { return false; }
+        F.Place(Rounder, -120, 600);
+        if (!TestTrue(TEXT("The rounder comes back the far side: ") + Error, Step(1500))) { return false; }
+        bGood &= TestTrue(TEXT("Coming back from outside the check area is no crossing"), F.Body(Rounder).Stuns.IsEmpty());
+        const FLDCombatBodyRef Jumper = F.AddBody();
+        F.Place(Jumper, 150, 0);
+        if (!TestTrue(TEXT("The jumper is watched: ") + Error, Step(1600))) { return false; }
+        FAccess::ForgetCrossingFoot(*F.Driver, F.Body(Jumper).Victim.EntityId);
+        F.Place(Jumper, 150, 600);
+        if (!TestTrue(TEXT("The jumper lands across: ") + Error, Step(1700))) { return false; }
+        bGood &= TestTrue(TEXT("A teleport across the tape is no crossing"), F.Body(Jumper).Stuns.IsEmpty());
+        // The owner leaving takes its tapes with it.
+        FAccess::CancelEntityEffects(*F.Driver, Owner.Victim.EntityId);
+        bGood &= TestTrue(TEXT("The owner leaving clears its tapes"), FAccess::Tapes(*F.Driver).IsEmpty());
+    }
     // A released tape lies square to the throw from the caster's foot to the ground point, whichever way that is.
     FAccess::Tapes(*F.Driver).Reset();
     const TCHAR* Host = TEXT("craft_q_ground");
@@ -8797,7 +8824,9 @@ bool FLDCombatLibraryComboMatrixTest::RunTest(const FString& Parameters)
             Report(Name, bRan && bRides && bOff, FString::Printf(TEXT("rides=%d set_off=%d %s"), bRides, bOff, *C.Error));
         }
     }
-    // 10. 筑墙+拉帮结派+重击: the owner's push slides the stake; its lines run from where it is now.
+    // 10. 筑墙+拉帮结派+重击: the owner's push leaves its own stake where it stands, and its lines with it. (Mechanics phase 0,
+    // bug 10, PO-approved 2026-12-20: the owner's own hits, chains and pushes neither set off nor move its stake; this case
+    // used to expect the push to slide it.)
     {
         FCombo C;
         if (!Setup(C, {TEXT("build_wall"), TEXT("build_gang"), TEXT("build_heavy")}, 1500, 600) || !Raise(C, FVector(300, 0, 0), 1000))
@@ -8824,10 +8853,10 @@ bool FLDCombatLibraryComboMatrixTest::RunTest(const FString& Parameters)
                 Stake = FAccess::Bags(*C.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
                 TArray<FLDCombatLinkSegment> Links;
                 FAccess::LinkSegments(*C.F.Driver, Links);
-                const bool bMoved = Stake && FVector::Dist2D(Stake->CentreCm, Placed) > 50.;
+                const bool bStays = Stake && FVector::Dist2D(Stake->CentreCm, Placed) < 1.;
                 const bool bFollows = Stake && !Links.IsEmpty() && Links.ContainsByPredicate([Stake](const FLDCombatLinkSegment& Link)
                 { return FVector::Dist2D(Link.A, Stake->CentreCm) < 1. || FVector::Dist2D(Link.B, Stake->CentreCm) < 1.; });
-                Report(TEXT("pushed stake keeps its lines"), bRan && bMoved && bFollows,
+                Report(TEXT("pushed stake keeps its lines"), bRan && bStays && bFollows,
                     FString::Printf(TEXT("stake_moved=%.0f links=%d follow=%d %s"), Stake ? FVector::Dist2D(Stake->CentreCm, Placed) : -1., Links.Num(),
                         bFollows, *C.Error));
             }
@@ -9091,6 +9120,224 @@ bool FLDCombatLibraryBoomerangHomeTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("and slides back to the release point once"), FVector::Dist2D(Back.CentreCm, Home) < 1.
         && Back.SlideLeftCm <= 0 && Back.SlideHomeCm.IsZero());
     return bGood;
+}
+
+// Mechanics phase 0 (D1): a flight's push drives the struck body along the flight's travel, not from wherever its push was
+// anchored at release (the caster's foot then, or a body facing elsewhere), and still so when the caster has died.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFlightPushAlongTravelTest, "Lockdown.Rules.Combat.Knockback.FlightPushAlongTravel",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDFlightPushAlongTravelTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = true;
+    for (const bool bCasterDead : {false, true})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Caster = F.AddBody(), Struck = F.AddBody();
+        F.Place(Caster, 0, 0);
+        F.Place(Struck, 300, 0);
+        const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+        FLDCombatProjectile Flight;
+        Flight.EffectId = FGuid::NewGuid();
+        Flight.FlightId = FGuid::NewGuid();
+        Flight.SourceBody = Caster;
+        Flight.SourceEntity = Caster.Victim.EntityId;
+        Flight.CreditOwner = Caster.Victim.EntityId;
+        Flight.Source = Source;
+        Flight.Payload = FFixture::Hit(Caster, Struck, 1000);
+        Flight.Payload.EffectId = Flight.EffectId;
+        Flight.Payload.Source = Source;
+        Flight.Payload.KnockbackCm = 300;
+        Flight.Payload.bKnockbackFromAnchor = true;
+        // The release anchor sits off to the side (the caster stepped away or faced elsewhere): the push must not follow it.
+        Flight.Payload.KnockbackAnchorCm = F.Foot(Struck) + FVector(0, -400, 0);
+        Flight.OriginCm = F.Foot(Caster);
+        Flight.Direction = FVector(1, 0, 0);
+        Flight.SpeedCmPerSec = 1000;
+        Flight.RangeCm = 800;
+        Flight.RadiusCm = 50;
+        Flight.AdvancedThroughMs = 1000;
+        FAccess::Projectiles(*F.Driver).Add(Flight);
+        if (bCasterDead) { F.Body(Caster).bPendingDeath = true; }
+        if (!Fly(*this, F, 1500)) { return false; }
+        const FLDCombatHit* Hit = FAccess::PendingHits(*F.Driver).FindByPredicate([&Struck](const FLDCombatHit& Each) { return Each.Target == Struck; });
+        const FString Case = bCasterDead ? TEXT(" (caster dead)") : TEXT("");
+        if (!TestNotNull(TEXT("The flight strikes the body") + Case, Hit)) { return false; }
+        const FVector Way = (F.Foot(Struck) - Hit->KnockbackAnchorCm).GetSafeNormal2D();
+        bGood &= TestTrue(TEXT("The push runs along the flight's travel") + Case,
+            Hit->bKnockbackFromAnchor && !Hit->bKnockbackPull && FVector::DotProduct(Way, FVector(1, 0, 0)) > .999);
+    }
+    return bGood;
+}
+
+// Mechanics phase 0, bug 7: a recipe zone of a wall (火墙 / 护城河 / 封街夜市) stands round its wall wherever the wall goes and
+// ends with it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDRecipeZoneFollowsWallTest, "Lockdown.Rules.Combat.Library.RecipeZoneFollowsWall",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDRecipeZoneFollowsWallTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    F.Place(Owner, 0, 0);
+    const FGuid Release = FGuid::NewGuid();
+    FLDCombatBag& Wall = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Wall.Payload = FFixture::Hit(Owner, Owner, 1000);
+    Wall.Payload.EffectId = Release;
+    Wall.ObservedKey = FGuid::NewGuid();
+    Wall.CentreCm = F.Foot(Owner) + FVector(300, 0, 0);
+    Wall.HalfLengthCm = 220;
+    Wall.Along = FVector(0, 1, 0);
+    Wall.BodyRadiusCm = 30;
+    Wall.HpP2 = 20000;
+    Wall.ExpiresAtMs = 30000;
+    FLDCombatZone& Zone = FAccess::Zones(*F.Driver).AddDefaulted_GetRef();
+    Zone.EffectId = Release;
+    Zone.SourceEntity = Owner.Victim.EntityId;
+    Zone.CentreCm = Wall.CentreCm;
+    Zone.RadiusCm = 220;
+    Zone.StartMs = 1000;
+    Zone.EndMs = 7000;
+    Zone.IntervalMs = 500;
+    Zone.Count = 12;
+    Zone.bFollowsWall = true;
+    FString Error;
+    F.Now(1000);
+    if (!TestTrue(TEXT("The zone finds its wall: ") + Error, FAccess::FollowAttached(*F.Driver, 1000, Error))) { return false; }
+    FAccess::Bags(*F.Driver)[0].CentreCm += FVector(250, 100, 0);
+    F.Now(1500);
+    if (!TestTrue(TEXT("The zone follows: ") + Error, FAccess::FollowAttached(*F.Driver, 1500, Error))) { return false; }
+    const FLDCombatZone& Followed = FAccess::Zones(*F.Driver)[0];
+    bool bGood = TestTrue(TEXT("The zone stands round the moved wall"), FVector::Dist2D(Followed.CentreCm, FAccess::Bags(*F.Driver)[0].CentreCm) < 1.
+        && Followed.EndMs == 7000);
+    FAccess::Bags(*F.Driver)[0].HpP2 = 0;
+    F.Now(2000);
+    if (!TestTrue(TEXT("The broken wall settles: ") + Error, FAccess::FollowAttached(*F.Driver, 2000, Error))) { return false; }
+    bGood &= TestTrue(TEXT("The zone ends with its wall"), FAccess::Zones(*F.Driver)[0].EndMs == 2000
+        && FAccess::Zones(*F.Driver)[0].Pulsed == FAccess::Zones(*F.Driver)[0].Count);
+    return bGood;
+}
+
+// Mechanics phase 0, bug 8: a pull flung into a wall is stunned when its card promises a wall stun (漩涡), and a plain pull is
+// never pinned.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPullWallStunTest, "Lockdown.Rules.Combat.Knockback.PullWallStun",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPullWallStunTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Pulled = F.AddBody();
+    F.Place(Holder, 0, 0);
+    F.Place(Pulled, 400, 0);
+    F.Now(1000);
+    FLDCombatHit Pull = FFixture::Hit(Holder, Pulled, 0);
+    Pull.KnockbackSource = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    Pull.KnockbackCm = 500;
+    Pull.KnockbackMs = 400;
+    Pull.bKnockbackPull = true;
+    FLDCombatKnockbackImpact Impact;
+    Impact.Push = MakeShared<const FLDCombatHit>(Pull);
+    Impact.Holder = Holder;
+    Impact.EffectId = Pull.EffectId;
+    Impact.PushSource = Pull.KnockbackSource;
+    Impact.StartMs = 1000; Impact.EndMs = 1400; Impact.PushCm = 500;
+    Impact.Direction = FVector(-1, 0, 0);
+    FString Error;
+    bool bPinned = false;
+    if (!TestTrue(TEXT("A plain pull meets the wall: ") + Error, FAccess::PinWall(*F.Driver, F.Body(Pulled), F.Actor(Pulled), Impact, 300., 1000, Error, bPinned)))
+    { return false; }
+    bool bGood = TestFalse(TEXT("A plain pull is never pinned"), bPinned);
+    FAccess::PendingHits(*F.Driver).Reset();
+    Impact.WallStunMs = 800;
+    if (!TestTrue(TEXT("A 漩涡 pull meets the wall: ") + Error, FAccess::PinWall(*F.Driver, F.Body(Pulled), F.Actor(Pulled), Impact, 300., 1000, Error, bPinned)))
+    { return false; }
+    bGood &= TestTrue(TEXT("A pull with a wall stun is stunned on the wall"), bPinned
+        && FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Pulled](const FLDCombatHit& Hit) { return Hit.Target == Pulled && Hit.StunDurationMs > 0; }));
+    return bGood;
+}
+
+// Mechanics phase 0, bug 9: a chain that has nobody new to jump to goes back to its first target only within its reach.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChainFallbackReachTest, "Lockdown.Rules.Combat.Elements.ChainFallbackReach",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDChainFallbackReachTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = true;
+    for (const bool bFirstLeaves : {false, true})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Caster = F.AddBody(), First = F.AddBody(), Second = F.AddBody();
+        F.Place(Caster, -600, 0);
+        F.Place(First, 0, 0);
+        F.Place(Second, 300, 0);
+        FLDDemoEffectDefinition Bounce;
+        Bounce.Opcode = uint16(ELDDemoEffectOp::ChainBounce);
+        Bounce.Count = 2;
+        Bounce.IntervalMs = 100;
+        Bounce.RatioBp = 5000;
+        Bounce.RadiusCm = {450, 1};
+        FLDCombatHit Bolt = FFixture::Hit(Caster, First, 1000);
+        FString Error;
+        if (!TestTrue(TEXT("The chain starts: ") + Error, FAccess::StartChain(*F.Driver, Bolt, First, F.Foot(First), Bounce, 1000, Error))) { return false; }
+        F.Now(1100);
+        if (!TestTrue(TEXT("The first hop: ") + Error, FAccess::AdvanceElements(*F.Driver, 1100, Error))) { return false; }
+        const FString Case = bFirstLeaves ? TEXT(" (the first target ran out of reach)") : TEXT("");
+        bGood &= TestTrue(TEXT("The bolt jumps to the second body") + Case, FAccess::PendingHits(*F.Driver).ContainsByPredicate(
+            [&Second](const FLDCombatHit& Hit) { return Hit.Target == Second; }));
+        FAccess::PendingHits(*F.Driver).Reset();
+        if (bFirstLeaves) { F.Place(First, -1200, 0); }
+        F.Now(1200);
+        if (!TestTrue(TEXT("The second hop: ") + Error, FAccess::AdvanceElements(*F.Driver, 1200, Error))) { return false; }
+        const bool bBack = FAccess::PendingHits(*F.Driver).ContainsByPredicate([&First](const FLDCombatHit& Hit) { return Hit.Target == First; });
+        bGood &= bFirstLeaves ? TestFalse(TEXT("The bolt never goes back past its reach") + Case, bBack)
+            : TestTrue(TEXT("The bolt goes back to the first target within its reach"), bBack);
+    }
+    return bGood;
+}
+
+// Mechanics phase 0, bug 11: a body a board turns back keeps its push watched, so a later wall or body still answers it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBoardReboundRewatchTest, "Lockdown.Rules.Combat.Library.BoardReboundRewatch",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDBoardReboundRewatchTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Keeper = F.AddBody(), Pusher = F.AddBody(), Knocked = F.AddBody();
+    F.Place(Keeper, 200, 0);
+    F.Place(Pusher, -400, 300);
+    F.Place(Knocked, 0, 0);
+    F.Now(1000);
+    FString Error;
+    if (!TestTrue(TEXT("Movement configures: ") + Error, F.Actor(Knocked).ConfigureDemoMovement(*F.Catalog, Error))) { return false; }
+    FAccess::BindMotion(*F.Mode, Knocked, F.Actor(Knocked));
+    F.Actor(Keeper).SetActorRotation(FRotator::ZeroRotator);
+    FLDCombatBag& Board = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Board.Payload = FFixture::Hit(Keeper, Keeper, 0);
+    Board.ObservedKey = FGuid::NewGuid();
+    Board.bEscort = true;
+    Board.bReflect = true;
+    Board.FollowCm = 120;
+    Board.BodyRadiusCm = 60;
+    Board.HpP2 = 12000;
+    Board.ExpiresAtMs = 30000;
+    FLDCombatHit Push = FFixture::Hit(Pusher, Knocked, 0);
+    Push.KnockbackSource = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+    Push.KnockbackCm = 600;
+    Push.KnockbackMs = 500;
+    Push.bKnockbackFromAnchor = true;
+    Push.KnockbackAnchorCm = F.Foot(Knocked) - FVector(100, 0, 0);
+    if (!TestTrue(TEXT("The push lands: ") + Error, F.Apply(Push, Error))) { return false; }
+    if (!TestTrue(TEXT("The push is watched"), F.Body(Knocked).PendingImpact.IsSet())) { return false; }
+    F.Now(1050);
+    if (!TestTrue(TEXT("The board turns it: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1050, Error))) { return false; }
+    const TOptional<FLDCombatKnockbackImpact>& Watched = F.Body(Knocked).PendingImpact;
+    return TestTrue(TEXT("The turned body's push is watched again along its new way"), Watched.IsSet() && Watched->StartMs == 1050
+        && FVector::DotProduct(Watched->Direction, FVector(-1, 0, 0)) > .9);
 }
 
 // 推土机 (projectile_carry): the flight goes on through the bodies it strikes, each taking the full package and pushed along
@@ -9516,6 +9763,22 @@ bool FLDCombatLibraryStakeLinesTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A newer stake stands: ") + Error, FAccess::PlaceStake(*F.Driver, F.Body(Owner), Source, Line,
         Post + FVector(100, 0, 0), Ledger, 2000, Error))) { return false; }
     bGood &= TestEqual(TEXT("and replaces the old one"), Bags.FilterByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; }).Num(), 1);
+    // Mechanics phase 0 (bug 10): the owner's own damage, pushing area hit on its stake neither sets it off nor moves it.
+    {
+        const FLDCombatBag* Before = Bags.FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
+        if (!TestNotNull(TEXT("The newer stake stands"), Before)) { return false; }
+        const FVector At = Before->CentreCm;
+        const int64 Hp = Before->HpP2;
+        FLDCombatHit Own = FFixture::Hit(Owner, Owner, 5000);
+        Own.EffectId = FGuid::NewGuid();
+        Own.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_w_ground"));
+        Own.KnockbackCm = 300;
+        FAccess::PendingHits(*F.Driver).Reset();
+        FAccess::HitBags(*F.Driver, At, 200., Own, 2100);
+        const FLDCombatBag* After = Bags.FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
+        bGood &= TestTrue(TEXT("The owner's own hit leaves its stake whole and in place"), After && After->HpP2 == Hp
+            && After->CentreCm.Equals(At, 1.) && After->SlideLeftCm <= 0.);
+    }
     for (FLDCombatBag& Bag : Bags) { if (Bag.bStake) { Bag.ExpiresAtMs = 2500; } }
     FAccess::PendingHits(*F.Driver).Reset();
     F.Now(2500);
@@ -13221,6 +13484,32 @@ bool FLDRecipeEffectsTest::RunTest(const FString&)
             &F.Actor(Stood), 1000, Error))) { return false; }
         const int32 Stuns = int32(Algo::CountIf(FAccess::PendingHits(*F.Driver), [](const FLDCombatHit& Hit) { return Hit.StunDurationMs == 1000; }));
         bGood &= TestEqual(Count > 1 ? TEXT("连环叉 stuns both on the pass") : TEXT("Another piercing push stuns nobody on the pass"), Stuns, Count > 1 ? 2 : 0);
+    }
+
+    // Mechanics phase 0 (D3, D11): a wall rebound hands on what the push really had left along its curve (the block's own
+    // remaining distance, not a linear share of its time), and that leg is not diminished, resisted or iced a second time.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Flung = F.AddBody();
+        F.Place(Holder, 0, -300); F.Place(Flung, 0, 0);
+        F.Now(1090);
+        if (!TestTrue(TEXT("Movement configures: ") + Error, F.Actor(Flung).ConfigureDemoMovement(*F.Catalog, Error))) { return false; }
+        FAccess::BindMotion(*F.Mode, Flung, F.Actor(Flung));
+        FLDCombatHit Push = FFixture::Hit(Holder, Flung, 0);
+        Push.KnockbackSource = SourceOf(ELDCombatSourceKind::Learned, CardHost);
+        Push.KnockbackCm = 300; Push.KnockbackMs = 300;
+        Push.KnockbackRebounds = 1; Push.KnockbackReboundBp = 8000;
+        FLDCombatKnockbackImpact Impact;
+        Impact.Push = MakeShared<const FLDCombatHit>(Push);
+        Impact.StartMs = 1000; Impact.EndMs = 1300; Impact.PushCm = 300;
+        Impact.Direction = FVector::ForwardVector;
+        // 30% into its time the cubic push has 180 cm of its 300 left (a linear share would read 210).
+        if (!TestTrue(TEXT("The rebound resolves: ") + Error, FAccess::PushBlock(*F.Driver, F.Body(Flung), F.Actor(Flung), Impact, false,
+            nullptr, 1090, Error, 180.))) { return false; }
+        const TOptional<FLDCombatKnockbackImpact>& Leg = F.Body(Flung).PendingImpact;
+        bGood &= TestTrue(TEXT("The rebound leg runs 80% of what was really left, once"), Leg.IsSet()
+            && FMath::IsNearlyEqual(Leg->PushCm, 180. * .8, 1.));
     }
 
     // 滚远点 body_rebound: the holder's push takes 80% x 2 once; 冰上漂 ice_dash: 30% off on the holder's own ice only.

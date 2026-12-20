@@ -91,6 +91,11 @@ namespace LDHUD
         // bucket, and no settle build owed.
         bool OnlyLive(const FReadModelKey& Key) const;
         void Rebuilt(const FReadModelKey& Key,bool bLive);
+        // What the gate last saw (the dev rebuild-cause counters in ULDHUD read it).
+        const FReadModelKey& LastKey() const {return Last;}
+        bool HasLast() const {return bHas;}
+        bool WasLive() const {return bLive;}
+        bool OwesSettle() const {return bSettle;}
     private:
         FReadModelKey Last;
         bool bHas=false;
@@ -969,6 +974,9 @@ namespace LDHUD
     };
     inline constexpr float SlotCooldownFontPx=26.f;
     inline constexpr float SlotControlFontPx=15.f;
+    // The emblem picture's side, set in its brush and anchored in the Emblem zone's bottom-left corner. 32 px is the size
+    // every editor build drew (its compiling placeholder), the accepted look; the package drew the 36 px zone before.
+    inline constexpr float SlotEmblemIconPx=32.f;
     inline constexpr float DashCancelCapsuleW=52.f;
     inline constexpr float DashCancelCapsuleH=18.f;
     inline constexpr float DashCancelCapsuleGap=3.f;
@@ -1656,12 +1664,7 @@ namespace LDHUD
         uint8 Element=0;
         // A completed recipe gives the base icon.
         bool bRecipe=false;
-        // A crafted skill without a recipe: its painted icon in the local store (LDUIIcons::PaintedSkillIcon), shown instead of the
-        // base where installed (ShownIconId).
-        FString PaintedIconId;
     };
-    // The icon a skill face shows: its painted one where the local store has it, else its base.
-    LOCKDOWN_API FString ShownIconId(const FComposedIcon& Icon);
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // The element an own Q/W/E skill casts with (0..5, LDHudNext::OwnSkillInk): its ability's own, else the main element its
     // installed cards bring (LDCastLook::ElementsOf, as its cast composes it); 0 for none.

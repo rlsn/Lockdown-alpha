@@ -1971,6 +1971,14 @@ void ULDUIRoot::BuildBumper(UCanvasPanel& Canvas)
     Column->AddChildToVerticalBox(BumperSeats)->SetPadding(FMargin(0,24,0,0));
     BumperProblem=DesignText(FString(),28.f,LDBroadcast::Grey,LDUIFonts::ERole::Strong);BumperProblem->SetAutoWrapText(true);
     Column->AddChildToVerticalBox(BumperProblem)->SetPadding(FMargin(0,28,0,0));
+    // A faulted room stays stopped: leaving straight away is its only action (no confirmation, the room is already over).
+    BumperLeave=MakeButton(TEXT("回主菜单"),TEXT("BumperLeave"),[this](){LeaveRoom();});
+    LDWidgets::SetLook(BumperLeave,LDUIPaint::EButton::Primary);
+    {
+        auto* Size=WidgetTree->ConstructWidget<USizeBox>();Size->SetWidthOverride(292.f);Size->SetHeightOverride(76.f);Size->SetContent(BumperLeave);
+        UVerticalBoxSlot* LeaveSlot=Column->AddChildToVerticalBox(Size);LeaveSlot->SetHorizontalAlignment(HAlign_Left);LeaveSlot->SetPadding(FMargin(0,24,0,0));
+    }
+    BumperLeave->SetVisibility(ESlateVisibility::Collapsed);
     BumperPicture=Face;
     auto* Whole=UIRootLayered(WidgetTree,Face,true,[this](const LDUIPaint::FContext& Paint,const UWidget*){PaintBumperWipe(Paint);});
     UCanvasPanelSlot* BumperSlot=Canvas.AddChildToCanvas(Whole);BumperSlot->SetAnchors(FAnchors(0,0,1,1));BumperSlot->SetOffsets(FMargin(0));
@@ -2051,12 +2059,17 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
     bBumperLeaving=bLeaving;
     const double Released=bLeaving?Now-BumperReleasedAt:-1.;
     if(Released>=LDBumper::FadeSec){BumperShownAt=-1.;BumperReleasedAt=-1.;BumperWipeAt=-1.;bBumperLeaving=false;}
-    const ESlateVisibility Shown=BumperShownAt>=0.?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
+    // Only a faulted room's bumper takes the pointer (for its leave button); every other one lets input through.
+    const bool bFaulted=Match&&Phase==ELDMatchPhase::Faulted;
+    const ESlateVisibility Through=bFaulted?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::HitTestInvisible;
+    const ESlateVisibility Shown=BumperShownAt>=0.?Through:ESlateVisibility::Collapsed;
     if(Bumper->GetVisibility()!=Shown){Bumper->SetVisibility(Shown);}
     if(BumperShownAt<0.){return;}
     const ESlateVisibility Picture=LDBumper::Wipe(BumperWipeAt<0.?-1.:Now-BumperWipeAt,Released).bPicture
-        ?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
+        ?Through:ESlateVisibility::Collapsed;
     if(BumperPicture->GetVisibility()!=Picture){BumperPicture->SetVisibility(Picture);}
+    const ESlateVisibility Leave=bFaulted?ESlateVisibility::Visible:ESlateVisibility::Collapsed;
+    if(BumperLeave&&BumperLeave->GetVisibility()!=Leave){BumperLeave->SetVisibility(Leave);}
     // The roster of this room's current generation: who plays, their seats and kinds.
     const FLDLobbyView* Lobby=Public&&Match&&Public->DemoLobby.Generation==Match->Generation?&Public->DemoLobby:nullptr;
     const int32 Heads=Lobby?Lobby->Members.Num():0;
@@ -2066,8 +2079,8 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
     SetLine(BumperFormat,Format);
     SetLine(BumperProblem,Status);
     if(BumperProblem){BumperProblem->SetColorAndOpacity(bProblem?LDBroadcast::Orange:LDBroadcast::Grey);}
-    // Each seat's real state: this client loading until its own projection is in, every other connected human 已连接 (the
-    // server sends no per-player load progress), AI ready.
+    // Each seat's real state: this client loading until its own projection is in (a stopped room loads nothing: 已连接),
+    // every other connected human 已连接 (the server sends no per-player load progress), AI ready.
     enum class ESeatState : uint8 {Ready,Loading,Connected};
     TArray<TPair<int32,ESeatState>> Seats;
     uint32 Key=HashCombine(GetTypeHash(Heads),1u);
@@ -2078,7 +2091,7 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
             const FLDLobbyMember& Member=Lobby->Members[Seat];
             const bool bSelf=PC.OwnerState.ContenderId.IsValid()&&Member.ContenderId==PC.OwnerState.ContenderId;
             const ESeatState State=Member.Kind!=ELDContenderKind::Human?ESeatState::Ready
-                :bSelf?(bPlaying&&bOwnLoaded?ESeatState::Ready:ESeatState::Loading):ESeatState::Connected;
+                :bSelf&&!bFaulted?(bPlaying&&bOwnLoaded?ESeatState::Ready:ESeatState::Loading):ESeatState::Connected;
             Seats.Emplace(Seat,State);
             Key=HashCombine(Key,HashCombine(GetTypeHash(Member.ContenderId),FCrc::StrCrc32(*Member.Name)));
         }

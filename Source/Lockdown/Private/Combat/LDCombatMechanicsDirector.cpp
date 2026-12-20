@@ -162,7 +162,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // Crowd protection: another body's pushes and pulls diminish in a shared window and miss a steady body.
     FLDDisplacementChain Displacement=Body.Displacement;
     bool bPushShortened=false;
-    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    if (Hit.SourceEntity!=Body.Victim.EntityId && !Hit.bKnockbackLeg)
     {
         // 扎马步: a body that cannot be moved takes no push or pull at all (no interruption either).
         if (DisplacementKeepBp(Body,NowMs)<=0)
@@ -247,7 +247,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     // 重装接盘 (Phase 2F): the push before and after the keep, when another body's push got through a stance.
     double HeavyFullCm=-1., HeavyKeptCm=0.;
-    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    if (Hit.SourceEntity!=Body.Victim.EntityId && !Hit.bKnockbackLeg)
     {
         const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         const double FullCm=PushCm;
@@ -255,7 +255,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity); }
         else { HeavyFullCm=FullCm; HeavyKeptCm=PushCm; }
     }
-    if (Body.bOnEnemyIce)
+    if (Body.bOnEnemyIce && !Hit.bKnockbackLeg)
     {
         FLDGroundTerms Ground;
         if (!GroundTerms(Ground,Error)) { return false; }
@@ -327,8 +327,11 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
         Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs+PushMs});
     }
-    UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),
-        *Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0);
+    // cm: the push as its hit asked (after the displacement chain); moved_cm/move_ms: what the body is really sent (slide,
+    // passive keep and ice included); from/way: where it starts and along what.
+    UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK t=%lld victim=%s source=%s cm=%.0f ms=%lld pull=%d moved_cm=%.0f move_ms=%lld from=%s way=%s leg=%d"),
+        NowMs,*Body.Victim.EntityId.ToString(),*Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0,PushCm,PushMs,
+        *FootOf(Target).ToCompactString(),*FVector(Direction.X,Direction.Y,0.).GetSafeNormal().ToCompactString(),Hit.bKnockbackLeg ? 1 : 0);
     return true;
 }
 
@@ -562,6 +565,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
         Zone.Source=Source;
         Zone.bRecipe=bRecipe;
+        Zone.bFollowsWall=bRecipe && FindOp(Values,ELDDemoEffectOp::Bag)!=nullptr;
         // A ground point zone sits at the requested point (its height taken from the caster's foot); a dash leaves
         // its zone at the start foot and a self cast whose hits name a self area (a crafted skill's zone) around the caster's
         // release foot. The self area is part of the test: no fixed active leaves a zone from a self area, so fixed releases

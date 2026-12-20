@@ -14,6 +14,14 @@ class FLDDemoContentSnapshot;
 #include "LDPlayerController.generated.h"
 
 struct FInputActionValue;
+// A chain hop's link as the world labels draw it over everything (LDMechanicFeel.cpp, LDWorldLabels.cpp): body to body in
+// the element's own ink, from StartSec (world time) for LDMechanicFeel::LinkSeconds.
+struct FLDMechanicLinkFlash
+{
+    FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
+    FLinearColor Ink = FLinearColor::White;
+    double StartSec = 0.;
+};
 class ACameraActor;
 class ULDUIRoot;
 class FLDPlaytestTrace;
@@ -102,6 +110,13 @@ public:
     double RapidFireAtSeconds = -1000.;
     UFUNCTION(Client,Reliable) void ClientBodyHitFx(ELDObservedBodyHitFx Kind, FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
     UFUNCTION(Client,Reliable) void ClientPlayerDashFx(FVector_NetQuantize Centre, FVector_NetQuantizeNormal Direction);
+    // A mechanic's presentation event (ELDMechanicFx; LDMechanicFeel.cpp). Handle/Epoch name the shown body it happened to,
+    // OwnLife the own body; bYouPushed: this player's push caused it.
+    UFUNCTION(Client,Unreliable) void ClientMechanicFx(ELDMechanicFx Kind, FVector_NetQuantize At, FVector_NetQuantize Other, uint8 Elements,
+        uint8 Strength, const FGuid& Handle, uint32 Epoch, uint32 OwnLife, bool bYouPushed);
+    void PresentMechanicFx(ELDMechanicFx Kind, const FVector& At, const FVector& Other, uint8 Elements, uint8 Strength,
+        const FGuid& Handle, uint32 Epoch, uint32 OwnLife, bool bYouPushed);
+    TArray<FLDMechanicLinkFlash> MechanicLinks;
     UFUNCTION(Client,Reliable) void ClientPlayerSpawnFx(FVector_NetQuantize Foot);
     UFUNCTION(Client,Reliable) void ClientLifeReceipt(const FLDOwnerState& State);
     UFUNCTION(Client,Reliable) void ClientIntentResult(uint32 Request,const FString& Reason);
@@ -223,10 +238,11 @@ public:
     // LDOrderRules::TapImprintSeconds: the planned point (LDOrderRules::GroundCastPlan: the click, or the range's rim) and whether
     // the body walks there first; OutShare is how much of the flash has passed (0..1). False once it is over or without one.
     bool ReadTapImprint(FVector& OutPointCm, ELDCombatEntry& OutEntry, bool& bOutApproach, float& OutShare) const;
-    // A self skill fired on its key's press (no aim shown) flashes its area round the feet for SelfImprintSeconds: the entry and
-    // how much of the flash has passed (0..1). False once it is over or without one.
-    static constexpr double SelfImprintSeconds = .3;
-    bool ReadSelfImprint(ELDCombatEntry& OutEntry, float& OutShare) const;
+    // A self skill fired on its key's press (no aim shown) shows its area round the feet (the HUD holds it through the cast's
+    // windup and fades it after): the entry and the seconds since the press (world real time), for up to SelfImprintSeconds.
+    // False once that is over or without one.
+    static constexpr double SelfImprintSeconds = 1.5;
+    bool ReadSelfImprint(ELDCombatEntry& OutEntry, double& OutAgeSeconds) const;
     // The unit a quick cast of a unit skill strikes now (ExecuteQuickCastAim): within LDModelPicking::QuickCastSnapPx of the
     // pointer, else (no breakable prop under it) the latest own attack target. The aim preview locks the same one.
     bool ResolveQuickCastUnit(FGuid& OutHandle, uint32& OutEpoch, bool* bOutRecent=nullptr) const;

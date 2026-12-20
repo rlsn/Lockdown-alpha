@@ -33,6 +33,11 @@ struct FLDObservedClear
     FGuid Handle;
     uint32 ObservationEpoch = 0;
     ELDObservedClearReason Reason = ELDObservedClearReason::Conceal;
+    // ObservedDeath only: the killing blow's reaction, shown on the falling copy (0 = none).
+    uint8 Reaction = 0;
+    uint8 ReactionElement = 0;
+    float ReactionAgeSeconds = 0.f;
+    double ReactionAtServerSec = 0.;
 };
 
 struct FLDObservedFrameRead
@@ -249,7 +254,7 @@ public:
     void Present(double AtServerSec, float Delta);
     bool PresentImmediateHit(float AgeSeconds, ELDObservedHitLook HitLook, uint8 HitFlags, const FGuid& HitId, int64 HitAtMs);
     // An authorized observed death: leaves a client-only falling copy of this body before the proxy is removed.
-    void PlayDeathFall() const;
+    void PlayDeathFall(const FLDObservedClear& Clear) const;
     // P1-D: leaving sight: leaves the body's fog silhouette (ULDHumanoidVisualComponent::LeaveFogSilhouette) sliding along its
     // last presented velocity, before the proxy is removed in the same frame.
     void LeaveSilhouette() const;
@@ -299,7 +304,8 @@ public:
     static constexpr double EndSeconds = LDObservedPresentation::FlightEndSeconds;
     ALDObservedProjectileProxy();
     void Apply(const FLDObservedProjectileView& Projectile, double SampledAtServerSec);
-    bool ReadGroundIndicator(FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const;
+    // OutSpanSeconds (optional): the whole warning as this proxy first saw it (from its first sample to the landing), 0 unknown.
+    bool ReadGroundIndicator(FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color, double* OutSpanSeconds = nullptr) const;
     void Present(double AtServerSec);
     // bNaturalEnd: the authority ended it in plain sight (ALDWorldViewRelay checks the observer's coverage); only then
     // does it play its end burst. A visibility removal, reset or stale view never does.
@@ -419,10 +425,33 @@ private:
     float ShownLength=-1;
     bool bShownOwn=false;
     uint8 ShownElements=0;
+    // The creation's kind (LDObservation::ECreationKind): a board or a stake never blocks or steers a body; a flight on its
+    // way back (LDObservation::ReturningSkillFlight) trails the return look.
+    uint8 ShownCreation=0;
+    uint8 ShownHealthQ=0;
+    bool bShownReturning=false;
+    // A trap's fuse: the last beep's authority time (an accelerating beep and flash while it arms).
+    double FuseBeepAtServerSec=-1.;
+    void PresentFuse(double AtServerSec);
+    // A wall rising and sinking (presentation only): RiseArt, a collision-free copy of its segments, climbs out of the ground
+    // over RiseSeconds while the real segments (the blocker the local body predicts against) stand hidden but whole; a wall
+    // ending of its own sinks for SinkSeconds with its collision already off.
+    static constexpr double RiseSeconds = .22;
+    static constexpr double SinkSeconds = .3;
+    UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> RiseArt;
+    bool bRiseDue = false;
+    double RiseStartSec = -1., SinkStartSec = -1.;
+    void CopyRiseArt();
+    // A tape or link line unrolling from its middle over UnrollSeconds after it appears (the corridor drawn shorter).
+    static constexpr double UnrollSeconds = .28;
+    mutable double UnrollStartSec = -1.;
+    void PresentRise();
     FLinearColor ShownColor=FLinearColor::White;
     bool bAreaWarning = false;
     double PresentedAtServerSec = -1.;
     double WarningAtServerSec=-1;
+    // The warning's whole length when it was first seen (presentation only: the threat's charge sweeps over it).
+    double WarningSpanSec=-1;
     TArray<LDObservedPresentation::FPoint, TInlineAllocator<8>> Points;
     double EndedAt = -1;
     bool bPlaced = false;
@@ -521,7 +550,7 @@ public:
         FVector FromCm = FVector::ZeroVector;
     };
     TConstArrayView<FIncomingBlow> ReadIncomingBlows() const { return IncomingBlows; }
-    bool ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const;
+    bool ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color, double* OutSpanSeconds = nullptr) const;
     // The unit whose shown model the ray hits first; failing any surface hit, the unit whose pick volume (model height,
     // root ring footprint) passes closest to the ray within AngleTolerance radians. Sight blockers stop both.
     bool PickPresentedUnit(const FVector& RayStart, const FVector& RayDirection, double AngleTolerance,

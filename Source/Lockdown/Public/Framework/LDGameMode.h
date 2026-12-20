@@ -151,6 +151,15 @@ public:
     virtual bool ReportAuthorityFault(const FLDMatchContext& Match, const FString& Diagnostic) override;
     void ShowPlayerDashFx(const ALDCharacter& Actor, const FVector& Direction);
     void ShowPlayerWallImpact(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, const FVector& Contact);
+    // Mechanic presentation (LDGameModeMechanicFx.cpp): to everyone who sees the body (it is named to its own player, Pusher's
+    // player is told it pushed), or who sees the point (Involved always hears of it).
+    void ShowBodyMechanicFx(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, ELDMechanicFx Kind, const FVector& At, const FVector& Other,
+        uint8 Elements, uint8 Strength, const FGuid& Pusher);
+    void ShowPointMechanicFx(ELDMechanicFx Kind, const FVector& At, const FVector& Other, uint8 Elements, uint8 Strength, const FGuid& Involved);
+    void ShowChainHop(const FGuid& Chainer, const FVector& From, const FVector& To, uint8 Elements)
+    { ShowPointMechanicFx(ELDMechanicFx::ChainHop, From, To, Elements, 0, Chainer); }
+    void ShowReflectFlash(const FGuid& Holder, const FVector& At, const FVector& Out, bool bFlight)
+    { ShowPointMechanicFx(bFlight ? ELDMechanicFx::FlightReflect : ELDMechanicFx::BodyTurned, At, At + Out.GetSafeNormal2D() * 100., 0, 0, Holder); }
     void ShowBodyHitFx(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, ELDObservedBodyHitFx Kind, const FGuid& ConsumedFlight = FGuid());
     virtual bool ReadContenderLife(const FLDMatchContext& Match, const FGuid& ContenderId, FLDContenderLifeRead& Out, FString& Error) const override;
     bool ReadObservedPublicFacts(const FLDMatchContext& Match, const FLDCombatBodyRef& Body,

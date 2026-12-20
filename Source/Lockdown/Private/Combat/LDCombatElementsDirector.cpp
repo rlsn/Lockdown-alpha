@@ -729,7 +729,7 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             {
                 // A wall is reached at the point of its line nearest the bolt, and set off like a bag.
                 const FVector Near=BagNearest(Bag,Chain.LastFootCm);
-                if (Bag.bEscort || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Near,Bag.BodyRadiusCm)) { continue; }
+                if (Bag.bEscort || Bag.bStake || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Near,Bag.BodyRadiusCm)) { continue; }
                 bool bReach=false;
                 if (!Reaches(Bag.Payload.SourceEntity,Bag.Payload.EffectId,Near,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
                 if (!bReach) { continue; }
@@ -768,9 +768,13 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             FLDCombatBodyRef Back;
             if (!Next)
             {
+                // The way back to the first target obeys what any hop does: within the radius of the last point, in its sight,
+                // and never onto a protected body (CollectAreaTargets judged all three).
                 ALDCharacter* FirstActor=nullptr;
                 const FLDBodyCombatState* First=FindBody(Chain.First,&FirstActor);
-                if (!First || !FirstActor || First->bPendingDeath) { Chain.Remaining=0; break; }
+                const bool bReachable=Around.ContainsByPredicate([&Chain](const FLDCombatBodyRef& Ref)
+                    { return Ref.Victim.EntityId==Chain.First.Victim.EntityId; });
+                if (!First || !FirstActor || First->bPendingDeath || !bReachable) { Chain.Remaining=0; break; }
                 Back=Chain.First;
                 Next=&Back;
                 NextFoot=FootOf(*FirstActor);
@@ -780,6 +784,14 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             Hit.HitId=FGuid::NewGuid();
             Hit.Target=*Next;
             Hit.DeliveryScaleBp=Chain.ScaleBp;
+            // A hop's push drives its body on from the point the bolt came from.
+            if (Hit.KnockbackCm>0 && Hit.bKnockbackFromAnchor && !Hit.bKnockbackPull && FVector::DistSquared2D(Chain.LastFootCm,NextFoot)>1.)
+            { Hit.KnockbackAnchorCm=Chain.LastFootCm; }
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CHAIN_HOP t=%lld owner=%s from=%s to=%s at=%s back=%d"),NowMs,*LDLog::Id(Chain.Payload.SourceEntity),
+                *Chain.LastFootCm.ToCompactString(),*LDLog::Id(Next->Victim.EntityId),*NextFoot.ToCompactString(),Next==&Back ? 1 : 0);
+            // Presentation: the hop is drawn as a link between the two bodies in the payload's ink (any element, or none).
+            if (ALDGameMode* HopMode=Core())
+            { HopMode->ShowChainHop(Chain.Payload.SourceEntity,Chain.LastFootCm,NextFoot,PublicElementsOf(Chain.Payload)); }
             PendingHits.Add(MoveTemp(Hit));
             Chain.Struck.AddUnique(Next->Victim.EntityId);
             Chain.Last=*Next;

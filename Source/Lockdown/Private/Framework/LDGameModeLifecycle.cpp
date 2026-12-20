@@ -516,6 +516,7 @@ void ALDGameMode::FaultAuthority(const FString& Error)
         return;
     }
     EntryFailure = Error;
+    const ELDMatchPhase PhaseBefore = MatchPhase;
     MatchPhase = ELDMatchPhase::Faulted;
     if (GateRevision != MAX_uint64) { ++GateRevision; }
     bAuthorityStepOpen = false;
@@ -523,15 +524,25 @@ void ALDGameMode::FaultAuthority(const FString& Error)
     // A completion held for an owed reward never locks once the match faulted.
     PendingCapture.Reset();
     if (Vision) { Vision->EndMatch(); }
+    UE_LOG(LogLDMatch, Error, TEXT("LD_DEMO_AUTHORITY_FAULT %s"), *Error);
+    // Most fault sites name only the broken rule: the match's moment and every body's pose and support are logged with it.
+    UE_LOG(LogLDMatch, Warning, TEXT("LD_AUTHORITY_FAULT_CONTEXT generation=%u phase_before=%u step=%llu now_ms=%lld lives=%d"),
+        MatchContext.Generation, uint32(PhaseBefore), AuthorityStep.StepSerial, AuthorityNowMs, Lives.Num());
     for (auto& Pair : Lives)
     {
-        if (auto* Body = Pair.Value.Actor.Get())
+        auto* Body = Pair.Value.Actor.Get();
+        const UCharacterMovementComponent* Native = Body ? Body->GetCharacterMovement() : nullptr;
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_AUTHORITY_FAULT_BODY entity=%s life=%u phase=%u actor=%s pos=%s mode=%d floor=%s walkable=%d motion_foot=%s motion_grounded=%d motion_floor=%s"),
+            *LDLog::Id(Pair.Key), Pair.Value.Life, uint32(Pair.Value.Phase), *GetNameSafe(Body),
+            Body ? *Body->GetActorLocation().ToCompactString() : TEXT("-"), Native ? int32(Native->MovementMode) : -1,
+            Native ? *GetNameSafe(Native->CurrentFloor.HitResult.GetActor()) : TEXT("-"), Native && Native->CurrentFloor.IsWalkableFloor() ? 1 : 0,
+            *Pair.Value.MotionLastFoot.ToCompactString(), Pair.Value.MotionGrounded ? 1 : 0, *GetNameSafe(Pair.Value.MotionFloor.Get()));
+        if (Body)
         {
             Body->GetCharacterMovement()->SetComponentTickEnabled(false);
             Body->GetCharacterMovement()->StopMovementImmediately();
         }
     }
-    UE_LOG(LogLDMatch, Error, TEXT("LD_DEMO_AUTHORITY_FAULT %s"), *Error);
     PublishLobby();
     PublishPublicMatch();
 }

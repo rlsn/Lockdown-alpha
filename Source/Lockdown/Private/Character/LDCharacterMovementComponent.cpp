@@ -1,4 +1,5 @@
 #include "Character/LDCharacterMovementComponent.h"
+#include "Character/LDMechanicFeel.h"
 #include "Core/LDLog.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/RootMotionSource.h"
@@ -186,6 +187,20 @@ double LDDashCurve::ReleaseFraction(double DistanceCm, double DurationSeconds, d
     const double Share=MoveSpeedCmPerSec*DurationSeconds/(3.*DistanceCm);
     if (Share>=1.) { return 1.; }
     return FMath::Clamp(1.-FMath::Sqrt(Share),MinReleaseFraction,1.);
+}
+
+double LDDashCurve::TimeAtProgress(double Share, double StartRatio)
+{
+    const double Want=FMath::Clamp(Share,0.,1.);
+    if (Want<=0.) { return 0.; }
+    if (Want>=1.) { return 1.; }
+    double Low=0., High=1.;
+    for (int32 Step=0; Step<40; ++Step)
+    {
+        const double Mid=(Low+High)*.5;
+        if (BlendedProgress(Mid,StartRatio)<Want) { Low=Mid; } else { High=Mid; }
+    }
+    return High;
 }
 
 bool FLDRootMotionSource_EaseOutDash::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
@@ -686,7 +701,10 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
         Error.Reset();
         return true;
     }
-    if (!ApplyDashRootMotion(Direction,LandedCm,DurationSeconds*LandedCm/DistanceCm,Error)) { return false; }
+    // A push into a wall runs its own curve (the whole distance in the whole time) and is stopped at the wall still moving:
+    // it reaches the face at speed and the block is read at that contact, not after a shortened curve that eases to rest.
+    if (Wall.IsValid() ? !ApplyDashRootMotion(Direction,DistanceCm,DurationSeconds,Error,LandedCm)
+        : !ApplyDashRootMotion(Direction,LandedCm,DurationSeconds*LandedCm/DistanceCm,Error)) { return false; }
     if (Wall.IsValid())
     {
         PlannedWallHit = WallHit;
@@ -926,7 +944,8 @@ bool ULDCharacterMovementComponent::PlanDashLanding(const ULDMapRegistry& Regist
     return true;
 }
 
-bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error)
+bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error,
+    double StopCm)
 {
     const FVector Planar(Direction.X,Direction.Y,0);
     const double Speed=DistanceCm/DurationSeconds;
@@ -950,14 +969,21 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
         const double Along=FVector::DotProduct(FVector(Velocity.X,Velocity.Y,0),Planar.GetSafeNormal());
         Curve->StartSpeedRatio=float(FMath::Clamp(FMath::Abs(Along)/(3.*Speed),0.,1.));
     }
-    const double EndFraction=bKnockbackMotion ? 1. : LDDashCurve::ReleaseFraction(DistanceCm,DurationSeconds,GetMaxSpeed());
+    double EndFraction=bKnockbackMotion ? 1. : LDDashCurve::ReleaseFraction(DistanceCm,DurationSeconds,GetMaxSpeed());
+    // A wall at StopCm: the source runs the whole curve up to where it reaches StopCm, and covers StopCm there.
+    double RunCm=DistanceCm;
+    if (bKnockbackMotion && StopCm>0. && StopCm<DistanceCm)
+    {
+        EndFraction=FMath::Max(LDDashCurve::TimeAtProgress(StopCm/DistanceCm,Curve->StartSpeedRatio),LDDashCurve::MinCurveFraction);
+        RunCm=StopCm;
+    }
     Curve->EndFraction=float(EndFraction);
     const double SourceSeconds=DurationSeconds*double(Curve->EndFraction);
     TSharedPtr<FRootMotionSource_ConstantForce> Source=StaticCastSharedRef<FRootMotionSource_ConstantForce>(Curve);
     Source->InstanceName=LDCharacterMovementDetail::DashSourceName;
     Source->AccumulateMode=ERootMotionAccumulateMode::Override;
     Source->Priority=5;
-    Source->Force=Planar.GetSafeNormal()*(DistanceCm/SourceSeconds);
+    Source->Force=Planar.GetSafeNormal()*(RunCm/SourceSeconds);
     Source->Duration=float(SourceSeconds);
     Source->StrengthOverTime=nullptr;
     Source->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
@@ -1181,8 +1207,12 @@ void ULDCharacterMovementComponent::PublishWallContacts(ALDGameMode& Mode, const
 {
     if (Body.Victim.Kind != ELDVictimKind::Contender) { return; }
     const FVector Centre = Actor.GetActorLocation();
+    // A push's own arrival at a wall is shown by its slam (ELDMechanicFx::WallSlam / WallBump at the contact): the walking
+    // contact effect is not played over it.
+    bool bPushContact = IsDashing() && bKnockbackMotion;
     if (PlannedWallHit)
     {
+        bPushContact = true;
         // Navigation can stop a push one ground sample before the physics capsule hits the wall.
         // Publish the original swept surface point only when the character reaches that landing.
         if (PlannedWallHit->GetComponent() && FVector::DistSquared2D(GetActorFeetLocation(), PlannedWallFoot) <= 4.)
@@ -1207,7 +1237,7 @@ void ULDCharacterMovementComponent::PublishWallContacts(ALDGameMode& Mode, const
         { continue; }
         FHitResult& Last = TouchingWalls.Add_GetRef(Hit);
         Last.Location = Centre;
-        Mode.ShowPlayerWallImpact(Body, Actor, Hit.ImpactPoint);
+        if (!bPushContact || LDMechanicFeel::Legacy()) { Mode.ShowPlayerWallImpact(Body, Actor, Hit.ImpactPoint); }
     }
 }
 
@@ -1257,10 +1287,15 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
         if (!FinishNativeMotionCapture(Batch,Error)) { return false; }
     }
     TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Commit);
-    if (AuthorityIntegrationCount!=Before+1 || CharacterOwner->GetActorLocation().ContainsNaN()
-        || Mode->CompleteNativeMotion(Step,Body,Permit,MoveTemp(Batch))!=ELDCommitReject::None)
+    const uint64 Integrations=AuthorityIntegrationCount-Before;
+    const bool bNaN=CharacterOwner->GetActorLocation().ContainsNaN();
+    const ELDCommitReject Commit=Integrations!=1 || bNaN ? ELDCommitReject::None : Mode->CompleteNativeMotion(Step,Body,Permit,MoveTemp(Batch));
+    if (Integrations!=1 || bNaN || Commit!=ELDCommitReject::None)
     {
-        Error=TEXT("Native movement did not commit exactly once for its issued body step.");
+        Error=FString::Printf(TEXT("Native movement did not commit exactly once for its issued body step. body=%s entity=%s life=%u step=%llu integrations=%llu nan=%d commit_reject=%u mode=%d pos=%s floor=%s walkable=%d"),
+            *GetNameSafe(CharacterOwner),*LDLog::Id(Body.Victim.EntityId),Body.Victim.Life,Step.StepSerial,Integrations,bNaN?1:0,uint32(Commit),
+            int32(MovementMode),*CharacterOwner->GetActorLocation().ToCompactString(),*GetNameSafe(CurrentFloor.HitResult.GetActor()),
+            CurrentFloor.IsWalkableFloor()?1:0);
         return false;
     }
     PublishWallContacts(*Mode, Body, *Current);

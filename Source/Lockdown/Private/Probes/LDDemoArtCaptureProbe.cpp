@@ -60,6 +60,12 @@
 #include "UObject/UObjectIterator.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Particles/ParticleEmitter.h"
+#include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/ParticleSystemComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Region/LDMapDefinition.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
@@ -193,6 +199,8 @@ namespace
             float LoadEvery = 0.f;
             float ComparisonReduction = 0.f;
             int32 CaptureEverySteps = 1;
+            // When set, the frames are captured at these scenario times instead (Frames of them).
+            TArray<float> SampleAt;
         };
         // Capture the original from the same live particles while the fixed-step presentation clock is held.
         static constexpr int32 ReactionScaleDataIndex = 31;
@@ -1172,6 +1180,7 @@ namespace
                     TEXT("skills"),
                     TEXT("self"),
                     TEXT("packs"),
+                    TEXT("catalogue"),
                     TEXT("reactions"),
                     TEXT("flights"),
                     TEXT("perfectshot"),
@@ -2313,6 +2322,151 @@ namespace
                         Of(Mixed + TEXT("Explosions/"), TEXT("NS_ExplosionGroundSmall")), Of(Mixed + TEXT("Projectiles/Hits/"), TEXT("NS_LightningBolt_Hit"))},
                         {1.f, .5f, .3f, .35f, .35f})}}, nullptr, Clear, false, .4f, 0.f, 45});
                 }
+                else if (Look == TEXT("catalogue"))
+                {
+                    // A visual catalogue of third-party particle systems (-LDDemoCatalogueList=<file of "source<TAB>object
+                    // path<TAB>NiagaraSystem|ParticleSystem" lines>, optional -LDDemoCatalogueRange=first,count): each system
+                    // alone on the floor at the stage centre, as shipped, facing +X, three frames at the gameplay camera; a
+                    // warm-up pass per group of six compiles their shaders first. Each system's metadata goes to
+                    // proof/catalogue/<scenario>/cell.json; one that fails to load or spawn is recorded there and skipped.
+                    FString ListFile, Range;
+                    FParse::Value(FCommandLine::Get(), TEXT("LDDemoCatalogueList="), ListFile);
+                    TArray<FString> ListLines;
+                    if (!Check(FFileHelper::LoadFileToStringArray(ListLines, *ListFile) && !ListLines.IsEmpty(), TEXT("Catalogue list read: ") + ListFile)) { return false; }
+                    int32 First = 0, Count = ListLines.Num();
+                    if (FParse::Value(FCommandLine::Get(), TEXT("LDDemoCatalogueRange="), Range))
+                    {
+                        FString Left, Right;
+                        if (Range.Split(TEXT(","), &Left, &Right)) { First = FCString::Atoi(*Left); Count = FCString::Atoi(*Right); }
+                    }
+                    struct FCatalogueEntry { FString Source, Path; bool bCascade = false; int32 Index = 0; };
+                    TArray<FCatalogueEntry> Entries;
+                    for (int32 Index = First; Index < ListLines.Num() && Index < First + Count; ++Index)
+                    {
+                        TArray<FString> Parts;
+                        ListLines[Index].TrimStartAndEnd().ParseIntoArray(Parts, TEXT("\t"));
+                        if (Parts.Num() >= 3) { Entries.Add({Parts[0], Parts[1], Parts[2] == TEXT("ParticleSystem"), Index}); }
+                    }
+                    FVector Floor = Focus;
+                    {
+                        FHitResult Ground;
+                        FCollisionQueryParams Query(TEXT("LDCatalogueFloor"));
+                        for (const TWeakObjectPtr<ULDHumanoidVisualComponent>& Body : {A, V1, V2, V3, A2, A3}) { if (Body.IsValid()) { Query.AddIgnoredActor(Body->GetOwner()); } }
+                        if (Target.LineTraceSingleByChannel(Ground, Focus + FVector(0., 0., 400.), Focus - FVector(0., 0., 600.), ECC_Visibility, Query)) { Floor = Ground.ImpactPoint; }
+                    }
+                    UWorld* const CatalogueWorld = &Target;
+                    const FString CatalogueDir = Directory / TEXT("proof/catalogue");
+                    const TArray<TWeakObjectPtr<ULDHumanoidVisualComponent>> StageBodies{A, V1, V2, V3, A2, A3};
+                    const auto HideBodies = [StageBodies]() { for (const auto& Body : StageBodies) { if (ULDHumanoidVisualComponent* Shown = Body.Get()) { Shown->SetVisibility(false, true); } } };
+                    const TSharedRef<TArray<TWeakObjectPtr<UFXSystemComponent>>> Live = MakeShared<TArray<TWeakObjectPtr<UFXSystemComponent>>>();
+                    const auto ClearLive = [Live]()
+                    {
+                        for (const TWeakObjectPtr<UFXSystemComponent>& Effect : *Live) { if (UFXSystemComponent* Old = Effect.Get()) { Old->DestroyComponent(); } }
+                        Live->Reset();
+                        if (GEngine) { GEngine->ForceGarbageCollection(true); }
+                    };
+                    // Loads and spawns one entry; fills Info (when given) with its metadata or its error.
+                    const auto SpawnEntry = [CatalogueWorld, Floor, Live](const FCatalogueEntry& Entry, const TSharedPtr<FJsonObject>& Info)
+                    {
+                        const auto Fail = [&Info, &Entry](const FString& Error)
+                        {
+                            UE_LOG(LogLDTest, Warning, TEXT("LD_CATALOGUE_SKIP %s %s"), *Entry.Path, *Error);
+                            if (Info) { Info->SetStringField(TEXT("error"), Error); }
+                        };
+                        TArray<TSharedPtr<FJsonValue>> Names;
+                        UFXSystemComponent* Spawned = nullptr;
+                        if (Entry.bCascade)
+                        {
+                            UParticleSystem* System = LoadObject<UParticleSystem>(nullptr, *Entry.Path);
+                            if (!System) { Fail(TEXT("load failed")); return; }
+                            if (Info)
+                            {
+                                Info->SetBoolField(TEXT("looping"), System->IsLooping());
+                                TSet<FString> Seen;
+                                for (UParticleEmitter* Emitter : System->Emitters)
+                                {
+                                    const UParticleLODLevel* Level = Emitter ? Emitter->GetLODLevel(0) : nullptr;
+                                    const UMaterialInterface* Material = Level && Level->RequiredModule ? Level->RequiredModule->Material.Get() : nullptr;
+                                    if (!Material) { continue; }
+                                    TArray<FMaterialParameterInfo> Params;
+                                    TArray<FGuid> Ids;
+                                    Material->GetAllScalarParameterInfo(Params, Ids);
+                                    for (const FMaterialParameterInfo& Param : Params) { Seen.Add(TEXT("scalar:") + Param.Name.ToString()); }
+                                    Params.Reset(); Ids.Reset();
+                                    Material->GetAllVectorParameterInfo(Params, Ids);
+                                    for (const FMaterialParameterInfo& Param : Params) { Seen.Add(TEXT("vector:") + Param.Name.ToString()); }
+                                }
+                                for (const FString& Name : Seen) { Names.Add(MakeShared<FJsonValueString>(Name)); }
+                                Info->SetArrayField(TEXT("material_parameters"), Names);
+                                Info->SetNumberField(TEXT("emitters"), System->Emitters.Num());
+                            }
+                            Spawned = UGameplayStatics::SpawnEmitterAtLocation(CatalogueWorld, System, Floor, FRotator::ZeroRotator, FVector(1.f), false, EPSCPoolMethod::None, true);
+                        }
+                        else
+                        {
+                            UNiagaraSystem* System = LoadObject<UNiagaraSystem>(nullptr, *Entry.Path);
+                            if (!System) { Fail(TEXT("load failed")); return; }
+#if WITH_EDITORONLY_DATA
+                            System->WaitForCompilationComplete(true, false);
+#endif
+                            if (!System->IsReadyToRun()) { Fail(TEXT("not ready to run (script compile failed)")); return; }
+                            if (Info)
+                            {
+                                Info->SetBoolField(TEXT("looping"), System->IsLooping());
+                                TArray<FNiagaraVariable> Exposed;
+                                System->GetExposedParameters().GetParameters(Exposed);
+                                for (const FNiagaraVariable& Variable : Exposed) { Names.Add(MakeShared<FJsonValueString>(Variable.GetName().ToString() + TEXT(":") + Variable.GetType().GetName())); }
+                                Info->SetArrayField(TEXT("user_parameters"), Names);
+                                Info->SetNumberField(TEXT("emitters"), System->GetEmitterHandles().Num());
+                                if (System->bFixedBounds) { Info->SetStringField(TEXT("fixed_bounds_extent"), System->GetFixedBounds().GetExtent().ToCompactString()); }
+                            }
+                            Spawned = UNiagaraFunctionLibrary::SpawnSystemAtLocation(CatalogueWorld, System, Floor, FRotator::ZeroRotator, FVector(1.f), false, true, ENCPoolMethod::None);
+                        }
+                        if (!Spawned) { Fail(TEXT("spawn failed")); return; }
+                        Live->Add(Spawned);
+                    };
+                    for (int32 Start = 0; Start < Entries.Num(); Start += 6)
+                    {
+                        TArray<FCatalogueEntry> Group;
+                        for (int32 Index = Start; Index < Entries.Num() && Index < Start + 6; ++Index) { Group.Add(Entries[Index]); }
+                        ChainJobs.Add({Look, FString::Printf(TEXT("warm-%04d"), Group[0].Index), {}, [HideBodies, SpawnEntry, Group]()
+                        {
+                            HideBodies();
+                            for (const FCatalogueEntry& Entry : Group) { SpawnEntry(Entry, nullptr); }
+                        }, ClearLive, false, 0.f, 1.f, 0});
+                        for (const FCatalogueEntry& Entry : Group)
+                        {
+                            const TSharedRef<FJsonObject> Info = MakeShared<FJsonObject>();
+                            const FString Scenario = FString::Printf(TEXT("c%04d"), Entry.Index);
+                            const FString CellFile = CatalogueDir / Scenario / TEXT("cell.json");
+                            Info->SetNumberField(TEXT("index"), Entry.Index);
+                            Info->SetStringField(TEXT("source"), Entry.Source);
+                            Info->SetStringField(TEXT("path"), Entry.Path);
+                            Info->SetStringField(TEXT("type"), Entry.bCascade ? TEXT("Cascade") : TEXT("Niagara"));
+                            Info->SetStringField(TEXT("floor"), Floor.ToCompactString());
+                            ChainJobs.Add({Look, Scenario, {{0.f, [SpawnEntry, Entry, Info]() { SpawnEntry(Entry, Info); }}}, HideBodies,
+                                [Live, Info, CellFile, ClearLive]()
+                                {
+                                    for (const TWeakObjectPtr<UFXSystemComponent>& Effect : *Live)
+                                    {
+                                        if (const UFXSystemComponent* Shown = Effect.Get())
+                                        {
+                                            Info->SetStringField(TEXT("bounds_extent_at_1_5s"), Shown->Bounds.BoxExtent.ToCompactString());
+                                            Info->SetBoolField(TEXT("active_at_1_5s"), Shown->IsActive());
+                                        }
+                                    }
+                                    FString Text;
+                                    const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
+                                    FJsonSerializer::Serialize(Info, Writer);
+                                    FFileHelper::SaveStringToFile(Text, *CellFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+                                    ClearLive();
+                                }, false, 0.f, .15f, 3});
+                            // Frames about 0.15, 0.6 and 1.5 s after the spawn (it fires on the first 1/30 s step).
+                            ChainJobs.Last().SampleAt = {.183f, .633f, 1.533f};
+                        }
+                    }
+                    Check(!Entries.IsEmpty(), FString::Printf(TEXT("Catalogue: %d systems queued from %s"), Entries.Num(), *ListFile));
+                }
                 else if (Look == TEXT("self"))
                 {
                     // The self and stance skills: each cast by A (its hit, where it has one, on V1 in front) and as another
@@ -3044,6 +3198,7 @@ namespace
                     TEXT("skills"),
                     TEXT("self"),
                     TEXT("packs"),
+                    TEXT("catalogue"),
                     TEXT("reactions"),
                     TEXT("flights"),
                     TEXT("perfectshot"),
@@ -3226,8 +3381,8 @@ namespace
                         ChainCheck->SetObjectField(Key, Entry);
                     }
                 });
-                const double NextSample = Job.CaptureEverySteps > 1
-                    ? Job.From + ChainFrame * Job.CaptureEverySteps * ChainStep_ : Job.From;
+                const double NextSample = !Job.SampleAt.IsEmpty() ? Job.SampleAt[FMath::Min(ChainFrame, Job.SampleAt.Num() - 1)]
+                    : Job.CaptureEverySteps > 1 ? Job.From + ChainFrame * Job.CaptureEverySteps * ChainStep_ : Job.From;
                 if (ChainClock + .5 * ChainStep_ < NextSample) { return true; }
                 if (ChainFrame < Job.Frames)
                 {
@@ -3384,6 +3539,8 @@ namespace
             if (ALDObservedGroundProxy* Old = VfxGround.Get()) { Old->Destroy(); }
             VfxGround.Reset();
             VfxFlightAt = -1.;
+            // The warm-up runs a few systems a frame after the background load; a shot waits for all of it.
+            if (Impacts) { Impacts->FinishLoadingNow(TEXT("art_capture")); }
             Check(Impacts && Impacts->WarmedSystems() >= 6, TEXT("Every effect system, the Niagara Chain included, was warmed up at world start"));
             if (bVfxDash) { Attacker->GetOwner()->SetActorLocation(VfxDashFrom); }
             bVfxDash = false;
@@ -3572,6 +3729,9 @@ namespace
             const double Now = FPlatformTime::Seconds();
             if (Now - StartedAt > (ChainJobs.IsEmpty() ? 600. : 1800.)) { return Finish(TEXT("Art capture timed out")); }
             if (!World.IsValid()) { return Finish(TEXT("The Demo world ended before the art capture completed")); }
+            // The capture stage stands in the Lobby, whose picture covers the world and switches its rendering off
+            // (ULDUIRoot::SyncWorldRendering); the shots leave the UI out, so without this every one of them is black.
+            if (UGameViewportClient* Viewport = World->GetGameViewport(); Viewport && Viewport->bDisableWorldRendering) { Viewport->bDisableWorldRendering = false; }
             if (!BodyEffectLifetimes.IsEmpty()) { SampleBodyEffectLifetimes(); }
             // The stage bodies run on the world's own (dilated) frame time, which the keyframe sequences slow down, so a
             // slow frame moves the bodies, the effects and the sequence clock by the same step.

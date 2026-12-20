@@ -864,7 +864,7 @@
       "rights": {
         "acquisition_cost": "free",
         "commercial_use": "yes",
-        "ai_input": "forbidden (Fab ToS 3.3(i): inputs; clips chosen and processed by name with deterministic scripts only)",
+        "ai_input": "allowed: the Fab listing carries no NoAI flag (isAiForbidden=false, checked 2026-12-19; PO approved 2026-12-19)",
         "ai_training": "forbidden",
         "public_source_redistribution": "no (Fab EULA 5a)",
         "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
@@ -873,9 +873,10 @@
       "engine_versions": "5.8",
       "original_path": "Content/ThirdParty/Fab/Paragon/Source/ParagonGideon",
       "adapted_paths": [
-        "Content/ThirdParty/Fab/_Adapted/Paragon"
+        "Content/ThirdParty/Fab/_Adapted/Paragon",
+        "Content/ThirdParty/Fab/Paragon/FX/ParagonGideon"
       ],
-      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Gideon_<clip> (ground aim hold). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent.",
+      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Gideon_<clip> (ground aim hold). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent. Catalogue (2026-12-19): the complete FX folder was then moved the same way to /Game/ThirdParty/Fab/Paragon/FX/ParagonGideon/FX (particles, materials, textures, meshes; self-contained, nothing outside FX referenced) so every system can be reviewed.",
       "files": [
         "Animations/Cosmic_Rift_Targeting.uasset"
       ],
@@ -886,7 +887,8 @@
       "name": "Paragon: Dekker",
       "author": "Epic Games",
       "domains": [
-        "animation"
+        "animation",
+        "vfx"
       ],
       "source": {
         "kind": "fab",
@@ -900,7 +902,7 @@
       "rights": {
         "acquisition_cost": "free",
         "commercial_use": "yes",
-        "ai_input": "forbidden (Fab ToS 3.3(i): inputs; clips chosen and processed by name with deterministic scripts only)",
+        "ai_input": "allowed: the Fab listing carries no NoAI flag (isAiForbidden=false, checked 2026-12-19; PO approved 2026-12-19)",
         "ai_training": "forbidden",
         "public_source_redistribution": "no (Fab EULA 5a)",
         "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
@@ -909,12 +911,14 @@
       "engine_versions": "5.8",
       "original_path": "Content/ThirdParty/Fab/Paragon/Source/ParagonDekker",
       "adapted_paths": [
-        "Content/ThirdParty/Fab/_Adapted/Paragon"
+        "Content/ThirdParty/Fab/_Adapted/Paragon",
+        "Content/ThirdParty/Fab/Paragon/FX/ParagonDekker"
       ],
-      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Dekker_<clip> (direction aim hold and ranged windup). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent.",
+      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Dekker_<clip> (direction aim hold and ranged windup). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent. FX (2026-12-19): the dependency closure of FX/Particles/Abilities/SlowBomb/FX/P_Dekker_SlowBomb_Targeting (Cascade), P_DekkerLineGroundDamage, P_Dekker_SlowField_Burst, SM_ShockRing, M_Beam_Laser and the masks T_Shockwave, T_ShockWave_Direction, T_ConeRadial_Mask, T_Square_SoftEdges, T_Radial_Burst, T_GradientLaser_M, T_Beam_Gradient_02, T_SoftEdge_M was moved unchanged from /Game/ParagonDekker to /Game/ThirdParty/Fab/Paragon/FX/ParagonDekker with references fixed (the aim indicator no longer uses them: it is the procedural M_LDAimTarget since 2026-12-19). Catalogue (2026-12-19): the complete FX folder was then moved the same way to /Game/ThirdParty/Fab/Paragon/FX/ParagonDekker/FX (particles, materials, textures, meshes; self-contained, nothing outside FX referenced) so every system can be reviewed.",
       "files": [
         "Animations/Ability_Q_V2_Targeting_Loop.uasset",
-        "Animations/Ability_Q_V2.uasset"
+        "Animations/Ability_Q_V2.uasset",
+        "FX/Particles/Abilities/SlowBomb/FX/P_Dekker_SlowBomb_Targeting.uasset"
       ],
       "status": "installed"
     },
@@ -923,7 +927,8 @@
       "name": "Paragon: Crunch",
       "author": "Epic Games",
       "domains": [
-        "animation"
+        "animation",
+        "vfx"
       ],
       "source": {
         "kind": "fab",
@@ -937,7 +942,7 @@
       "rights": {
         "acquisition_cost": "free",
         "commercial_use": "yes",
-        "ai_input": "forbidden (Fab ToS 3.3(i): inputs; clips chosen and processed by name with deterministic scripts only)",
+        "ai_input": "allowed: the Fab listing carries no NoAI flag (isAiForbidden=false, checked 2026-12-19; PO approved 2026-12-19)",
         "ai_training": "forbidden",
         "public_source_redistribution": "no (Fab EULA 5a)",
         "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
@@ -946,9 +951,10 @@
       "engine_versions": "5.8",
       "original_path": "Content/ThirdParty/Fab/Paragon/Source/ParagonCrunch",
       "adapted_paths": [
-        "Content/ThirdParty/Fab/_Adapted/Paragon"
+        "Content/ThirdParty/Fab/_Adapted/Paragon",
+        "Content/ThirdParty/Fab/Paragon/FX/ParagonCrunch"
       ],
-      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Crunch_<clip> (self cast and close heavy windup). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent.",
+      "modifications": "Only the hero's Meshes folder and the chosen clips are seeded from the Epic launcher's Fab library; Scripts/ImportParagonAnimations.ps1 (.py) retargets them onto SK_Hooper as PG_Crunch_<clip> (self cast and close heavy windup). Runtime loads them by soft path (ULDBasketballAnimInstance) and falls back to the tracked motions with one LD_SKILL_MOTION_LOCAL_ONLY log line when absent. FX (2026-12-19): the dependency closure of M_Crunch_Impact_Ring, MI_Crunch_Shockwave_Ring_V01, SM_Prime_Shockwave, P_LevelStart_Fist_Slam and the masks T_ImpactCircleMask, T_DecalMask_Radial01, T_Decal_Small_Scorch_A, T_ShockWave_Core, T_Radial_Gradient_Invert was moved unchanged from /Game/ParagonCrunch to /Game/ThirdParty/Fab/Paragon/FX/ParagonCrunch with references fixed (the aim indicator no longer uses them: it is the procedural M_LDAimTarget since 2026-12-19). Catalogue (2026-12-19): the complete FX folder was then moved the same way to /Game/ThirdParty/Fab/Paragon/FX/ParagonCrunch/FX (particles, materials, textures, meshes; self-contained, nothing outside FX referenced) so every system can be reviewed.",
       "files": [
         "Animations/Cast.uasset",
         "Animations/Ability_GutPunch.uasset"
@@ -983,7 +989,38 @@
       "engine_versions": "5.8",
       "original_path": "Content/ThirdParty/Fab/CobaltVFXStarter",
       "adapted_paths": [],
-      "modifications": "Moved unchanged to /Game/ThirdParty/Fab/CobaltVFXStarter. Windup gathers and short-cast release novas (ULDHumanoidVisualComponent::UpdateWindup) bind NS_CVX_Holy_Healing_Aura_* and NS_CVX_Holy_Holy_Nova_* by the skill's one colour (Seraph blue: no element, water, chill; Radiant gold: fire, electric; Dawn green: rot only) by soft path; the local hands' charge binds NS_CVX_Arcane_Twinkle_Hit_Ethereal / _Ruby and NS_CVX_Nature_Thorn_Explosion_Toxic the same way; those systems reference no Sound assets, so the pack's bundled SFX never play (VFX.md section 0 rule 4); absent, casts show no gather or nova and log LD_WINDUP_FX_LOCAL_ONLY once. The aim indicator (ALDAimDecalsActor) binds T_CVX_BeamFlow (corridor flow), one cell of T_CVX_P_Rings_2x2 and of T_CVX_P_Halos_2x2 (decal rings on the hit radius) and the Dawn aura by soft path, each optional (tracked _LevelUpSpawn textures stand in); the airdrop, showdown circles and flight outlines take the same ring cell. Crafted skill faces (skill bar, workshop) bind Icons/ICO_* by soft path (LDUIIcons::PaintedSkillIcon: ground Void_Black_Hole_Eclipse / Fire_Meteor_Classic / Water_Tsunami_Moonlit / Lightning_Lightning_Strike_Storm / Water_Tsunami_Lagoon / Nature_Thorn_Explosion_Toxic, self Holy_Holy_Nova_Radiant and element variants, flights Arcane_Arcane_Missiles_Arcane / Fire_Fireball_Classic / Lightning_Chain_Lightning_Storm and variants, targeted Earth_Boulder_Amethyst and variants); absent, the tracked icons stay.",
+      "modifications": "Moved unchanged to /Game/ThirdParty/Fab/CobaltVFXStarter. Windup gathers and short-cast release novas (ULDHumanoidVisualComponent::UpdateWindup) bind NS_CVX_Holy_Healing_Aura_* and NS_CVX_Holy_Holy_Nova_* by the skill's one colour (Seraph blue: no element, water, chill; Radiant gold: fire, electric; Dawn green: rot only) by soft path; the local hands' charge binds NS_CVX_Arcane_Twinkle_Hit_Ethereal / _Ruby and NS_CVX_Nature_Thorn_Explosion_Toxic the same way; those systems reference no Sound assets, so the pack's bundled SFX never play (VFX.md section 0 rule 4); absent, casts show no gather or nova and log LD_WINDUP_FX_LOCAL_ONLY once. The airdrop, showdown circles and flight outlines bind one cell of T_CVX_P_Rings_2x2 by soft path (the tracked T_Vfx_Center_Ring02 stands in); the aim indicator no longer uses Cobalt textures or auras (procedural M_LDAimTarget since 2026-12-19).",
+      "status": "installed"
+    },
+    {
+      "id": "fab-toon-ability-vfx",
+      "name": "Toon Ability VFX - Stylized Spell VFX Pack",
+      "author": "NevyXTech (see listing)",
+      "domains": [
+        "vfx"
+      ],
+      "source": {
+        "kind": "fab",
+        "url": "https://www.fab.com/",
+        "acquired": "2026-12-19"
+      },
+      "license": {
+        "name": "Fab Standard",
+        "agreement": "Fab EULA (current at claim)"
+      },
+      "rights": {
+        "acquisition_cost": "free",
+        "commercial_use": "yes",
+        "ai_input": "forbidden: the Fab listing is flagged NoAI (isAiForbidden=true, checked 2026-12-19); systems bound by path only",
+        "ai_training": "forbidden",
+        "public_source_redistribution": "no (Fab EULA 5a)",
+        "private_collaborator_sharing": "yes, collaborators in a private repository (Fab EULA 5a)"
+      },
+      "storage": "local-only",
+      "engine_versions": "5.8",
+      "original_path": "Content/ThirdParty/Fab/ToonAbilityVFX",
+      "adapted_paths": [],
+      "modifications": "Moved unchanged from its authored mount /Game/ToonAbilityVFX to /Game/ThirdParty/Fab/ToonAbilityVFX with references fixed (AssetTools rename in a headless editor). Nothing in the game binds it (the aim indicator dropped it on 2026-12-19 for the procedural M_LDAimTarget).",
       "status": "installed"
     },
     {

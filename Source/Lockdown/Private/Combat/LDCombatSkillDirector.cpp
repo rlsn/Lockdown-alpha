@@ -306,6 +306,11 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             else if (!LDMatchLifecycle::AddDurationMs(NowMs, Shape.DelayMs, Ground.ReadyAtMs, Error)
                 || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
             NoteBlinkAnchor(Ground.Payload.SourceEntity,Ground.Payload.EffectId,Ground.ReadyAtMs);
+            if (bAsTrap)
+            {
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_PLACED t=%lld owner=%s at=%s trigger_cm=%.0f blast_cm=%.0f until=%lld"),NowMs,
+                    *LDLog::Id(Ground.Payload.SourceEntity),*Ground.CentreCm.ToCompactString(),Ground.InnerRadiusCm,Ground.RadiusCm,Ground.ExpiresAtMs);
+            }
             GroundEffects.Add(MoveTemp(Ground));
             bHandled=Target.Mode==ELDDemoTargetMode::GroundPoint;
         }
@@ -371,6 +376,8 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             if (NowMs >= Ground.ExpiresAtMs)
             {
                 // creation_burst: a trap that ran out still throws its release's shards.
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_EXPIRED t=%lld owner=%s at=%s"),NowMs,*LDLog::Id(Ground.Payload.SourceEntity),
+                    *Ground.CentreCm.ToCompactString());
                 if (!CreationEnded(Ground.Payload, Ground.CentreCm, Error)) { return false; }
                 GroundEffects.RemoveAt(Index);
                 continue;
@@ -380,8 +387,8 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             if (Targets.IsEmpty()) { continue; }
             Ground.bTriggered=true;
             if (!LDMatchLifecycle::AddDurationMs(NowMs, Ground.FuseMs, Ground.ReadyAtMs, Error)) { return false; }
-            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_TRIGGERED t=%lld owner=%s blast_at=%lld"),NowMs,
-                *LDLog::Id(Ground.Payload.SourceEntity),Ground.ReadyAtMs);
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_TRIGGERED t=%lld owner=%s blast_at=%lld at=%s by=%s"),NowMs,
+                *LDLog::Id(Ground.Payload.SourceEntity),Ground.ReadyAtMs,*Ground.CentreCm.ToCompactString(),*LDLog::Id(Targets[0].Victim.EntityId));
             if (Ground.ReadyAtMs > NowMs) { continue; }
         }
         // Settle from a row taken out of the list: its area may demolish other traps (DemolishInCircle) and shift the rows.
@@ -413,6 +420,8 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
         LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload);
         if (Fired.bTrap)
         {
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_BLAST t=%lld owner=%s at=%s targets=%d"),NowMs,*LDLog::Id(Fired.Payload.SourceEntity),
+                *Fired.CentreCm.ToCompactString(),Targets.Num());
             BurstCreation(Fired.ObservedKey.IsValid() ? Fired.ObservedKey : Fired.Payload.EffectId, Fired.Payload, Fired.CentreCm,
                 Fired.RadiusCm, NowMs);
         }

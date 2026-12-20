@@ -698,7 +698,7 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
     const uint64 SentBefore=NextDirectSequence;
     ActivateCombatEntry(Entry);
     // A self skill fired on its press flashes its true area round the feet once (ReadSelfImprint).
-    if (bSelf && NextDirectSequence!=SentBefore) { SelfImprint={Entry,FPlatformTime::Seconds()}; }
+    if (bSelf && NextDirectSequence!=SentBefore) { SelfImprint={Entry,GetWorld()?GetWorld()->GetRealTimeSeconds():0.}; }
 }
 
 void ALDPlayerController::ReleaseSkill(ELDCombatEntry Entry)
@@ -743,13 +743,13 @@ bool ALDPlayerController::ReadTapImprint(FVector& OutPointCm, ELDCombatEntry& Ou
     return true;
 }
 
-bool ALDPlayerController::ReadSelfImprint(ELDCombatEntry& OutEntry, float& OutShare) const
+bool ALDPlayerController::ReadSelfImprint(ELDCombatEntry& OutEntry, double& OutAgeSeconds) const
 {
-    if (SelfImprint.Entry==ELDCombatEntry::None) { return false; }
-    const double Age=FPlatformTime::Seconds()-SelfImprint.AtSeconds;
+    if (SelfImprint.Entry==ELDCombatEntry::None || !GetWorld()) { return false; }
+    const double Age=GetWorld()->GetRealTimeSeconds()-SelfImprint.AtSeconds;
     if (Age<0. || Age>=SelfImprintSeconds) { return false; }
     OutEntry=SelfImprint.Entry;
-    OutShare=float(Age/SelfImprintSeconds);
+    OutAgeSeconds=Age;
     return true;
 }
 

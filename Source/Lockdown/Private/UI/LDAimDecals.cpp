@@ -1,50 +1,42 @@
 #include "UI/LDAimDecals.h"
 
 #include "Components/DecalComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
-#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/PackageName.h"
-#include "NiagaraComponent.h"
-#include "NiagaraSystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UI/LDHUD.h"
+#include "UI/LDUIInks.h"
+#include "UI/LDWorldLabels.h"
 #include "World/LDCaptureMarker.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLDAimDecals, Log, All);
 
 namespace
 {
-    // The owner's tracked decal library (always there) and the local Fab store's Cobalt pieces (each one optional).
-    // The art decal material (Scripts/MakeAimDecalMaterial.py): one texture stamped, turning or flowing, in an HDR ink.
+    // The targeting pass (Scripts/MakeAimTargetMaterial.py) and the art decal (Scripts/MakeAimDecalMaterial.py: one texture
+    // stamped in an HDR ink) that still lays the standing Foot ring and the world's other markers.
+    const TCHAR* const AimTargetDecalPath = TEXT("/Game/Lockdown/Art/VFX/Aim/M_LDAimTarget");
     const TCHAR* const AimRingDecalPath = TEXT("/Game/Lockdown/Art/VFX/Aim/M_LDAimArt");
-    const TCHAR* const AimBeltDecalPath = TEXT("/Game/Lockdown/Art/VFX/Aim/M_LDAimArt");
-    const TCHAR* const AimTrackedFlow = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Mark_Arrow03");
-    const TCHAR* const AimTrackedRune = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Ring_Spell_04");
-    const TCHAR* const AimTrackedGear = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Circle_Gear");
-    const TCHAR* const AimTrackedReach = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Center_Ring02");
-    const TCHAR* const AimTrackedUnder = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_circle02");
-    const TCHAR* const AimTrackedLock = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Circle_06");
-    const TCHAR* const AimTrackedTip = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Mark_Arrow05");
-    const TCHAR* const AimTrackedSoftRing = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_Ring_Spell_11");
-    // The standing pieces (Scripts/MakeAimDecalMaterial.py): the wall cylinder, the arc ribbon and their additive material.
+    const TCHAR* const AimTrackedRing = TEXT("/Game/_LevelUpSpawn/_GenericSource/Texture/T_Vfx_circle02");
+    // The standing wall pieces other world markers still use (LDAimDecal::StandWall).
     const TCHAR* const AimWallMesh = TEXT("/Game/Lockdown/Art/VFX/Aim/SM_LDAimCylinder");
-    const TCHAR* const AimRibbonMesh = TEXT("/Game/Lockdown/Art/VFX/Aim/SM_LDAimRibbon");
     const TCHAR* const AimWallMaterial = TEXT("/Game/Lockdown/Art/VFX/Aim/M_LDAimWall");
-    const TCHAR* const AimCobaltFlow = TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Textures/T_CVX_BeamFlow");
-    // Cobalt's 2x2 ring atlases: the clean thin ring (first cell) and the double ring with stars (the halo sheet's third cell).
+    // Cobalt's clean ring atlas (the airdrop, showdown and flight outlines: LDAimDecal::CobaltRingTexture).
     const TCHAR* const AimCobaltRings = TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Textures/T_CVX_P_Rings_2x2");
-    const TCHAR* const AimCobaltHalos = TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Textures/T_CVX_P_Halos_2x2");
-    const TCHAR* const AimCobaltAura = TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Seraph");
-    const TCHAR* const AimCobaltAuraGold = TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Radiant");
-    const TCHAR* const AimCobaltAuraGreen = TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Dawn");
 
     template <typename T>
     T* AimLoadByPath(const TCHAR* Package)
@@ -53,12 +45,75 @@ namespace
         return LoadObject<T>(nullptr, *FString::Printf(TEXT("%s.%s"), Package, *FPackageName::GetShortName(Package)));
     }
 
+    const FName AimRingTexName(TEXT("RingTex")), AimMainName(TEXT("MainColor")), AimBlackName(TEXT("BlackColor")),
+        AimOpacityName(TEXT("Opacity")), AimSpinName(TEXT("RotateSpeed")), AimTileName(TEXT("TileU")), AimPanName(TEXT("PanU")),
+        AimTileVName(TEXT("TileV")), AimPanVName(TEXT("PanV")), AimCellUName(TEXT("CellU")), AimCellVName(TEXT("CellV")),
+        AimDiscName(TEXT("DiscSoft")), AimConeCosName(TEXT("ConeCos")), AimConeEdgeName(TEXT("ConeEdge")), AimWallTexName(TEXT("WallTex")),
+        AimModeName(TEXT("Mode")), AimWallPanName(TEXT("Pan")), AimFadePowerName(TEXT("FadePower"));
+    // M_LDAimTarget's parameters (see Scripts/MakeAimTargetMaterial.py).
+    const FName TgtMarks(TEXT("Marks")), TgtTune(TEXT("Tune")), TgtTune2(TEXT("Tune2")), TgtTune3(TEXT("Tune3"));
 
-    const FName AimRingTexName(TEXT("RingTex")), AimBeltTexName(TEXT("RingTex")), AimMainName(TEXT("MainColor")), AimBlackName(TEXT("BlackColor")),
-        AimOpacityName(TEXT("Opacity")), AimSpinName(TEXT("RotateSpeed")), AimTileName(TEXT("TileU")), AimPanName(TEXT("PanU")), AimTileVName(TEXT("TileV")), AimPanVName(TEXT("PanV")),
-        AimCellUName(TEXT("CellU")), AimCellVName(TEXT("CellV")), AimDiscName(TEXT("DiscSoft")),
-        AimConeCosName(TEXT("ConeCos")), AimConeEdgeName(TEXT("ConeEdge")), AimWallTexName(TEXT("WallTex")), AimModeName(TEXT("Mode")),
-        AimWallPanName(TEXT("Pan")), AimFadePowerName(TEXT("FadePower"));
+    // Live tuning (dev builds: the ld.Aim.* console variables; shipping keeps these values). PxPerCm: the prototype's screen
+    // pixels (1920 wide) per ground cm at the game camera, measured from the own feet ring (62 cm, 57 px across its radius at
+    // the default zoom): every prototype width and offset becomes ground cm through it.
+    float GAimPxPerCm = .93f;
+    float GAimOpacity = 1.f;
+    float GAimGain = 1.f;
+    float GAimLineWidth = 1.f;
+    float GAimHalo = 1.f;
+    float GAimRimGlow = 1.f;
+    float GAimFill = 1.f;
+    float GAimUnderlay = 1.f;
+    float GAimMargin = 1.f;
+    float GAimCurtain = 1.f;
+    float GAimMotes = 1.f;
+    // Under -1.5 off; -1 forces no charge; 0..1 forces every threat's charge (and a threat lock's wipe).
+    float GAimForceCharge = -2.f;
+#if !UE_BUILD_SHIPPING
+    FAutoConsoleVariableRef CVarAimPxPerCm(TEXT("ld.Aim.PxPerCm"), GAimPxPerCm, TEXT("Targeting pass: prototype pixels per ground cm."));
+    FAutoConsoleVariableRef CVarAimOpacity(TEXT("ld.Aim.Opacity"), GAimOpacity, TEXT("Targeting pass: overall opacity."));
+    FAutoConsoleVariableRef CVarAimGain(TEXT("ld.Aim.Gain"), GAimGain, TEXT("Targeting pass: light gain (1 the prototype's)."));
+    FAutoConsoleVariableRef CVarAimLineWidth(TEXT("ld.Aim.LineWidth"), GAimLineWidth, TEXT("Targeting pass: line width scale."));
+    FAutoConsoleVariableRef CVarAimHalo(TEXT("ld.Aim.Halo"), GAimHalo, TEXT("Targeting pass: silhouette halo strength."));
+    FAutoConsoleVariableRef CVarAimRimGlow(TEXT("ld.Aim.RimGlow"), GAimRimGlow, TEXT("Targeting pass: energy rim glow strength."));
+    FAutoConsoleVariableRef CVarAimFill(TEXT("ld.Aim.Fill"), GAimFill, TEXT("Targeting pass: charge fill and crack strength."));
+    FAutoConsoleVariableRef CVarAimUnderlay(TEXT("ld.Aim.Underlay"), GAimUnderlay, TEXT("Targeting pass: ground darkening under the shape."));
+    FAutoConsoleVariableRef CVarAimMargin(TEXT("ld.Aim.Margin"), GAimMargin, TEXT("Targeting pass: decoration margin scale."));
+    FAutoConsoleVariableRef CVarAimCurtain(TEXT("ld.Aim.Curtain"), GAimCurtain, TEXT("Targeting pass: light curtain strength."));
+    FAutoConsoleVariableRef CVarAimMotes(TEXT("ld.Aim.Motes"), GAimMotes, TEXT("Targeting pass: rising motes strength."));
+    FAutoConsoleVariableRef CVarAimForceCharge(TEXT("ld.Aim.ForceCharge"), GAimForceCharge, TEXT("Targeting pass: force every threat's charge (-1 none, 0..1; under -1.5 off)."));
+    // Another post-process material for the pass (a package path; the perf probe's A/B reference copy); empty: M_LDAimTarget.
+    FString GAimMaterialOverride;
+    FAutoConsoleVariableRef CVarAimMaterial(TEXT("ld.Aim.Material"), GAimMaterialOverride, TEXT("Targeting pass: draw with this material package instead (empty: M_LDAimTarget)."));
+    FAutoConsoleVariableRef CVarAimOwnAsThreat(TEXT("ld.Aim.OwnAsThreat"), LDWorldLabels::bDevOwnAsThreat, TEXT("Show the own cast as the other players' warning (1)."));
+#endif
+
+    // The prototype's palette (b.html, display values: the pass composites after the tone mapper, as the prototype does over
+    // its screenshot): own with a warm-white core, threat, invalid. The threat is a deep red with a red-hot core (never the
+    // own warm white), kept apart from the own fire's orange (AimOwnFire) by about 16 degrees of hue; its shape differs too
+    // (the hazard boundary, cracks and countdown in AimTargetMaterial.hlsl), so the two never rest on colour alone.
+    const FLinearColor AimOwnWhite(.90f, .93f, .97f), AimOwnHot(1.f, .96f, .88f), AimThreat(1.f, .07f, .045f), AimThreatHot(1.f, .34f, .20f),
+        AimBad(1.f, .16f, .22f), AimBadHot(1.f, .42f, .40f);
+    // The own fire in the targeting look: orange, between the threat's deep red and the own shock's yellow (its ink purified
+    // the usual way lands at the threat's red-orange; round 4's amber 1/.48/.08 read as yellow beside the shock).
+    const FLinearColor AimOwnFire(1.f, .34f, .05f);
+    // The prototype's heights (px): the beam and orb over a landing and over a lock (the threat's over the locked body), the
+    // thrown arc's apex.
+    constexpr float AimLandingMarkerPx = 118.f, AimLockMarkerPx = 150.f, AimThreatLockMarkerPx = 170.f, AimArcApexPx = 150.f;
+    // The own colour of a skill: white with no element (PO 2026-12-19); an element's colour (LDInk::Aim*, as OwnSkillInk gives
+    // it) keeps its hue, purified (each channel against the strongest, squared). A mark without its element reads the ink.
+    FLinearColor AimOwnColour(const LDAimDecal::FMark& Mark)
+    {
+        static const FLinearColor ElementInks[6] = {LDInk::AimPlain, LDInk::AimFire, LDInk::AimWater, LDInk::AimShock, LDInk::AimChill, LDInk::AimRot};
+        const FLinearColor& Ink = Mark.Element >= 0 && Mark.Element < 6 ? ElementInks[Mark.Element] : Mark.Ink;
+        if (Mark.Element == 1 || (Mark.Element < 0 && Ink.Equals(LDInk::AimFire.CopyWithNewOpacity(Ink.A), .02f))) { return AimOwnFire; }
+        const float Peak = FMath::Max3(Ink.R, Ink.G, Ink.B);
+        if (Mark.Element == 0 || Peak <= KINDA_SMALL_NUMBER
+            || FMath::Max3(FMath::Abs(Ink.R - LDInk::AimPlain.R), FMath::Abs(Ink.G - LDInk::AimPlain.G), FMath::Abs(Ink.B - LDInk::AimPlain.B)) < .02f)
+        { return AimOwnWhite; }
+        const auto Pure = [Peak](float Channel) { const float Share = FMath::Clamp(Channel / Peak, 0.f, 1.f); return Share * Share; };
+        return FLinearColor(Pure(Ink.R), Pure(Ink.G), Pure(Ink.B));
+    }
 }
 
 FLinearColor LDAimDecal::LitInk(const FLinearColor& Preview)
@@ -174,11 +229,17 @@ bool LDAimDecal::StandWall(USceneComponent& Parent, TObjectPtr<UStaticMeshCompon
     return true;
 }
 
+FLinearColor LDAimDecal::ThreatInk(float Opacity)
+{
+    return FLinearColor(1.f, .07f, .045f, Opacity);
+}
+
+
 ALDAimDecalsActor::ALDAimDecalsActor()
 {
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.bStartWithTickEnabled = true;
-    // After the cameras update and before the scene is drawn: the marks laid now render this frame.
+    // After the cameras update and before the scene is drawn: the marks written now render this frame.
     PrimaryActorTick.TickGroup = TG_PostUpdateWork;
     PrimaryActorTick.bTickEvenWhenPaused = true;
     SetReplicates(false);
@@ -186,6 +247,10 @@ ALDAimDecalsActor::ALDAimDecalsActor()
     SetActorEnableCollision(false);
     RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     RootComponent->SetMobility(EComponentMobility::Movable);
+#if !UE_BUILD_SHIPPING
+    // -LDAimNoPassWarm: no warm-up draw, to measure the first aim's pipeline build against it (round 7).
+    if (FParse::Param(FCommandLine::Get(), TEXT("LDAimNoPassWarm"))) { WarmFrames = 0; }
+#endif
 }
 
 void ALDAimDecalsActor::Bind(ULDHUD* InHud)
@@ -198,44 +263,42 @@ bool ALDAimDecalsActor::Ready()
     if (bTried) { return bReady; }
     bTried = true;
     if (!FApp::CanEverRender()) { return false; }
+    TargetMaterial = AimLoadByPath<UMaterialInterface>(AimTargetDecalPath);
     RingMaterial = AimLoadByPath<UMaterialInterface>(AimRingDecalPath);
-    BeltMaterial = AimLoadByPath<UMaterialInterface>(AimBeltDecalPath);
-    const auto Texture = [](const TCHAR* Preferred, const TCHAR* Tracked)
-    {
-        UTexture* Found = Preferred ? AimLoadByPath<UTexture>(Preferred) : nullptr;
-        return Found ? Found : AimLoadByPath<UTexture>(Tracked);
-    };
-    // The rune ring: the spell ring texture this decal material was authored with (the Cobalt magic circle is a soft particle
-    // sheet that blurs to a white glow on it).
-    RuneTexture = Texture(nullptr, AimTrackedRune);
-    GearTexture = Texture(nullptr, AimTrackedGear);
-    ReachTexture = Texture(nullptr, AimTrackedReach);
-    UnderTexture = Texture(nullptr, AimTrackedUnder);
-    LockTexture = Texture(nullptr, AimTrackedLock);
-    TipTexture = Texture(nullptr, AimTrackedTip);
-    FlowTexture = Texture(AimCobaltFlow, AimTrackedFlow);
-    ChevronTexture = Texture(nullptr, AimTrackedFlow);
-    SoftRingTexture = Texture(nullptr, AimTrackedSoftRing);
-    WallMesh = AimLoadByPath<UStaticMesh>(AimWallMesh);
-    RibbonMesh = AimLoadByPath<UStaticMesh>(AimRibbonMesh);
-    WallMaterial = AimLoadByPath<UMaterialInterface>(AimWallMaterial);
-    CobaltRings = AimLoadByPath<UTexture>(AimCobaltRings);
-    CobaltHalos = AimLoadByPath<UTexture>(AimCobaltHalos);
-    Aura = AimLoadByPath<UNiagaraSystem>(AimCobaltAura);
-    AuraGold = AimLoadByPath<UNiagaraSystem>(AimCobaltAuraGold);
-    AuraGreen = AimLoadByPath<UNiagaraSystem>(AimCobaltAuraGreen);
+    TrackedRing = AimLoadByPath<UTexture>(AimTrackedRing);
+    const UMaterial* TargetBase = TargetMaterial ? TargetMaterial->GetMaterial() : nullptr;
     const UMaterial* RingBase = RingMaterial ? RingMaterial->GetMaterial() : nullptr;
-    const UMaterial* BeltBase = BeltMaterial ? BeltMaterial->GetMaterial() : nullptr;
-    bReady = RingBase && RingBase->MaterialDomain == MD_DeferredDecal && BeltBase && BeltBase->MaterialDomain == MD_DeferredDecal
-        && RuneTexture && GearTexture && ReachTexture && UnderTexture && LockTexture && TipTexture;
+    bReady = TargetBase && TargetBase->MaterialDomain == MD_PostProcess && RingBase && RingBase->MaterialDomain == MD_DeferredDecal && TrackedRing;
+    if (bReady)
+    {
+        // The mark table: MarkColumns float4 per mark row, read texel by texel.
+        MarkTable = UTexture2D::CreateTransient(MarkColumns, MaxMarks, PF_A32B32G32R32F, TEXT("LDAimMarkTable"));
+        bReady = MarkTable != nullptr;
+    }
+    if (bReady)
+    {
+        MarkTable->SRGB = false;
+        MarkTable->Filter = TF_Nearest;
+        MarkTable->NeverStream = true;
+        MarkTable->UpdateResource();
+        PassPaint = UMaterialInstanceDynamic::Create(TargetMaterial, this);
+        PassPaint->SetTextureParameterValue(TgtMarks, MarkTable);
+        Pass = NewObject<UPostProcessComponent>(this, TEXT("AimPass"), RF_Transient);
+        Pass->SetupAttachment(RootComponent);
+        Pass->bUnbound = true;
+        Pass->bEnabled = false;
+        Pass->Priority = 1000.f;
+        Pass->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, PassPaint));
+        Pass->RegisterComponent();
+        Rows.SetNumZeroed(MarkColumns * MaxMarks);
+    }
     if (!bReady)
     {
-        UE_LOG(LogLDAimDecals, Warning, TEXT("LD_AIM_DECALS_UNAVAILABLE the decal library (__AoeVFX / _LevelUpSpawn) is missing; the aim preview draws screen lines."));
+        UE_LOG(LogLDAimDecals, Warning, TEXT("LD_AIM_DECALS_UNAVAILABLE the targeting pass M_LDAimTarget or the ring library is missing; the aim preview draws screen lines."));
     }
     else
     {
-        UE_LOG(LogLDAimDecals, Display, TEXT("LD_AIM_DECALS_READY cobalt=%d (ring and halo atlases, flow, aura); without the local store the tracked rune and ring textures stand in."),
-            CobaltRings ? 1 : 0);
+        UE_LOG(LogLDAimDecals, Display, TEXT("LD_AIM_DECALS_READY target=%s"), *TargetMaterial->GetPathName());
     }
     return bReady;
 }
@@ -253,63 +316,67 @@ UDecalComponent* ALDAimDecalsActor::DecalSlot(int32 Index)
         Decal->SetFadeScreenSize(0.f);
         Decal->SetCanEverAffectNavigation(false);
         Decal->SetHiddenInGame(true);
-        UMaterialInstanceDynamic* Ring = UMaterialInstanceDynamic::Create(RingMaterial, this);
-        UMaterialInstanceDynamic* Belt = UMaterialInstanceDynamic::Create(BeltMaterial, this);
-        Decal->SetDecalMaterial(Ring);
+        UMaterialInstanceDynamic* RingPaint = UMaterialInstanceDynamic::Create(RingMaterial, this);
+        Decal->SetDecalMaterial(RingPaint);
         Decal->RegisterComponent();
         Decals.Add(Decal);
-        RingPaints.Add(Ring);
-        BeltPaints.Add(Belt);
-        SlotMaterial.Add(EStampMaterial::Ring);
+        RingPaints.Add(RingPaint);
     }
     return IsValid(Decals[Index]) ? Decals[Index].Get() : nullptr;
 }
 
-bool ALDAimDecalsActor::Stamp(EStampMaterial Kind, UTexture* Texture, const FVector& Centre, const FVector& Along, double HalfLength,
-    double HalfWidth, const FLinearColor& Main, const FLinearColor& Black, float Opacity, float Spin, int32& Used, const FStampArt& Art)
+void ALDAimDecalsActor::Lay(const FPiece& Piece, float DeltaSeconds)
 {
-    if (Opacity <= .01f || HalfLength <= 1. || HalfWidth <= 1.) { return true; }
-    UDecalComponent* Decal = DecalSlot(Used);
-    if (!Decal) { return false; }
-    UMaterialInstanceDynamic* Paint = Kind == EStampMaterial::Belt ? BeltPaints[Used] : RingPaints[Used];
-    if (SlotMaterial[Used] != Kind)
+    if (Piece.Opacity <= .01f || UsedMarks >= MaxMarks) { return; }
+    const int32 Index = UsedMarks++;
+    while (Memory.Num() <= Index) { Memory.AddDefaulted(); }
+    // The same shape close by keeps its age: a new one reveals over RevealSeconds (the reticle acquires over the same age).
+    FSlotMemory& Kept = Memory[Index];
+    if (Kept.Shape == Piece.Shape && Kept.bThreat == Piece.bThreat && FVector::DistSquared2D(Kept.At, Piece.Centre) < 400. * 400.) { Kept.Age += DeltaSeconds; }
+    else { Kept.Age = 0.f; }
+    Kept.Shape = Piece.Shape;
+    Kept.bThreat = Piece.bThreat;
+    Kept.At = Piece.Centre;
+    const float Reveal = Piece.bThreat ? 1.f : FMath::Clamp(Kept.Age / LDAimDecal::RevealSeconds, 0.f, 1.f);
+    float Charge = Piece.Charge, Wipe = Piece.Wipe, Volum = Piece.Volum;
+    if (Piece.bThreat && GAimForceCharge > -1.5f)
     {
-        Decal->SetDecalMaterial(Paint);
-        SlotMaterial[Used] = Kind;
+        Charge = GAimForceCharge < 0.f ? -1.f : FMath::Min(GAimForceCharge, 1.f);
+        if (Wipe >= 0.f) { Wipe = FMath::Max(Charge, 0.f); }
+        if (Volum > 0.f) { Volum = .5f + FMath::Max(Charge, Wipe); }
     }
-    // Parameters change only with the mark (an MID skips an unchanged value); the transform moves the proxy on its own.
-    if (Texture) { Paint->SetTextureParameterValue(Kind == EStampMaterial::Belt ? AimBeltTexName : AimRingTexName, Texture); }
-    Paint->SetVectorParameterValue(AimMainName, Main);
-    Paint->SetVectorParameterValue(AimBlackName, Black);
-    Paint->SetScalarParameterValue(AimOpacityName, FMath::Clamp(Opacity, 0.f, 1.f));
-    if (Kind == EStampMaterial::Ring) { Paint->SetScalarParameterValue(AimSpinName, Spin); }
-    else { Paint->SetScalarParameterValue(AimSpinName, 0.f); }
-    // A belt flows forward along its length on U, chevrons on V, repeating about once per width.
-    const float Repeats = float(FMath::Max(1., HalfLength / FMath::Max(HalfWidth, 1.)));
-    const bool bRing = Kind == EStampMaterial::Ring;
-    Paint->SetScalarParameterValue(AimTileName, Kind == EStampMaterial::Belt ? Repeats : bRing ? Art.Tile : 1.f);
-    Paint->SetScalarParameterValue(AimPanName, Kind == EStampMaterial::Belt ? -.9f : 0.f);
-    Paint->SetScalarParameterValue(AimTileVName, Kind == EStampMaterial::Chevrons ? Repeats : bRing ? Art.Tile : 1.f);
-    Paint->SetScalarParameterValue(AimPanVName, Kind == EStampMaterial::Chevrons ? 1.2f : 0.f);
-    Paint->SetScalarParameterValue(AimCellUName, bRing ? Art.Cell.X : 0.f);
-    Paint->SetScalarParameterValue(AimCellVName, bRing ? Art.Cell.Y : 0.f);
-    Paint->SetScalarParameterValue(AimDiscName, bRing ? Art.Disc : 0.f);
-    Paint->SetScalarParameterValue(AimConeCosName, bRing ? Art.ConeCos : -2.f);
-    Paint->SetScalarParameterValue(AimConeEdgeName, bRing ? Art.ConeEdge : 0.f);
-    // Later pieces over earlier ones (a rune over its under-stamp, a main landing over its fanned ones).
-    if (Decal->SortOrder != Used) { Decal->SetSortOrder(Used); }
-    // A decal's U runs across its forward axis: a belt turns a quarter so its flow (along U) runs along its length.
-    const bool bBelt = Kind == EStampMaterial::Belt;
-    const FVector Facing = bBelt ? FVector(-Along.Y, Along.X, 0.) : Along;
-    Decal->SetWorldLocationAndRotation(Centre, LDGroundRing::RunwayDecalRotation(Facing));
-    const FVector Size(LDAimDecal::DepthCm, bBelt ? HalfWidth : HalfLength, bBelt ? HalfLength : HalfWidth);
+    if (!Piece.bThreat) { Volum *= Reveal; }
+    FLinearColor* Row = &Rows[Index * MarkColumns];
+    Row[0] = FLinearColor(float(uint8(Piece.Shape)), Piece.RadiusCm, Piece.HalfAngle, float(Piece.Heading));
+    Row[1] = FLinearColor(float(Piece.Centre.X), float(Piece.Centre.Y), Piece.LengthCm, Piece.WidthCm);
+    // The age drives the reticle's acquire and a threat's first-frame pop (a threat's charge changes every frame anyway);
+    // other rows keep 0 so a steady aim leaves the table unchanged (no upload).
+    Row[2] = FLinearColor(Reveal, Charge, Piece.bValid ? 1.f : 0.f, Piece.Shape == EShape::Reticle || Piece.bThreat ? Kept.Age : 0.f);
+    Row[3] = FLinearColor(Wipe, Piece.Release, Piece.Fringe * Reveal, Piece.bThreat && Piece.Release < 0.f ? 1.f : 0.f);
+    Row[4] = FLinearColor(Piece.bRipple ? 1.f : 0.f, Piece.Gap0, Piece.Gap1, Piece.Pulse);
+    Row[5] = FLinearColor(Piece.Colour.R, Piece.Colour.G, Piece.Colour.B, float(Piece.Centre.Z));
+    Row[6] = FLinearColor(Piece.Hot.R, Piece.Hot.G, Piece.Hot.B, FMath::Clamp(Piece.Opacity, 0.f, 1.f));
+    Row[7] = FLinearColor(Piece.bLite ? 1.f : 0.f, Volum, Piece.MarkerPx, Piece.TrajPx);
+    Row[8] = FLinearColor(float(Piece.From.X), float(Piece.From.Y), float(Piece.From.Z), 0.f);
+    ShownCurtains += Volum > 0.f ? 1 : 0;
+}
+
+bool ALDAimDecalsActor::LayRing(const FVector& Centre, double Radius, const FLinearColor& Ink, float Opacity, int32& Used)
+{
+    if (Opacity <= .01f || Radius <= 1.) { return true; }
+    UDecalComponent* Decal = DecalSlot(Used);
+    if (!Decal) { return true; }
+    const int32 Index = Used;
+    const double Half = Radius / LDAimDecal::TrackedRingRim;
+    Decal->SetWorldLocationAndRotation(Centre, LDGroundRing::RunwayDecalRotation(FVector::ForwardVector));
+    const FVector Size(LDAimDecal::DepthCm, Half, Half);
     if (!Decal->DecalSize.Equals(Size, .01))
     {
         Decal->DecalSize = Size;
         Decal->MarkRenderStateDirty();
     }
     if (Decal->bHiddenInGame) { Decal->SetHiddenInGame(false); }
-    // A component of a hidden actor never renders: the carrier is checked where the first piece shows.
+    // A component of a hidden actor never renders: the carrier is checked where the first ring shows.
     if (!Decal->ShouldRender())
     {
         bNotRendering = true;
@@ -317,130 +384,86 @@ bool ALDAimDecalsActor::Stamp(EStampMaterial Kind, UTexture* Texture, const FVec
             *GetName(), IsHidden() ? 1 : 0);
         return false;
     }
+    UMaterialInstanceDynamic* Paint = RingPaints[Index];
+    const FLinearColor Lit = LDAimDecal::LitInk(Ink);
+    Paint->SetTextureParameterValue(AimRingTexName, TrackedRing);
+    Paint->SetVectorParameterValue(AimMainName, Lit);
+    Paint->SetVectorParameterValue(AimBlackName, LDAimDecal::UnderInk(Ink));
+    Paint->SetScalarParameterValue(AimOpacityName, FMath::Clamp(Opacity, 0.f, 1.f));
+    Paint->SetScalarParameterValue(AimSpinName, 0.f);
+    Paint->SetScalarParameterValue(AimTileName, 1.f);
+    Paint->SetScalarParameterValue(AimTileVName, 1.f);
+    Paint->SetScalarParameterValue(AimPanName, 0.f);
+    Paint->SetScalarParameterValue(AimPanVName, 0.f);
+    Paint->SetScalarParameterValue(AimCellUName, 0.f);
+    Paint->SetScalarParameterValue(AimCellVName, 0.f);
+    Paint->SetScalarParameterValue(AimDiscName, 0.f);
+    Paint->SetScalarParameterValue(AimConeCosName, -2.f);
+    Paint->SetScalarParameterValue(AimConeEdgeName, 0.f);
     ++Used;
     return true;
 }
 
-void ALDAimDecalsActor::StandWall(const FVector& Centre, double Radius, double Height, const FLinearColor& Ink, float Opacity, int32& Used)
+bool ALDAimDecalsActor::ShowPass()
 {
-    if (!WallMesh || !WallMaterial || Used >= MaxWalls || Opacity <= .01f || Radius <= 1.) { return; }
-    while (Walls.Num() <= Used)
+    if (!IsValid(Pass) || !IsValid(PassPaint) || !IsValid(MarkTable)) { return false; }
+#if !UE_BUILD_SHIPPING
+    if (GAimMaterialOverride != PassSource)
     {
-        UStaticMeshComponent* Wall = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-        Wall->SetupAttachment(RootComponent);
-        Wall->SetUsingAbsoluteLocation(true);
-        Wall->SetUsingAbsoluteRotation(true);
-        Wall->SetUsingAbsoluteScale(true);
-        Wall->SetStaticMesh(WallMesh);
-        Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Wall->SetGenerateOverlapEvents(false);
-        Wall->SetCanEverAffectNavigation(false);
-        Wall->SetCastShadow(false);
-        Wall->SetReceivesDecals(false);
-        Wall->SetHiddenInGame(true);
-        UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(WallMaterial, this);
-        Paint->SetScalarParameterValue(AimModeName, 0.f);
-        Wall->SetMaterial(0, Paint);
-        Wall->RegisterComponent();
-        Walls.Add(Wall);
-        WallPaints.Add(Paint);
+        PassSource = GAimMaterialOverride;
+        UMaterialInterface* Base = PassSource.IsEmpty() ? TargetMaterial.Get() : AimLoadByPath<UMaterialInterface>(*PassSource);
+        if (Base && Pass->Settings.WeightedBlendables.Array.Num() == 1)
+        {
+            PassPaint = UMaterialInstanceDynamic::Create(Base, this);
+            PassPaint->SetTextureParameterValue(TgtMarks, MarkTable);
+            Pass->Settings.WeightedBlendables.Array[0] = FWeightedBlendable(1.f, PassPaint);
+        }
+        UE_LOG(LogLDAimDecals, Display, TEXT("LD_AIM_PASS_MATERIAL %s found=%d"), PassSource.IsEmpty() ? AimTargetDecalPath : *PassSource, Base ? 1 : 0);
     }
-    UStaticMeshComponent* Wall = Walls[Used];
-    UMaterialInstanceDynamic* Paint = WallPaints[Used];
-    if (!IsValid(Wall) || !Paint) { return; }
-    Paint->SetVectorParameterValue(AimMainName, FLinearColor(Ink.R, Ink.G, Ink.B, 1.f));
-    Paint->SetScalarParameterValue(AimOpacityName, Opacity);
-    // The mesh's U runs 0..4 round it: one streak about every 90 cm of the rim.
-    Paint->SetScalarParameterValue(AimTileName, float(FMath::Max(1., FMath::RoundToDouble(2. * UE_DOUBLE_PI * Radius / (4. * 90.)))));
-    Paint->SetScalarParameterValue(AimWallPanName, .55f);
-    Wall->SetWorldLocationAndRotation(Centre, FRotator::ZeroRotator);
-    Wall->SetWorldScale3D(FVector(Radius / 100., Radius / 100., Height / 100.));
-    if (Wall->bHiddenInGame) { Wall->SetHiddenInGame(false); }
-    ++Used;
+#endif
+    const bool bOn = UsedMarks > 0;
+    // The pass's pipeline state is built by the driver on its first draw: in a new package the first aim froze that frame
+    // for 1.5 s (round 6, packaged cold run; 60 ms once the driver had cached it). So the carrier draws the pass with no mark
+    // for its first frames, at spawn under the room's bumper: with MarkCount 0 the pass returns the frame unchanged.
+    const bool bWarm = !bOn && WarmFrames > 0;
+    if (bWarm)
+    {
+        --WarmFrames;
+        PassPaint->SetVectorParameterValue(TgtTune3, FLinearColor(GAimMargin, GAimCurtain, GAimMotes, 0.f));
+        if (WarmFrames == 0) { UE_LOG(LogLDAimDecals, Display, TEXT("LD_AIM_PASS_WARMED world=%s"), *GetWorld()->GetMapName()); }
+    }
+    const int32 Count = UsedMarks * MarkColumns;
+    // The table as last uploaded: an unchanged frame (a steady aim) uploads nothing.
+    const bool bSame = Uploaded.Num() == Count && FMemory::Memcmp(Uploaded.GetData(), Rows.GetData(), Count * sizeof(FLinearColor)) == 0;
+    if (bOn && !bSame)
+    {
+        Uploaded.SetNumUninitialized(Count, EAllowShrinking::No);
+        FMemory::Memcpy(Uploaded.GetData(), Rows.GetData(), Count * sizeof(FLinearColor));
+        // The rows go to the render thread with their own copy (freed once uploaded).
+        FLinearColor* Copy = new FLinearColor[Count];
+        FMemory::Memcpy(Copy, Rows.GetData(), Count * sizeof(FLinearColor));
+        FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MarkColumns, UsedMarks);
+        MarkTable->UpdateTextureRegions(0, 1, Region, MarkColumns * sizeof(FLinearColor), sizeof(FLinearColor), reinterpret_cast<uint8*>(Copy),
+            [](uint8* Data, const FUpdateTextureRegion2D* Regions) { delete[] reinterpret_cast<FLinearColor*>(Data); delete Regions; });
+    }
+    if (bOn)
+    {
+        PassPaint->SetVectorParameterValue(TgtTune, FLinearColor(GAimPxPerCm, GAimOpacity, GAimGain, GAimLineWidth));
+        PassPaint->SetVectorParameterValue(TgtTune2, FLinearColor(GAimHalo, GAimRimGlow, GAimFill, GAimUnderlay));
+        PassPaint->SetVectorParameterValue(TgtTune3, FLinearColor(GAimMargin, GAimCurtain, GAimMotes, float(UsedMarks)));
+    }
+    if (Pass->bEnabled != (bOn || bWarm)) { Pass->bEnabled = bOn || bWarm; }
+    if (bOn && !Pass->ShouldRender())
+    {
+        bNotRendering = true;
+        UE_LOG(LogLDAimDecals, Error, TEXT("LD_AIM_DECALS_NOT_RENDERING the carrier %s hides its targeting pass (hidden=%d); the aim preview draws screen lines."),
+            *GetName(), IsHidden() ? 1 : 0);
+        return false;
+    }
+    return true;
 }
 
-void ALDAimDecalsActor::ArchRibbon(const FVector& From, const FVector& To, double Width, const FLinearColor& Ink, float Opacity, int32& Used)
-{
-    if (!RibbonMesh || !WallMaterial || Used >= MaxArcs || Opacity <= .01f) { return; }
-    const double Flat = FVector::Dist2D(From, To);
-    if (Flat < 60.) { return; }
-    while (Arcs.Num() <= Used)
-    {
-        USplineMeshComponent* Arc = NewObject<USplineMeshComponent>(this, NAME_None, RF_Transient);
-        Arc->SetupAttachment(RootComponent);
-        Arc->SetMobility(EComponentMobility::Movable);
-        // World space: the arc's ends are given in world coordinates.
-        Arc->SetUsingAbsoluteLocation(true);
-        Arc->SetUsingAbsoluteRotation(true);
-        Arc->SetUsingAbsoluteScale(true);
-        Arc->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
-        Arc->SetStaticMesh(RibbonMesh);
-        Arc->SetForwardAxis(ESplineMeshAxis::X, false);
-        Arc->SetSplineUpDir(FVector::UpVector, false);
-        Arc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Arc->SetGenerateOverlapEvents(false);
-        Arc->SetCanEverAffectNavigation(false);
-        Arc->SetCastShadow(false);
-        Arc->SetReceivesDecals(false);
-        Arc->SetHiddenInGame(true);
-        UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(WallMaterial, this);
-        Paint->SetScalarParameterValue(AimModeName, 1.f);
-        if (FlowTexture) { Paint->SetTextureParameterValue(AimWallTexName, FlowTexture); }
-        Arc->SetMaterial(0, Paint);
-        Arc->RegisterComponent();
-        Arcs.Add(Arc);
-        ArcPaints.Add(Paint);
-    }
-    USplineMeshComponent* Arc = Arcs[Used];
-    UMaterialInstanceDynamic* Paint = ArcPaints[Used];
-    if (!IsValid(Arc) || !Paint) { return; }
-    // A parabola is the quadratic Bezier through the apex's control point: as a cubic Hermite its end tangents are twice the
-    // control legs.
-    const double Apex = FMath::Clamp(Flat * .35, LDAimDecal::ArcApexMinCm, LDAimDecal::ArcApexMaxCm);
-    const FVector Control = (From + To) * .5 + FVector(0, 0, 2. * Apex);
-    Arc->SetStartAndEnd(From, 2. * (Control - From), To, 2. * (To - Control), false);
-    const FVector2D Scale(Width / 100., 1.);
-    Arc->SetStartScale(Scale, false);
-    Arc->SetEndScale(Scale * .7, false);
-    Arc->UpdateMesh();
-    Paint->SetVectorParameterValue(AimMainName, FLinearColor(Ink.R, Ink.G, Ink.B, 1.f));
-    Paint->SetScalarParameterValue(AimOpacityName, Opacity);
-    Paint->SetScalarParameterValue(AimTileName, float(FMath::Max(1., (Flat + 2. * Apex) / 140.)));
-    Paint->SetScalarParameterValue(AimWallPanName, 1.4f);
-    if (Arc->bHiddenInGame) { Arc->SetHiddenInGame(false); }
-    ++Used;
-}
-
-void ALDAimDecalsActor::RaiseAura(const FVector& Centre, float Scale, const FLinearColor& Ink, int32& Used)
-{
-    // Warm (red the strongest channel): gold; green over both others: green; otherwise blue.
-    UNiagaraSystem* const Wanted = Ink.R >= Ink.G && Ink.R >= Ink.B ? AuraGold.Get()
-        : Ink.G > Ink.B && Ink.G > Ink.R ? AuraGreen.Get() : Aura.Get();
-    UNiagaraSystem* const System = Wanted ? Wanted : Aura.Get();
-    if (!System || Used >= MaxAuras) { return; }
-    while (Auras.Num() <= Used)
-    {
-        UNiagaraComponent* Effect = NewObject<UNiagaraComponent>(this, NAME_None, RF_Transient);
-        Effect->SetupAttachment(RootComponent);
-        Effect->SetUsingAbsoluteLocation(true);
-        Effect->SetUsingAbsoluteRotation(true);
-        Effect->SetUsingAbsoluteScale(true);
-        Effect->SetAutoActivate(false);
-        Effect->SetAsset(System);
-        Effect->SetCanEverAffectNavigation(false);
-        Effect->RegisterComponent();
-        Auras.Add(Effect);
-    }
-    UNiagaraComponent* Effect = Auras[Used];
-    if (!IsValid(Effect)) { return; }
-    if (Effect->GetAsset() != System) { Effect->SetAsset(System); }
-    Effect->SetWorldLocationAndRotation(Centre + FVector(0, 0, 2.), FRotator::ZeroRotator);
-    Effect->SetWorldScale3D(FVector(Scale));
-    if (!Effect->IsActive()) { Effect->Activate(true); }
-    ++Used;
-}
-
-bool ALDAimDecalsActor::Present(TConstArrayView<LDAimDecal::FMark> Marks)
+bool ALDAimDecalsActor::Present(TConstArrayView<LDAimDecal::FMark> Marks, float DeltaSeconds)
 {
     using namespace LDAimDecal;
     if (!Ready() || bNotRendering)
@@ -448,188 +471,230 @@ bool ALDAimDecalsActor::Present(TConstArrayView<LDAimDecal::FMark> Marks)
         HideAll();
         return false;
     }
-    int32 UsedDecals = 0, UsedAuras = 0, UsedWalls = 0, UsedArcs = 0, AimMarks = 0;
+    const double Px = 1. / FMath::Max(double(GAimPxPerCm), .05);
+    int32 UsedRings = 0, AimMarks = 0, Threats = 0;
     bool bOk = true;
-    // The Cobalt atlases' cells: the clean ring (first cell) and the starred double ring (the halo sheet's lower left).
-    const FStampArt RingCell{.5f, FVector2f(0.f, 0.f), 0.f};
-    const FStampArt HaloCell{.5f, FVector2f(0.f, .5f), 0.f};
-    const FStampArt UnderDisc{1.f, FVector2f::ZeroVector, DiscSoft};
-    for (const FMark& Mark : Marks)
+    TArray<FPiece, TInlineAllocator<MaxMarks>> Pieces;
+    TArray<FPiece, TInlineAllocator<8>> NowCharging;
+    // Another player's fanned landings arrive as separate equal threats (one per projectile): of a cluster of equal threat
+    // areas overlapping one another, the one nearest the cluster's middle is the main one, the rest secondary.
+    TArray<bool, TInlineAllocator<2 * MaxMarks>> FanSide;
+    FanSide.Init(false, Marks.Num());
+    for (int32 Index = 0; Index < Marks.Num(); ++Index)
     {
+        const FMark& Mark = Marks[Index];
+        if (!Mark.bThreat || Mark.Kind != EKind::Area || Mark.Strength < .9f) { continue; }
+        FVector Middle = FVector::ZeroVector;
+        int32 Members = 0;
+        const auto Same = [&Mark](const FMark& Other)
+        {
+            return Other.bThreat && Other.Kind == EKind::Area && FMath::IsNearlyEqual(Other.RadiusCm, Mark.RadiusCm, Mark.RadiusCm * .05f)
+                && FVector::Dist2D(Other.At, Mark.At) < 2.2 * Mark.RadiusCm;
+        };
+        for (const FMark& Other : Marks) { if (Same(Other)) { Middle += Other.At; ++Members; } }
+        if (Members < 2) { continue; }
+        Middle /= Members;
+        for (const FMark& Other : Marks)
+        {
+            if (&Other != &Mark && Same(Other) && FVector::DistSquared2D(Other.At, Middle) < FVector::DistSquared2D(Mark.At, Middle)) { FanSide[Index] = true; break; }
+        }
+    }
+    for (int32 MarkIndex = 0; MarkIndex < Marks.Num(); ++MarkIndex)
+    {
+        const FMark& Mark = Marks[MarkIndex];
         if (Mark.Ink.A <= .01f || !(Mark.RadiusCm > 1.f)) { continue; }
         AimMarks += Mark.Kind != EKind::Foot ? 1 : 0;
-        const FLinearColor Lit = LitInk(Mark.Ink);
-        const FLinearColor Dark = UnderInk(Mark.Ink);
-        const float Alpha = Mark.Ink.A;
-        // A pulse brightens the art a little: more would push the purified ink past the tone mapper's white.
-        const float Boost = 1.f + .4f * FMath::Clamp(Mark.Pulse, 0.f, 1.f);
-        const FLinearColor Flash(Lit.R * Boost, Lit.G * Boost, Lit.B * Boost, 1.f);
-        const double R = Mark.RadiusCm;
+        Threats += Mark.bThreat ? 1 : 0;
+        if (Mark.Kind == EKind::Foot)
+        {
+            // The standing ring keeps the art decal (the targeting look covers the aim marks only).
+            FPiece Ring;
+            Ring.Shape = EShape::Ring;
+            Ring.Centre = Mark.At;
+            Ring.RadiusCm = Mark.RadiusCm;
+            Ring.Colour = Mark.Ink;
+            Ring.Opacity = Mark.Ink.A * .6f;
+            Pieces.Add(Ring);
+            continue;
+        }
+        const bool bMain = Mark.Strength >= .9f && !FanSide[MarkIndex];
+        FPiece Piece;
+        Piece.Centre = Mark.At;
+        Piece.RadiusCm = Mark.RadiusCm;
+        Piece.bThreat = Mark.bThreat;
+        Piece.bLite = !bMain;
+        Piece.Opacity = Mark.Ink.A;
+        Piece.Pulse = FMath::Clamp(Mark.Pulse, 0.f, 1.f);
+        Piece.Colour = Mark.bThreat ? AimThreat : AimOwnColour(Mark);
+        Piece.Hot = Mark.bThreat ? AimThreatHot : AimOwnHot;
+        // A threat's charge one frame ahead on its real run: the last frame before the impact shows it full, a windup of a few
+        // frames still sweeps from near empty to full.
+        const float Lead = Mark.RunSeconds > 0.f ? DeltaSeconds / Mark.RunSeconds : 0.f;
+        Piece.Charge = Mark.bThreat && Mark.Progress >= 0.f ? FMath::Clamp(Mark.Progress + Lead, 0.f, 1.f) : -1.f;
+        Piece.bRelease = Mark.bRelease;
+        // The own view's living filament (the prototype's fringe) on the main shapes; the curtain on the main shapes.
+        Piece.Fringe = Mark.bThreat || !bMain ? 0.f : 1.f;
+        Piece.Volum = !bMain ? 0.f : (Mark.bThreat ? .5f + FMath::Max(Piece.Charge, 0.f) : 1.f);
         const FVector Flat = FVector(Mark.Along.X, Mark.Along.Y, 0.).GetSafeNormal();
         const FVector Ahead = Flat.IsNearlyZero() ? FVector::ForwardVector : Flat;
+        Piece.Heading = FMath::Atan2(Ahead.Y, Ahead.X);
+        const double R = Mark.RadiusCm;
+        // A tether from the caster: dashes marching from it to the mark, clear of both ends.
+        const auto Tether = [&](double EndGapPx, float Share)
+        {
+            const FVector Span = FVector(Mark.At.X - Mark.From.X, Mark.At.Y - Mark.From.Y, 0.);
+            const double Length = Span.Size();
+            if (Length < 60. * Px) { return; }
+            FPiece Line;
+            Line.Shape = EShape::Tether;
+            Line.Centre = FVector(Mark.From.X, Mark.From.Y, Mark.At.Z);
+            Line.Heading = FMath::Atan2(Span.Y, Span.X);
+            Line.LengthCm = float(Length);
+            Line.Gap0 = 50.f;
+            Line.Gap1 = float(EndGapPx);
+            Line.Colour = Piece.Colour * Share;
+            Line.Hot = Piece.Hot;
+            Line.Opacity = Piece.Opacity;
+            Pieces.Add(Line);
+        };
         switch (Mark.Kind)
         {
         case EKind::Area:
         {
-            const bool bMain = Mark.Strength >= .9f;
-            const double Half = R / RingRimFraction;
-            // A dark disc presses the sunlit street down under the art; the rune circle turns over it, the gear the other way
-            // inside it (the main landing only); Cobalt's clean ring lies exactly on the hit radius; the main landing's aura rises.
-            bOk &= Stamp(EStampMaterial::Ring, UnderTexture, Mark.At, FVector::ForwardVector, R * UnderGrow, R * UnderGrow, Dark, Dark,
-                Alpha * (bMain ? .68f : .5f), 0.f, UsedDecals, UnderDisc);
-            bOk &= Stamp(EStampMaterial::Ring, RuneTexture, Mark.At, FVector::ForwardVector, Half, Half, Flash, Dark,
-                Alpha * (bMain ? 1.f : .65f), RuneSpin, UsedDecals);
-            if (bMain)
+            Piece.Shape = EShape::Area;
+            // A self area (centred on the caster) breathes three outward ripples in the own view.
+            Piece.bRipple = !Mark.bThreat && !Mark.bArc && bMain;
+            if (!Mark.bThreat && Mark.bArc && bMain)
             {
-                bOk &= Stamp(EStampMaterial::Ring, GearTexture, Mark.At, FVector::ForwardVector, Half * .62, Half * .62, Flash, Dark,
-                    Alpha * .65f, GearSpin, UsedDecals);
+                // A thrown landing: the tether, the beads of the arc from the hand and the beam with its orb.
+                Tether(R / Px + 25., .5f);
+                Piece.From = Mark.From;
+                Piece.TrajPx = AimArcApexPx;
+                Piece.MarkerPx = AimLandingMarkerPx;
             }
-            if (CobaltRings)
-            {
-                const double Rim = R / CobaltRingRim;
-                bOk &= Stamp(EStampMaterial::Ring, CobaltRings, Mark.At, FVector::ForwardVector, Rim, Rim, Flash * 1.2f, Dark,
-                    Alpha * (bMain ? 1.f : .75f), 0.f, UsedDecals, RingCell);
-            }
-            // Off the ground: the wall round the rim, the arc from the hand, the motes rising inside.
-            StandWall(Mark.At, R, bMain ? WallCm : SecondaryWallCm, Lit * .45f, Alpha * (bMain ? .9f : .6f), UsedWalls);
-            if (Mark.bArc) { ArchRibbon(Mark.From, Mark.At + FVector(0, 0, 6.), ArcWidthCm * (bMain ? 1. : .75), Lit * .7f, Alpha * (bMain ? 1.f : .7f), UsedArcs); }
-            RaiseAura(Mark.At, bMain ? AuraScale : SecondaryAuraScale, Mark.Ink, UsedAuras);
             break;
         }
         case EKind::Reach:
         {
-            const double Half = R / RingRimFraction;
-            bOk &= Stamp(EStampMaterial::Ring, ReachTexture, Mark.At, FVector::ForwardVector, Half * 1.03, Half * 1.03, Dark, Dark,
-                Alpha * .5f, 0.f, UsedDecals);
-            // A range is context, not the strike: thinner and quieter than a landing (the saturated ink glows strongly).
-            bOk &= Stamp(EStampMaterial::Ring, ReachTexture, Mark.At, FVector::ForwardVector, Half, Half, Lit, Dark, Alpha * .5f, 0.f, UsedDecals);
-            if (CobaltRings)
-            {
-                const double Rim = R / CobaltRingRim;
-                bOk &= Stamp(EStampMaterial::Ring, CobaltRings, Mark.At, FVector::ForwardVector, Rim, Rim, Lit, Dark, Alpha * .35f, 0.f,
-                    UsedDecals, RingCell);
-            }
+            Piece.Shape = EShape::Range;
+            Piece.Fringe = Piece.Volum = 0.f;
+            Piece.bLite = false;
             break;
         }
         case EKind::Corridor:
         {
-            const double Length = FMath::Max(double(Mark.LengthCm), 1.);
-            // The spearhead is square (the arrow sheet's own proportions) with its point on the corridor's end; its wings span a
-            // little wider than the flight, and the belts run under it to its middle.
-            const double Head = FMath::Clamp(R * 2.1, 30., Length * .3);
-            const double Body = FMath::Max(Length - Head, 1.);
-            const FVector BodyCentre = Mark.At + Ahead * (Body * .5);
-            const FVector HeadCentre = Mark.At + Ahead * (Length - Head);
-            // One flowing belt as wide as the flight on a slightly wider dark belt (Cobalt's beam flow), the owner's chevrons
-            // streaming over it (the owner's arrow sheets point along V: the decal's forward).
-            bOk &= Stamp(EStampMaterial::Belt, FlowTexture, BodyCentre, Ahead, Body * .5 + 6., R * 1.9, Dark, Dark, Alpha * .62f, 0.f, UsedDecals);
-            bOk &= Stamp(EStampMaterial::Belt, FlowTexture, BodyCentre, Ahead, Body * .5, R * 1.7, Flash, Dark, Alpha, 0.f, UsedDecals);
-            bOk &= Stamp(EStampMaterial::Chevrons, ChevronTexture, BodyCentre, Ahead, Body * .5, R * .9, Lit, Dark, Alpha * .8f, 0.f, UsedDecals);
-            bOk &= Stamp(EStampMaterial::Ring, TipTexture, HeadCentre - Ahead * (Head * .04), Ahead, Head * 1.08, Head * 1.08, Dark, Dark,
-                Alpha * .62f, 0.f, UsedDecals);
-            bOk &= Stamp(EStampMaterial::Ring, TipTexture, HeadCentre, Ahead, Head, Head, Flash, Dark, Alpha, 0.f, UsedDecals);
+            Piece.Shape = EShape::Corridor;
+            // The prototype's corridor starts 44 px out from the caster; its x runs from the caster.
+            Piece.LengthCm = FMath::Max(Mark.LengthCm, float(60. * Px));
+            Piece.WidthCm = Mark.RadiusCm;
             break;
         }
         case EKind::Lock:
         {
-            const double Half = R / RingRimFraction;
-            bOk &= Stamp(EStampMaterial::Ring, UnderTexture, Mark.At, FVector::ForwardVector, R * UnderGrow, R * UnderGrow, Dark, Dark,
-                Alpha * .6f, 0.f, UsedDecals, UnderDisc);
-            bOk &= Stamp(EStampMaterial::Ring, LockTexture, Mark.At, FVector::ForwardVector, Half, Half, Flash, Dark, Alpha, LockSpin, UsedDecals);
-            if (CobaltHalos)
+            Piece.Shape = EShape::Reticle;
+            Piece.bValid = Mark.bValid;
+            if (Mark.bThreat)
             {
-                const double Rim = R / CobaltHaloRim;
-                bOk &= Stamp(EStampMaterial::Ring, CobaltHalos, Mark.At, FVector::ForwardVector, Rim, Rim, Flash, Dark, Alpha, 0.f,
-                    UsedDecals, HaloCell);
+                // The lock on the local body: the reticle in the danger ink, the windup's clockwise wipe ring round it and the
+                // beam with its orb over the body.
+                Piece.Wipe = FMath::Max(Piece.Charge, 0.f);
+                Piece.Charge = -1.f;
+                Piece.Fringe = 0.f;
+                Piece.MarkerPx = AimThreatLockMarkerPx;
             }
-            StandWall(Mark.At, R, LockWallCm, Lit * .45f, Alpha * .8f, UsedWalls);
+            else if (!Mark.bValid)
+            {
+                Piece.Colour = AimBad;
+                Piece.Hot = AimBadHot;
+                Piece.Fringe = Piece.Volum = 0.f;
+            }
+            else
+            {
+                Piece.Fringe = .8f;
+                Piece.Volum = .9f;
+                Piece.MarkerPx = AimLockMarkerPx;
+            }
+            if (!Mark.bThreat && Mark.bArc) { Tether(R / Px * 1.7, 1.f); }
             break;
         }
         case EKind::Cone:
         {
-            // The fan from its apex: every stamp is centred on the apex, facing the fan, and clipped to its half angle.
-            const float ConeCos = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Mark.HalfAngleDeg, 1.f, 179.f)));
-            FStampArt Sector{1.f, FVector2f::ZeroVector, DiscSoft, ConeCos, 0.f};
-            bOk &= Stamp(EStampMaterial::Ring, UnderTexture, Mark.At, Ahead, R * 1.04, R * 1.04, Dark, Dark, Alpha * .6f, 0.f, UsedDecals, Sector);
-            Sector.Disc = 0.f;
-            const double Half = R / RingRimFraction;
-            bOk &= Stamp(EStampMaterial::Ring, RuneTexture, Mark.At, Ahead, Half, Half, Flash, Dark, Alpha * .75f, 0.f, UsedDecals, Sector);
-            FStampArt Rim = CobaltRings ? FStampArt{.5f, FVector2f::ZeroVector, 0.f, ConeCos, 1.f} : FStampArt{1.f, FVector2f::ZeroVector, 0.f, ConeCos, 1.f};
-            const double RimHalf = R / (CobaltRings ? CobaltRingRim : RingRimFraction);
-            bOk &= Stamp(EStampMaterial::Ring, CobaltRings ? CobaltRings : ReachTexture, Mark.At, Ahead, RimHalf, RimHalf, Flash * 1.2f, Dark,
-                Alpha, 0.f, UsedDecals, Rim);
-            break;
-        }
-        case EKind::Foot:
-        {
-            const double Half = R / RingRimFraction;
-            bOk &= Stamp(EStampMaterial::Ring, SoftRingTexture ? SoftRingTexture : ReachTexture, Mark.At, FVector::ForwardVector, Half, Half,
-                Flash, Dark, Alpha * .8f, Mark.Strength >= .9f ? .25f : 0.f, UsedDecals);
-            if (CobaltRings)
-            {
-                const double Rim = R / CobaltRingRim;
-                bOk &= Stamp(EStampMaterial::Ring, CobaltRings, Mark.At, FVector::ForwardVector, Rim, Rim, Lit, Dark, Alpha * .55f, 0.f,
-                    UsedDecals, RingCell);
-            }
+            Piece.Shape = EShape::Cone;
+            Piece.HalfAngle = FMath::DegreesToRadians(FMath::Clamp(Mark.HalfAngleDeg, 1.f, 179.f));
             break;
         }
         default:
-            break;
+            continue;
         }
+        Pieces.Add(Piece);
+        if (Piece.bThreat && Piece.Shape != EShape::Range) { NowCharging.Add(Piece); }
+    }
+    // A threat gone this frame with its charge (or wipe) about full plays its release where it stood.
+    for (const FPiece& Was : Charging)
+    {
+        const float Run = Was.Shape == EShape::Reticle ? Was.Wipe : Was.Charge;
+        if (Run < .85f || !Was.bRelease) { continue; }
+        const bool bStill = NowCharging.ContainsByPredicate([&Was](const FPiece& Now)
+            { return Now.Shape == Was.Shape && FVector::DistSquared2D(Now.Centre, Was.Centre) < 150. * 150.; });
+        if (!bStill && Releases.Num() < MaxReleases) { Releases.Add(FRelease{Was, 0.f}); }
+    }
+    Charging.Reset();
+    Charging.Append(NowCharging);
+    for (int32 Index = Releases.Num() - 1; Index >= 0; --Index)
+    {
+        Releases[Index].Age += DeltaSeconds;
+        if (Releases[Index].Age >= ReleaseSeconds) { Releases.RemoveAt(Index); }
+    }
+    for (const FRelease& Each : Releases)
+    {
+        FPiece Piece = Each.Piece;
+        Piece.Release = FMath::Clamp(Each.Age / ReleaseSeconds, 0.f, 1.f);
+        Piece.Volum = Piece.MarkerPx = Piece.TrajPx = 0.f;
+        Pieces.Add(Piece);
+    }
+    UsedMarks = 0;
+    ShownCurtains = 0;
+    for (const FPiece& Piece : Pieces)
+    {
+        if (Piece.Shape == EShape::Ring) { bOk &= LayRing(Piece.Centre, Piece.RadiusCm, Piece.Colour, Piece.Opacity, UsedRings); }
+        else { Lay(Piece, DeltaSeconds); }
         if (!bOk) { break; }
     }
+    bOk = bOk && ShowPass();
     if (!bOk && bNotRendering)
     {
         HideAll();
         return false;
     }
-    for (int32 Index = UsedDecals; Index < ShownDecals && Index < Decals.Num(); ++Index)
+    for (int32 Index = UsedRings; Index < ShownRings && Index < Decals.Num(); ++Index)
     {
         if (IsValid(Decals[Index])) { Decals[Index]->SetHiddenInGame(true); }
     }
-    for (int32 Index = UsedAuras; Index < ShownAuras && Index < Auras.Num(); ++Index)
-    {
-        if (IsValid(Auras[Index])) { Auras[Index]->Deactivate(); }
-    }
-    for (int32 Index = UsedWalls; Index < ShownWalls && Index < Walls.Num(); ++Index)
-    {
-        if (IsValid(Walls[Index])) { Walls[Index]->SetHiddenInGame(true); }
-    }
-    for (int32 Index = UsedArcs; Index < ShownArcs && Index < Arcs.Num(); ++Index)
-    {
-        if (IsValid(Arcs[Index])) { Arcs[Index]->SetHiddenInGame(true); }
-    }
-    ShownWalls = UsedWalls;
-    ShownArcs = UsedArcs;
+    for (int32 Index = UsedMarks; Index < Memory.Num(); ++Index) { Memory[Index] = FSlotMemory(); }
     ShownAimMarks = AimMarks;
-    ShownDecals = UsedDecals;
-    ShownAuras = UsedAuras;
+    ShownThreats = Threats;
+    ShownRings = UsedRings;
+    ShownMarks = UsedMarks;
     return true;
 }
 
 void ALDAimDecalsActor::HideAll()
 {
-    for (int32 Index = 0; Index < ShownDecals && Index < Decals.Num(); ++Index)
+    for (int32 Index = 0; Index < ShownRings && Index < Decals.Num(); ++Index)
     {
         if (IsValid(Decals[Index])) { Decals[Index]->SetHiddenInGame(true); }
     }
-    for (int32 Index = 0; Index < ShownAuras && Index < Auras.Num(); ++Index)
-    {
-        if (IsValid(Auras[Index])) { Auras[Index]->DeactivateImmediate(); }
-    }
-    for (int32 Index = 0; Index < ShownWalls && Index < Walls.Num(); ++Index)
-    {
-        if (IsValid(Walls[Index])) { Walls[Index]->SetHiddenInGame(true); }
-    }
-    for (int32 Index = 0; Index < ShownArcs && Index < Arcs.Num(); ++Index)
-    {
-        if (IsValid(Arcs[Index])) { Arcs[Index]->SetHiddenInGame(true); }
-    }
-    ShownDecals = ShownAuras = ShownWalls = ShownArcs = ShownAimMarks = 0;
+    if (IsValid(Pass)) { Pass->bEnabled = false; }
+    for (FSlotMemory& Kept : Memory) { Kept = FSlotMemory(); }
+    Releases.Reset();
+    Charging.Reset();
+    UsedMarks = ShownMarks = ShownRings = ShownAimMarks = ShownThreats = ShownCurtains = 0;
 }
 
 void ALDAimDecalsActor::Tick(float DeltaSeconds)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAimDecals_Tick);
+    const uint64 TickBegan = FPlatformTime::Cycles64();
     Super::Tick(DeltaSeconds);
     ULDHUD* Source = Hud.Get();
     Frame.Reset();
@@ -639,12 +704,16 @@ void ALDAimDecalsActor::Tick(float DeltaSeconds)
         return;
     }
     Source->CollectAimMarks(Frame);
-    // The carrier stands at the local body's feet (its pieces are absolute; this keeps the actor near what it draws).
+    // The carrier stands at the local body's feet (this keeps the actor near what it draws).
     if (const APlayerController* Viewer = Source->GetOwningPlayer(); Viewer && Viewer->GetPawn())
     {
         SetActorLocation(Viewer->GetPawn()->GetActorLocation());
     }
-    Present(Frame);
+    const uint64 PresentBegan = FPlatformTime::Cycles64();
+    Present(Frame, DeltaSeconds);
+    const uint64 Done = FPlatformTime::Cycles64();
+    DevPresentMs = FPlatformTime::ToMilliseconds64(Done - PresentBegan);
+    DevTickMs = FPlatformTime::ToMilliseconds64(Done - TickBegan);
 }
 
 void ALDAimDecalsActor::EndPlay(const EEndPlayReason::Type Reason)

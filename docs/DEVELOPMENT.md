@@ -136,6 +136,7 @@ AI 数量与地图沿大厅流程配置，局内仅控制现有 AI；不支持�
   `-Audio` 用真实音频设备代替 `-nosound`；`-Pacing`（隐含 `-Match` 与 `-Audio`）改跑真负载节奏：真实对局走过 R1 入场与返场转场和终局 6 人以上弹幕，报告转场最大帧与弹幕 P99（见[验证：真负载节奏](systems/VERIFICATION.md#真负载节奏)）。
   这两项只有提议阈值（转场 50 ms、P99 33.3 ms），超出只发告警、不判失败，批准前不作门禁。
   无界面导出计时表：`UnrealInsights.exe -OpenTraceFile="<utrace>" -ExecOnAnalysisCompleteCmd="TimingInsights.ExportTimerStatistics <csv> -threads=GameThread" -AutoQuit -NoUI`。
+  隐藏窗口离屏运行时 Windows 11 会把进程当后台节流（降频并忽略计时器精度，所有线程每约 55 ms 一起停约 15 ms）；游戏与无人值守的编辑器进程启动时退出节流（`LockdownModule.cpp`，日志 `LD_POWER_THROTTLING_OFF`），此前的离屏帧时间与启动时长都偏慢，与之后的数字不可直接比较。
   权威阶段（`LDPhase_*`）、视野、HUD 等已有 `LD*` 追踪区段；按身体触发的代码不加区段（一局会多出上千万个事件）。
 
 ## 多会话协作

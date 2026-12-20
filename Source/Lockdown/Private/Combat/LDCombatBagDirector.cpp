@@ -94,6 +94,8 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
         }
     }
     Bag.HpP2 = FMath::Max<int64>(HpP2, 1);
+    Bag.MaxHpP2 = Bag.HpP2;
+    Bag.PlacedAtMs = NowMs;
     if (Bag.BodyRadiusCm <= 0 || Bag.BlastRadiusCm <= 0 || !LDMatchLifecycle::AddDurationMs(NowMs, Effect.DurationMs, Bag.ExpiresAtMs, Error))
     {
         if (Error.IsEmpty()) { Error = TEXT("A bag needs a body, a blast and a life."); }
@@ -303,7 +305,8 @@ bool ALDCombatDirector::IsOwnCreationHit(const FLDCombatHit& Payload, const FGui
 
 void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, const FVector& From, int64 NowMs)
 {
-    if (Bag.bEscort || Bag.HpP2 <= 0) { return; }
+    // A link stake stands for its owner's line: the owner's own hits and pushes neither move nor set it off.
+    if (Bag.bEscort || Bag.bStake || Bag.HpP2 <= 0) { return; }
     if (Hit.KnockbackCm > 0)
     {
         // A push slides the bag away from where the hit came from, a pull toward it (stopping short as a body would); the
@@ -500,7 +503,7 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
         double T = 0;
         // A bouncy wall turns its owner's other flights instead (FirstBagOnSegment); the touch never reaches it first. A carrying
         // flight pushes it like any other wall.
-        if (Bag.HpP2 <= 0 || Bag.bEscort || (Bag.bBouncy && !Flight.bCarry) || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
+        if (Bag.HpP2 <= 0 || Bag.bEscort || Bag.bStake || (Bag.bBouncy && !Flight.bCarry) || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
             || !IsOwnCreationHit(Flight.Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId)
             || BagGapToSegment(Bag, From, To, T) > Flight.RadiusCm) { continue; }
         Met.Add({T, Index, INDEX_NONE});
@@ -631,8 +634,14 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
             for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
             if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
         }
-        // Escort bags leave without a blast; every other creation, including a link stake, explodes.
-        if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // Escort bags leave without a blast, and so does a link stake (it carries no payload of its own: its line ends with
+        // it); every other creation explodes.
+        if (Blowing.bStake)
+        {
+            UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_STAKE_END t=%lld owner=%s at=%s broken=%d"), NowMs, *LDLog::Id(Blowing.Payload.SourceEntity),
+                *Blowing.CentreCm.ToCompactString(), Blowing.HpP2 <= 0 ? 1 : 0);
+        }
+        else if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
         // creation_burst: the ended bag throws its release's shards.
         if (!Blowing.bEscort && !CreationEnded(Blowing.Payload, Blowing.CentreCm, Error)) { return false; }
     }

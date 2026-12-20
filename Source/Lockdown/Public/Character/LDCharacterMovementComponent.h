@@ -23,6 +23,11 @@ namespace LDDashCurve
     // speed or the dash never runs faster than walking; never below MinReleaseFraction, so only the tail is cut.
     inline constexpr double MinReleaseFraction = .6;
     LOCKDOWN_API double ReleaseFraction(double DistanceCm, double DurationSeconds, double MoveSpeedCmPerSec);
+    // The shortest share of a curve a source may run: a push stopped by a wall right in front of it runs the first sliver.
+    inline constexpr double MinCurveFraction = .01;
+    // The normalized time at which BlendedProgress(t, StartRatio) reaches Share (clamped to [0, 1]): where a push along the
+    // whole curve meets a wall at Share of its distance, still moving.
+    LOCKDOWN_API double TimeAtProgress(double Share, double StartRatio);
 }
 
 USTRUCT()
@@ -41,7 +46,7 @@ struct LOCKDOWN_API FLDRootMotionSource_EaseOutDash : public FRootMotionSource_C
     UPROPERTY() float EndFraction = 1.f;
     double Progress(double NormalizedTime) const
     {
-        const double End = FMath::Clamp(double(EndFraction), LDDashCurve::MinReleaseFraction, 1.);
+        const double End = FMath::Clamp(double(EndFraction), LDDashCurve::MinCurveFraction, 1.);
         return LDDashCurve::BlendedProgress(NormalizedTime * End, StartSpeedRatio) / LDDashCurve::BlendedProgress(End, StartSpeedRatio);
     }
 
@@ -275,7 +280,9 @@ protected:
     // EaseOutCubic in DurationSeconds that stops against blocking geometry and ends with zero velocity. A voluntary dash ends
     // early, once its speed has fallen to the body's walking speed (LDDashCurve::ReleaseFraction), still covering DistanceCm.
     // Only StartDemoDash and the isolated native probes call it.
-    bool ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error);
+    // StopCm (0 = none, else below DistanceCm): a push that meets a wall there runs the curve of the whole DistanceCm in
+    // DurationSeconds and ends where it reaches StopCm, at the speed it has there (its contact).
+    bool ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error, double StopCm=0.);
     virtual void HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta) override;
     virtual bool MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& Rotation, bool Sweep,
         FHitResult* Hit=nullptr, ETeleportType Teleport=ETeleportType::None) override;

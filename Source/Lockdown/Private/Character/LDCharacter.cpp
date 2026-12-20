@@ -210,22 +210,6 @@ void ALDCharacter::Tick(float Delta)
             LDHitFeel::SwingStepName(Step),Swing.KeyAtMs,Swing.StartedAtMs,NowMs,SwingFacts.GraceMs);
     }
     if (Step==LDHitFeel::ESwingStep::Withdrawn) { Body->Retract(); }
-    const bool bPredicted=Swing.bActive && (!bCue || (Selected.Cue==ELDObservedActionCue::Attack && Selected.AtMs<Swing.KeyAtMs));
-    Body->SetHold(bPredicted ? LDHitFeel::SwingHoldSeconds(PredictWindupMs) : -1.f);
-    if (bPredicted)
-    {
-        Body->SetCue(PresentationCue(ELDObservedActionCue::Attack,Statuses),float(NowMs-Swing.StartedAtMs)/1000.f,
-            float(PredictWindupMs)/1000.f,PresentationKnockback(Statuses));
-    }
-    else
-    {
-        // The swing the prediction showed is now the authority's: take its start, earlier or later, not the jitter filter.
-        const bool bHandover=bShownPredicted && Selected.Cue==ELDObservedActionCue::Attack;
-        Body->SetCue(PresentationCue(Selected.Cue,Statuses),bCue ? float(NowMs-Selected.AtMs)/1000.f : -1.f,
-            bCue ? float(FMath::Max<int64>(0,ImpactAtMs-Selected.AtMs))/1000.f : -1.f,PresentationKnockback(Statuses),bHandover);
-    }
-    bShownPredicted=bPredicted;
-    Body->SetElementStates(Statuses);
     // Phase 2E card looks on the own body: the observer's own flags of the current frame (this match and life).
     uint8 OwnAuras=0;
     if (const ALDWorldViewRelay* Relay=bCurrentView ? PC->LocalView() : nullptr)
@@ -234,6 +218,24 @@ void ALDCharacter::Tick(float Delta)
         if (Read.Frame && Read.Status==ELDObservedViewStatus::Current && Read.Frame->MatchGeneration==PC->OwnerState.Match
             && Read.Frame->ObserverLife==PC->OwnerState.Life) { OwnAuras=Read.Frame->OwnProtoFlags; }
     }
+    // A forced push on the own body shows it pushed, as observers see it (LDObservation::Shoved).
+    const bool bOwnShoved=(OwnAuras & LDObservation::Shoved)!=0;
+    const bool bPredicted=Swing.bActive && (!bCue || (Selected.Cue==ELDObservedActionCue::Attack && Selected.AtMs<Swing.KeyAtMs));
+    Body->SetHold(bPredicted ? LDHitFeel::SwingHoldSeconds(PredictWindupMs) : -1.f);
+    if (bPredicted)
+    {
+        Body->SetCue(PresentationCue(ELDObservedActionCue::Attack,Statuses),float(NowMs-Swing.StartedAtMs)/1000.f,
+            float(PredictWindupMs)/1000.f,PresentationKnockback(Statuses) || bOwnShoved);
+    }
+    else
+    {
+        // The swing the prediction showed is now the authority's: take its start, earlier or later, not the jitter filter.
+        const bool bHandover=bShownPredicted && Selected.Cue==ELDObservedActionCue::Attack;
+        Body->SetCue(PresentationCue(Selected.Cue,Statuses),bCue ? float(NowMs-Selected.AtMs)/1000.f : -1.f,
+            bCue ? float(FMath::Max<int64>(0,ImpactAtMs-Selected.AtMs))/1000.f : -1.f,PresentationKnockback(Statuses) || bOwnShoved,bHandover);
+    }
+    bShownPredicted=bPredicted;
+    Body->SetElementStates(Statuses);
     Body->SetCardAuras(OwnAuras);
     Body->SetControlImmune(LDObservation::HoldsControlImmunity(OwnAuras));
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
@@ -382,6 +384,15 @@ void ALDCharacter::Tick(float Delta)
     Camera->PostProcessSettings.SceneFringeIntensity=Fringe;
     Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;
     Camera->PostProcessSettings.FilmGrainIntensity=0.f;
+}
+
+void ALDCharacter::MechanicKick(const FVector& Along, float Cm)
+{
+    const FVector Planar=Along.GetSafeNormal2D();
+    if (Planar.IsNearlyZero() || !FMath::IsFinite(Cm) || Cm<=0.f) { return; }
+    NudgeWaitUntil=-1.;
+    NudgeAge=0.f;
+    NudgeCm=Planar*Cm;
 }
 
 void ALDCharacter::StepHitNudge(const ALDPlayerController& PC, bool bHeavy, bool bReduced, float Delta)

@@ -6,58 +6,51 @@
 
 class UDecalComponent;
 class UMaterialInstanceDynamic;
+class UPostProcessComponent;
+class UTexture2D;
 class UMaterialInterface;
-class UNiagaraComponent;
-class UNiagaraSystem;
-class USplineMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTexture;
 class ULDHUD;
 class USceneComponent;
 
-// The aim indicator's marks (docs/systems/VISION_AND_UI.md, aim preview; docs/systems/VFX.md), drawn with art textures through
-// the project's decal material M_LDAimArt (Scripts/MakeAimDecalMaterial.py): the tracked _LevelUpSpawn rune, gear, ring and
-// arrow textures and, where the local Fab store has it, the Cobalt VFX Starter's flow texture, the clean ring and the starred
-// halo cells of its ring atlases, and its Holy aura.
-//   Area     a ground landing or a self skill's area: a dark soft-edged disc under it, the rune circle turning slowly, a gear
-//            ring turning the other way inside it (the main landing), the Cobalt ring exactly on the hit radius and (the main
-//            landing) a small rising aura;
-//   Reach    a range: a thin ring texture on its dark under-stamp and a dim Cobalt ring on the radius;
-//   Corridor a flight, line or dash: one flowing belt as wide as the flight on a dark belt, ending in a square spearhead decal
-//            whose point is the corridor's end;
-//   Lock     the unit a targeted skill will strike: a dark disc, a turning ring texture and the Cobalt starred halo at its feet;
-//   Cone     a fan from its apex: a dark sector, the rune and the Cobalt ring clipped to it and its two sides lit;
-//   Foot     a body's standing ring (the own feet, a Boss): a quiet ring texture and the Cobalt ring.
-// Three layers stand off the ground (AAA aim, PO 2026-12-19): a flowing energy wall round each landing and lock (SM_LDAimCylinder
-// with M_LDAimWall, fading upward), a glowing ribbon arching from the hand to each thrown landing (SM_LDAimRibbon bent by a
-// spline mesh), and the Cobalt aura's motes rising in each landing.
-// The same marks carry the own windup's ground warning and the own shots' landings in flight (LDWorldLabels::CollectOwnGroundMarks).
+// The aim indicator's marks (docs/systems/VISION_AND_UI.md, aim preview; docs/systems/VFX.md, aim indicator), drawn by the
+// procedural targeting pass M_LDAimTarget (Scripts/MakeAimTargetMaterial.py, a port of the PO-approved prototype
+// Artifacts/ux-candidates/aim-vfx-redesign/targeting-v2/b.html): one post-process material after the tone mapper composites
+// every mark of the frame over the scene as the prototype composites over its screenshot, the marks read from a small table
+// texture (one row per shape):
+//   Area      the circular area (a landing, a self area): own view with the living filament; a threat with its charge, the
+//             burning cracks and the 24-segment countdown; a thrown own landing also lays a marching tether from the caster,
+//             the beads of its arc and a beam with an orb over the landing; a secondary (fanned) landing only its boundary
+//             filament and ground light, or as a threat its boundary and cracks;
+//   Reach     a range: the thin dashed ring with 12 ticks;
+//   Corridor  a flight, line or dash: the corridor from the caster; a threat charges from its start;
+//   Lock      the unit a targeted skill will strike: the precision reticle (its invalid look when out of range), a tether from
+//             the caster; a threat lock (on the local body) adds the clockwise wipe ring of the windup;
+//   Cone      a fan from its apex;
+//   Foot      a body's standing ring (the own feet, a Boss): the tracked thin ring through the art decal M_LDAimArt.
+// A light curtain with rising motes (the prototype's volum) stands on the outline of every main area, cone, corridor and
+// reticle; a lock adds the beam and orb over its target. The ground layer paints only the ground (bodies stay clean); the
+// standing layers are hidden behind nearer bodies and walls; overlapping marks never add up in brightness.
+// Two views of the same shapes (FMark::bThreat): own (the skill's one colour, a warm-white core) and threat (danger
+// red-orange, what other players see to dodge, charging with Progress). A threat mark that ends with its charge full plays
+// the release (flash, dissolve, shock ring) for ReleaseSeconds after it is gone.
 namespace LDAimDecal
 {
     enum class EKind : uint8 { Area, Reach, Corridor, Lock, Cone, Foot };
     // Projection depth (cm) up and down: the decals lie on slopes and steps within it.
     constexpr double DepthCm = 160.;
     // The ring textures' rims sit this far out of their half width (the decal is a little wider than the radius): the rune
-    // ring's outer rim, the Cobalt clean ring cell's and the starred halo cell's (measured from the textures).
+    // ring's outer rim and the Cobalt clean ring cell's (measured from the textures); the tracked thin ring T_Vfx_circle02's.
     constexpr double RingRimFraction = .94;
     constexpr double CobaltRingRim = .76;
-    constexpr double CobaltHaloRim = .67;
-    // The dark disc under an area reaches a little past its rim and fades over the last DiscSoft of its radius.
-    constexpr double UnderGrow = 1.12;
-    constexpr float DiscSoft = .22f;
-    // Turning speeds of the rune and the gear (the material's RotateSpeed, radians per second).
-    constexpr float RuneSpin = .3f;
-    constexpr float GearSpin = -.55f;
-    constexpr float LockSpin = 1.2f;
-    // The main landing's aura scale (the Cobalt Holy aura): a light sparkle that leaves the gear and rune readable; a fanned
-    // landing's is smaller.
-    constexpr float AuraScale = .28f;
-    constexpr float SecondaryAuraScale = .2f;
-    // The energy wall's height round a main landing, a fanned one and a lock.
-    constexpr double WallCm = 50., SecondaryWallCm = 36., LockWallCm = 38.;
-    // A thrown landing's arc: from the hand's height, its apex rising with the throw, its ribbon width.
-    constexpr double ArcFromCm = 115., ArcApexMinCm = 140., ArcApexMaxCm = 260., ArcWidthCm = 34.;
+    constexpr double TrackedRingRim = .815;
+    // A thrown landing's hand height (the HUD records where a throw leaves the hand).
+    constexpr double ArcFromCm = 115.;
+    // A new mark's reveal and a finished threat's release (seconds).
+    constexpr float RevealSeconds = .45f;
+    constexpr float ReleaseSeconds = .8f;
 
     struct FMark
     {
@@ -71,16 +64,33 @@ namespace LDAimDecal
         // Corridor: its length from At.
         float LengthCm = 0.f;
         FLinearColor Ink = FLinearColor::White;
-        // 1 a main mark; under .9 a secondary one (a fanned landing): no gear ring, no aura, a dimmer rune.
+        // 1 a main mark; under .9 a secondary one (a fanned landing): dimmer, no tether.
         float Strength = 1.f;
         float Fill = .12f;
         // A short brightening (the self skill's press flash, a tap imprint).
         float Pulse = 0.f;
-        // Area: a thrown landing arcs to it from From (the hand). Cone: its half angle (degrees).
+        // Area (a thrown landing) and Lock: the caster at From, a tether runs from it. Cone: its half angle (degrees).
         bool bArc = false;
         FVector From = FVector::ZeroVector;
         float HalfAngleDeg = 0.f;
+        // A windup's or a landing's run to its impact (0..1); under 0 a plain aim.
+        float Progress = -1.f;
+        // The whole run's real length (s: the windup to its impact, a landing's warning from when it showed); 0 unknown. A
+        // threat's charge is drawn one frame ahead on it, so even a windup of a few frames sweeps full at its impact.
+        float RunSeconds = 0.f;
+        // A threat that ends with its run about full plays its release there (false: a ring that is not where it strikes,
+        // such as a thrown skill's accent or heavy ring at the caster's feet).
+        bool bRelease = true;
+        // Lock: the target is in reach (the reticle's invalid look when not).
+        bool bValid = true;
+        // Another player's warning (or the dev preview of the own cast as others see it): danger ink and a closing fill.
+        bool bThreat = false;
+        // An own mark's skill element (LDHudNext::OwnSkillInk: 0 none, 1..5): the targeting look's own colour, white for none.
+        // -1: read from Ink.
+        int8 Element = -1;
     };
+    // The danger ink every threat mark takes (the enemy ground ink).
+    LOCKDOWN_API FLinearColor ThreatInk(float Opacity);
     // The decal ink of a preview colour: its hue purified (the weak channels pushed down) and lit over-bright, so the art keeps
     // a strong element colour through the tone mapper on a sunlit street instead of washing to white.
     LOCKDOWN_API FLinearColor LitInk(const FLinearColor& Preview);
@@ -114,97 +124,103 @@ namespace LDAimDecal
 }
 
 // The local aim indicator's carrier: a non-replicated, visible, collision-free and navigation-free actor of this machine that
-// pools the marks' decals and auras (docs/systems/VISION_AND_UI.md). A controller is hidden in game, and a component of
-// a hidden actor never renders, so the marks have an actor of their own. It ticks after the cameras update and before the scene
-// is drawn: each tick it asks its HUD for this frame's marks (ULDHUD::CollectAimMarks, the geometry the HUD's screen lines use)
-// and lays them, hiding every piece left over; its HUD gone, it hides everything.
+// holds the targeting pass (an unbound post-process component with the M_LDAimTarget instance and its mark table) and pools
+// the standing rings' decals (docs/systems/VISION_AND_UI.md). A controller is hidden in game, and a component of a hidden
+// actor never renders, so the marks have an actor of their own. It ticks after the cameras update and before the scene is
+// drawn: each tick it asks its HUD for this frame's marks (ULDHUD::CollectAimMarks, the geometry the HUD's screen lines use)
+// and writes them, switching the pass off with no mark and hiding every ring left over; its HUD gone, it hides everything.
 UCLASS(Transient, NotPlaceable)
 class LOCKDOWN_API ALDAimDecalsActor : public AActor
 {
     GENERATED_BODY()
 public:
     ALDAimDecalsActor();
-    static constexpr int32 MaxDecals = 64;
-    static constexpr int32 MaxAuras = 6;
-    static constexpr int32 MaxWalls = 8;
-    static constexpr int32 MaxArcs = 6;
+    static constexpr int32 MaxDecals = 16;
+    static constexpr int32 MaxMarks = 32;
+    static constexpr int32 MarkColumns = 9;
+    static constexpr int32 MaxReleases = 8;
     void Bind(ULDHUD* InHud);
-    // Lays Marks and hides the rest; false when the decal library is missing or the decals do not render.
-    bool Present(TConstArrayView<LDAimDecal::FMark> Marks);
+    // Writes Marks and hides the rest; false when the material is missing or the pass or rings do not render.
+    bool Present(TConstArrayView<LDAimDecal::FMark> Marks, float DeltaSeconds = 0.f);
     void HideAll();
-    // The library loaded and a laid decal confirmed to render: the HUD then leaves these marks to the carrier.
+    // The material loaded and the pass confirmed to render: the HUD then leaves these marks to the carrier.
     bool IsLive() const { return bReady && !bNotRendering; }
     bool Ready();
     virtual void Tick(float DeltaSeconds) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-    int32 ShownCount() const { return ShownDecals; }
-    int32 ShownWallCount() const { return ShownWalls; }
-    // The aim marks laid (every kind but a body's standing Foot ring).
+    // The shapes shown: the pass's marks plus the standing rings.
+    int32 ShownCount() const { return ShownMarks + ShownRings; }
+    // The aim marks laid (every kind but a body's standing Foot ring), those laid as threats and the releases playing.
     int32 ShownAimMarkCount() const { return ShownAimMarks; }
-    int32 ShownArcCount() const { return ShownArcs; }
-    // Whether the Cobalt ring atlases are installed (the local Fab store).
-    bool HasCobalt() const { return CobaltRings != nullptr; }
+    int32 ShownThreatCount() const { return ShownThreats; }
+    int32 ShownReleaseCount() const { return Releases.Num(); }
+    // The marks standing a light curtain.
+    int32 ShownCurtainCount() const { return ShownCurtains; }
+    // The marks the HUD gave the last tick (the aim capture writes each one's screen box beside a still).
+    TConstArrayView<LDAimDecal::FMark> LaidMarks() const { return Frame; }
+    // The last tick's game-thread cost (ms): the whole tick (the HUD's mark collection and Present) and Present alone (with
+    // the mark table's upload); read by the aim capture's perf stage.
+    double DevTickMs = 0.;
+    double DevPresentMs = 0.;
 
 private:
-    // Ring: stamped and turning. Belt: flowing along its length on U (a streak sheet). Chevrons: flowing along V (arrow sheets).
-    enum class EStampMaterial : uint8 { Ring, Belt, Chevrons };
-    // Cell: an atlas cell's corner on a 2x2 sheet (0 or .5 each way; the whole texture when Tile is 1). Disc: a dark disc fading
-    // over that share of its radius instead of the texture.
-    struct FStampArt
+    // The targeting pass's shapes (the mark table's first column, x).
+    enum class EShape : uint8 { Area = 0, Cone = 1, Reticle = 2, Corridor = 3, Range = 4, Tether = 5, Ring = 255 };
+    struct FPiece
     {
-        float Tile = 1.f;
-        FVector2f Cell = FVector2f::ZeroVector;
-        float Disc = 0.f;
-        // A cone's sector: the cosine of its half angle (under -1.5: the whole stamp) and its lit sides.
-        float ConeCos = -2.f;
-        float ConeEdge = 0.f;
+        EShape Shape = EShape::Area;
+        // The ground point (its Z the ground the shape lies on): a circle's centre, a cone's apex, a corridor's or tether's start.
+        FVector Centre = FVector::ZeroVector;
+        // The shape's heading (radians, from +X toward +Y).
+        double Heading = 0.;
+        float RadiusCm = 0.f, HalfAngle = 0.f, LengthCm = 0.f, WidthCm = 0.f;
+        FLinearColor Colour = FLinearColor::White, Hot = FLinearColor::White;
+        float Opacity = 1.f, Charge = -1.f, Wipe = -1.f, Release = -1.f, Fringe = 0.f, Pulse = 0.f;
+        float Gap0 = 50.f, Gap1 = 200.f;
+        // The standing layers: the curtain and motes (0 none), the beam and orb's height and the thrown arc's apex (px, 0 none),
+        // the arc leaving From.
+        float Volum = 0.f, MarkerPx = 0.f, TrajPx = 0.f;
+        FVector From = FVector::ZeroVector;
+        bool bThreat = false, bValid = true, bRipple = false, bLite = false, bRelease = true;
     };
-    bool Stamp(EStampMaterial Kind, UTexture* Texture, const FVector& Centre, const FVector& Along, double HalfLength, double HalfWidth,
-        const FLinearColor& Main, const FLinearColor& Black, float Opacity, float Spin, int32& Used, const FStampArt& Art = FStampArt());
-    // The aura in the mark's one colour (LDHudNext::OwnSkillInk): Cobalt's blue Seraph, gold Radiant or (a green ink: rot) Dawn.
-    void RaiseAura(const FVector& Centre, float Scale, const FLinearColor& Ink, int32& Used);
-    // A flowing energy wall standing on a ring of Radius, Height high.
-    void StandWall(const FVector& Centre, double Radius, double Height, const FLinearColor& Ink, float Opacity, int32& Used);
-    // A glowing ribbon arching from From to To (its apex rising with the distance).
-    void ArchRibbon(const FVector& From, const FVector& To, double Width, const FLinearColor& Ink, float Opacity, int32& Used);
+    // A finished threat playing its release.
+    struct FRelease { FPiece Piece; float Age = 0.f; };
+    // What a mark row showed last frame: the same shape close by keeps its age (the reveal and the reticle's acquire).
+    struct FSlotMemory { EShape Shape = EShape::Ring; bool bThreat = false; FVector At = FVector::ZeroVector; float Age = 0.f; };
+    void Lay(const FPiece& Piece, float DeltaSeconds);
+    bool LayRing(const FVector& Centre, double Radius, const FLinearColor& Ink, float Opacity, int32& Used);
     UDecalComponent* DecalSlot(int32 Index);
+    // Uploads the rows written this frame and switches the pass on or off; false when it does not render.
+    bool ShowPass();
 
+    UPROPERTY() TObjectPtr<UMaterialInterface> TargetMaterial;
     UPROPERTY() TObjectPtr<UMaterialInterface> RingMaterial;
-    UPROPERTY() TObjectPtr<UMaterialInterface> BeltMaterial;
-    UPROPERTY() TObjectPtr<UNiagaraSystem> Aura;
-    UPROPERTY() TObjectPtr<UNiagaraSystem> AuraGold;
-    UPROPERTY() TObjectPtr<UNiagaraSystem> AuraGreen;
-    UPROPERTY() TObjectPtr<UTexture> RuneTexture;
-    UPROPERTY() TObjectPtr<UTexture> GearTexture;
-    UPROPERTY() TObjectPtr<UTexture> ReachTexture;
-    UPROPERTY() TObjectPtr<UTexture> UnderTexture;
-    UPROPERTY() TObjectPtr<UTexture> LockTexture;
-    UPROPERTY() TObjectPtr<UTexture> TipTexture;
-    UPROPERTY() TObjectPtr<UTexture> FlowTexture;
-    UPROPERTY() TObjectPtr<UTexture> ChevronTexture;
-    UPROPERTY() TObjectPtr<UTexture> CobaltRings;
-    UPROPERTY() TObjectPtr<UTexture> CobaltHalos;
-    UPROPERTY() TObjectPtr<UTexture> SoftRingTexture;
-    UPROPERTY() TObjectPtr<UStaticMesh> WallMesh;
-    UPROPERTY() TObjectPtr<UStaticMesh> RibbonMesh;
-    UPROPERTY() TObjectPtr<UMaterialInterface> WallMaterial;
-    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Walls;
-    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WallPaints;
-    UPROPERTY() TArray<TObjectPtr<USplineMeshComponent>> Arcs;
-    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> ArcPaints;
+    UPROPERTY() TObjectPtr<UTexture> TrackedRing;
+    UPROPERTY() TObjectPtr<UPostProcessComponent> Pass;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PassPaint;
+    UPROPERTY() TObjectPtr<UTexture2D> MarkTable;
     UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Decals;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> RingPaints;
-    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> BeltPaints;
-    UPROPERTY() TArray<TObjectPtr<UNiagaraComponent>> Auras;
-    TArray<EStampMaterial> SlotMaterial;
+    TArray<FLinearColor> Rows;
+    // The pass's material as ld.Aim.Material last named it (dev builds; empty: M_LDAimTarget).
+    FString PassSource;
+    // The rows last sent to MarkTable (the texture keeps them while the pass is off).
+    TArray<FLinearColor> Uploaded;
+    TArray<FSlotMemory> Memory;
+    TArray<FRelease> Releases;
+    // Last frame's charging threats (a release starts when one is gone at full charge).
+    TArray<FPiece> Charging;
     TWeakObjectPtr<ULDHUD> Hud;
     TArray<LDAimDecal::FMark> Frame;
-    int32 ShownDecals = 0;
-    int32 ShownAuras = 0;
-    int32 ShownWalls = 0;
+    int32 UsedMarks = 0;
+    int32 ShownMarks = 0;
+    int32 ShownRings = 0;
     int32 ShownAimMarks = 0;
-    int32 ShownArcs = 0;
+    int32 ShownThreats = 0;
+    int32 ShownCurtains = 0;
     bool bTried = false;
     bool bReady = false;
     bool bNotRendering = false;
+    // Frames the pass still draws with no mark after the carrier is ready (ShowPass: its pipeline state built at spawn).
+    int32 WarmFrames = 3;
 };

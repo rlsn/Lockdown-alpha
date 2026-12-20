@@ -136,11 +136,11 @@
 | 陨石 `recipe_meteor` | 空降 + 留痕 | 投掷 | 落点的敌人被震开 180 cm（`knockback`，重击为 200 cm） |
 | 调包 `recipe_switcheroo` | 乾坤大挪移 + 金蝉脱壳 | 任意 | 命中眩晕 0.5 s（`stun`，绊索为 0.8 s） |
 | 扒手 `recipe_pickpocket` | 夺劲 + 拴狗绳 | 任意 | 命中减速 30%、2.5 s（`slow`，与拴绳时长一致） |
-| 串串电 `recipe_live_skewer` | 糖葫芦 + 传染 | 方向 | 命中挂感电（`electrify`） |
+| 串串电 `recipe_live_skewer` | 糖葫芦 + 传染 | 方向 | 命中挂感电（`electrify`），电弧再跳 3 个 450 cm 内的敌人，每跳伤害为上一跳的 60%（`chain_bounce`） |
 | 放血枪 `recipe_blood_bull` | 血本 + 让子弹飞 | 方向 | 飞行物再穿 2 人，后面的人挨 60%（`projectile_pierce`，撞城锤为 8 人 100%） |
 | 火水两重天 `recipe_fire_and_water` | 顺手 + 炸得更响 | 任意 | 触发元素反应时回 10 劲，最多回本（`reaction_momentum`，炸了回本为 15） |
 | 清泉 `recipe_spring` | 见者有份 + 盾厚拳硬 | 任意 | 释放时解掉自身减速（`dispel_slow`） |
-| 铁桶阵 `recipe_bulwark` | 反弹板 + 扎马步 | 任意 | 释放后 1.5 s 内弹回撞到你的东西（`reflect_stance`，同重甲） |
+| 铁桶阵 `recipe_bulwark` | 反弹板 + 扎马步 | 任意 | 释放时给 80 + 0.2 AP + 0.6 抗性的护盾，持续 4 s（`shield`）；护盾被敌方选手打破时把 300 cm 内的敌人推开 250 cm，护盾撑到到期没破则返还剩余冷却的 50%（`guard_rebound`） |
 
   前 9 个沿用 2026-12-09 因缺 op 撤下的配方 id 与图标（图标主题对应）；铁桶阵是新 id，图标由铁壁配方图标加反弹板构筑图标角标合成（`SourceData/UI/ui_icons.json` 来源说明）。
 

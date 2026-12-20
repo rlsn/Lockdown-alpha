@@ -234,9 +234,23 @@ public:
     // no elements takes it, so a skill keeps its colour from its aim to its landing.
     uint8 RecentOwnCastElement() const;
     mutable uint8 LastOwnCastElement=0;
+    // The unit the own targeted skill's reticle stands on this frame (the aim decals live): the ground ink's older red hover
+    // and attack clasps and the corner brackets round its body give way to the reticle (one lock language); its body outline stays.
+    bool ShowsOwnLockOn(const FGuid& Handle) const;
+    mutable FGuid OwnLockHandle;
+    mutable uint64 OwnLockFrame=0;
+    // A self skill fired on its press keeps its area up through its own windup and SelfAreaFadeSeconds after (the local
+    // seconds of the press it belongs to, and when its windup was last seen running).
+    static constexpr double SelfAreaFadeSeconds=.3;
+    mutable double SelfAreaPressAt=-1.;
+    mutable double SelfAreaWindupAt=-1.;
 #if WITH_DEV_AUTOMATION_TESTS
     // Review captures: marks laid with this frame's (a monster's cone warning shown on demand).
     TArray<LDAimDecal::FMark> DevAimMarks;
+    // Review captures: only DevAimMarks are laid (the enemy-view sequences replay the real marks on the prototype's timeline).
+    bool bDevAimMarksOnly=false;
+    // Review captures: no personal-lane notice is shown (a DEV request's "测试模式" line would land in some stills only).
+    bool bDevQuietLane=false;
 #endif
     TArray<FSlateRect> WorldLabelReservedAreas(const FGeometry& PaintGeometry) const;
     // The own status marks over the own overhead bars, empty while the band is hidden. Brush(Index) is the mark's picture,
@@ -1204,6 +1218,16 @@ private:
     // The projections the read model consumes, as last seen; any difference advances ReadModelViews. Those without a
     // revision every writer advances (the Listen Host writes them in place) are kept and compared by value.
     uint64 ReadModelViews=0;
+    // Dev builds with ld.HUD.RebuildCauses 1: why the read model rebuilt, logged as LD_HUD_REBUILD_CAUSES every 5 s (each
+    // compared projection that changed, down to the struct field; each key input; the gate's live, settle and clock reasons;
+    // the source line of each live mark of a build). Off, and in Shipping, nothing is counted.
+    TMap<FString,int32> DevRebuildCauses;
+    int32 DevSamples=0,DevFullBuilds=0,DevSlotPasses=0;
+    double DevCausesSince=-1.;
+    bool DevCausesOn() const;
+    void DevNoteCause(const FString& Cause);
+    void DevNoteRebuild(const LDHUD::FReadModelKey& Key,bool bSlotPassOnly);
+    bool DevLive(int32 Line,bool bLive);
     struct FReadModelSeen
     {
         FLDOwnerState Owner;

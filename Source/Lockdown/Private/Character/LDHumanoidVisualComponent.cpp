@@ -1,4 +1,5 @@
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Character/LDMechanicFeel.h"
 #include "Audio/LDAudioFeel.h"
 #include "Character/LDActionMotion.h"
 #include "Character/LDCastLook.h"
@@ -45,6 +46,8 @@
 
 namespace LDHumanoidVisualDetail
 {
+    // How long after a body starts falling its killing blow's reaction still arrives and shows (seconds).
+    constexpr double KillingReactionSeconds = .35;
     // Phase 2C / P3-C: whether another body's danger frame is muted for the local body (LDCastLook::DangerFrameOf with the
     // same probe as the world layer's frame: the signed clearance from the local body's capsule to the release's danger shape,
     // 0 inside it), so its charge stays silent only when it cannot reach the local body. Without content or a local body
@@ -562,6 +565,7 @@ namespace LDHumanoidWindupDetail
 
 void ULDHumanoidVisualComponent::UpdateWindup(float EffectScale)
 {
+    constexpr double LingerCutSeconds = .6;
     using namespace LDHumanoidWindupDetail;
     // The windup gathering at the feet (VFX.md §0: real Niagara systems, never a Slate ring), tiered by the public marks (a
     // heavy move gathers the Radiant aura, wider; a light cast the Dawn aura, smaller). A windup of WindupGatherMinSeconds or more
@@ -615,13 +619,16 @@ void ULDHumanoidVisualComponent::UpdateWindup(float EffectScale)
         if (WindupEffectOnset != ActionOnset)
         {
             WindupEffectOnset = ActionOnset;
+            WindupReleasedAt = -1.;
             WindupEffect->Activate(true);
         }
     }
     else if (IsValid(WindupEffect) && WindupEffect->IsActive() && !WindupEffect->IsComplete())
     {
-        // Released, cancelled or replaced: no new particles, the standing ones finish their life.
-        WindupEffect->Deactivate();
+        // Released, cancelled or replaced: no new particles, the standing ones finish their life; the aura's light particle
+        // never does (it washed the paving at the feet white for the rest of the match), so what is left is cut shortly after.
+        if (WindupReleasedAt < 0.) { WindupReleasedAt = Clock; WindupEffect->Deactivate(); }
+        else if (Clock - WindupReleasedAt > LingerCutSeconds) { WindupEffect->DeactivateImmediate(); WindupReleasedAt = -1.; }
     }
     // A short cast's release: one nova at the feet, once per cast.
     if (bCast && ActionImpactSeconds < WindupGatherMinSeconds && ShownAge() >= ActionImpactSeconds && PulseEffectOnset != ActionOnset
@@ -634,7 +641,14 @@ void ULDHumanoidVisualComponent::UpdateWindup(float EffectScale)
             bPulseHeavy = bHeavy;
             PulseEffect->SetWorldScale3D(FVector((bHeavy ? .6f : .45f) * Crowd));
             PulseEffect->Activate(true);
+            PulsePlayedAt = Clock;
         }
+    }
+    // The nova's light particle outlives its burst as well: cut once its burst is over.
+    else if (PulsePlayedAt >= 0. && Clock - PulsePlayedAt > LingerCutSeconds + .4 && IsValid(PulseEffect))
+    {
+        if (PulseEffect->IsActive()) { PulseEffect->DeactivateImmediate(); }
+        PulsePlayedAt = -1.;
     }
 }
 
@@ -1063,6 +1077,101 @@ void ULDHumanoidVisualComponent::UpdateSound()
         ChargeSound = nullptr;
         if (bAudible && Age - ActionImpactSeconds < .2f) { LDAudioFeel::Release(*this, bOwnBody, ShownCast, At); }
     }
+}
+
+void ULDHumanoidVisualComponent::MechanicImpact(float StopSeconds, float Hard)
+{
+    if (FallAt >= 0 || !FMath::IsFinite(StopSeconds)) { return; }
+    ImpactStopUntil = Clock + FMath::Clamp(StopSeconds, 0.f, .2f);
+    ImpactJolt = FMath::Clamp(Hard, 0.f, 1.f);
+    ImpactJoltAt = Clock;
+    // Stopped by a wall or a body: it falls off the flight at once (the landing shows from there).
+    LaunchLift *= .35f;
+}
+
+void ULDHumanoidVisualComponent::UpdateLaunch(const FVector& Velocity, float Delta, bool bFalling, float EffectScale)
+{
+    using namespace LDHumanoidVisualDetail;
+    const float Speed = float(Velocity.Size2D());
+    const bool bOn = !LDMechanicFeel::Legacy() && bKnockback && !bFalling && !bControlImmune && FApp::CanEverRender();
+    // An impact's hold freezes the pushed pose (its hit clip stays where it was) for a beat.
+    if (Clock < ImpactStopUntil && bKnockback) { KnockbackAt += FMath::Max(Delta, 0.f); }
+    UWorld* World = GetWorld();
+    ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
+    const FVector Feet = Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight));
+    if (!bOn)
+    {
+        if (bAirborne && Impacts && CanShowImpact())
+        {
+            // Landing: a ring of dust and the body's thump, by how high it flew.
+            Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(Feet) + FVector(0, 0, 5), FMath::Clamp(LaunchPeak / 50.f, .45f, .95f));
+            LDAudioFeel::BodyCue(*this, bOwnBody, ELDAudioCue::BodyFall, Feet);
+        }
+        bAirborne = false;
+        bLaunchSeen = false;
+        bLaunchDust = false;
+        bSkidding = false;
+        LaunchPeak = 0.f;
+        LaunchLift = FMath::FInterpTo(LaunchLift, 0.f, Delta, 18.f);
+        if (LaunchLift < .2f) { LaunchLift = 0.f; }
+        Rest(KnockTrail);
+        return;
+    }
+    // Up fast, down like a fall: a hard launch leaves the ground, a shove is a stagger step.
+    const float Target = LDBodyMotion::LaunchLiftCm(Speed);
+    LaunchLift = Target > LaunchLift ? FMath::FInterpTo(LaunchLift, Target, Delta, 28.f) : FMath::FInterpTo(LaunchLift, Target, Delta, 7.f);
+    LaunchPeak = FMath::Max(LaunchPeak, LaunchLift);
+    if (LaunchLift >= 18.f) { bAirborne = true; }
+    if (!bLaunchSeen && Speed > 600.f)
+    {
+        bLaunchSeen = true;
+        // The launch: a whoosh and a puff of dust where it leaves the ground and, for the own body, a kick of the camera
+        // along the push.
+        LDAudioFeel::BodyCue(*this, bOwnBody, ELDAudioCue::DashOther, Feet + FVector(0, 0, 90));
+        if (Impacts && CanShowImpact())
+        { Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(Feet) + FVector(0, 0, 5), FMath::Clamp(Speed / 2400.f, .35f, .7f)); }
+        if (bOwnBody)
+        {
+            if (ALDCharacter* Character = Cast<ALDCharacter>(GetOwner()))
+            {
+                const APlayerController* Viewer = GEngine ? GEngine->GetFirstLocalPlayerController(World) : nullptr;
+                const ALDPlayerController* Local = Cast<ALDPlayerController>(Viewer);
+                const bool bShake = !Local || !Local->Controls || Local->Controls->bCameraShake;
+                if (bShake) { Character->MechanicKick(Velocity, LDMechanicFeel::LaunchKickCm(Speed) * (EffectScale < 1.f ? .45f : 1.f)); }
+            }
+        }
+    }
+    // Landing while the push still slides it: a clear ring of dust and the thump as it comes down, then a skid.
+    if (bAirborne && LaunchLift < 4.f)
+    {
+        if (Impacts && CanShowImpact())
+        {
+            Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(Feet) + FVector(0, 0, 5), FMath::Clamp(LaunchPeak / 50.f, .45f, .95f));
+            LDAudioFeel::BodyCue(*this, bOwnBody, ELDAudioCue::BodyFall, Feet);
+        }
+        bAirborne = false;
+        bSkidding = true;
+    }
+    // What a top-down camera reads of a flight: a line of dust puffs kicked up along its path (spaced wider in the air,
+    // tighter in the skid after the landing), from the launch spot on.
+    if (Impacts && CanShowImpact() && EffectScale > 0.f && Speed > 450.f && (bLaunchSeen || bSkidding))
+    {
+        const double Spacing = bSkidding ? 55. : 100.;
+        if (!bLaunchDust || FVector::Dist2D(LaunchDustAt, Feet) >= Spacing)
+        {
+            Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(Feet) + FVector(0, 0, 4), bSkidding ? .3f : .24f);
+            LaunchDustAt = Feet;
+            bLaunchDust = true;
+        }
+    }
+    // The wake: streaks of kicked-up grit behind a body flying fast, along its way (darker than the paving, not a dash's).
+    if (Impacts && CanShowImpact() && Speed > 800.f && EffectScale > 0.f)
+    {
+        const FVector Floor = Impacts->FloorUnder(Feet) + FVector(0, 0, 10.f + LaunchLift);
+        KnockTrail = Impacts->ShowLoop(*Pivot, KnockTrail, LDSliceVfx::ESystem::DashWake, Floor, Floor + Velocity.GetSafeNormal2D() * 100.,
+            FLinearColor(.42f, .38f, .34f), 40.f, 1.4f * FMath::Clamp(EffectScale, .45f, 1.f), 1.e4f, bOwnBody);
+    }
+    else { Rest(KnockTrail); }
 }
 
 void ULDHumanoidVisualComponent::UpdateDash(const FVector& Velocity, bool bFalling, float EffectScale)
@@ -1565,6 +1674,7 @@ void ULDHumanoidVisualComponent::SetCue(uint8 Value, float ActionAgeSeconds, flo
         ? ImpactDelaySeconds : LDBodyMotion::StrikeAt;
     Action = Next;
     if (Next != EAction::None) { RetractAt = -1; }
+    bInKnockback = bInKnockback || Clock < DevKnockbackUntil;
     if (bInKnockback && !bKnockback) { KnockbackAt = Clock; }
     bKnockback = bInKnockback;
     if (!bCueSeen)
@@ -1613,7 +1723,9 @@ bool ULDHumanoidVisualComponent::SetHitReaction(float AgeSeconds, ELDObservedHit
 void ULDHumanoidVisualComponent::SetReaction(uint8 Reaction, uint8 Element, float AgeSeconds, double AtServerSec)
 {
     const float MaxAge = Reaction == uint8(ELDCombatReaction::Frostbite) ? LDObservation::RecentReactionWindowMs * .001f : .4f;
-    if (Reaction == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= MaxAge || FallAt >= 0
+    // A reaction on the killing blow still shows: the body starts falling in the same update the reaction arrives (a one-hit
+    // kill), and only a reaction arriving well after the fall is dropped.
+    if (Reaction == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= MaxAge || (FallAt >= 0 && Clock - FallAt > LDHumanoidVisualDetail::KillingReactionSeconds)
         || !FMath::IsFinite(AtServerSec)) { return; }
     // Identity is the authority commit time (millisecond resolution): two reactions 50 ms apart are two events.
     if (ShownReaction == Reaction && FMath::Abs(AtServerSec - ReactionAtServerSec) < .002) { return; }
@@ -2043,8 +2155,16 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
         const FVector LocalAcceleration = ActorRotation.UnrotateVector((Velocity - PreviousVelocity) / Delta);
         const FQuat VisualFacing = ActorRotation.Quaternion() * Art->MeshTransform.GetRotation()
             * FRotator(0, FRotator::NormalizeAxis(VisualYaw - TargetYaw), 0).Quaternion();
-        const FRotator PushLean = bKnockback && !bFalling && !bControlImmune
+        FRotator PushLean = bKnockback && !bFalling && !bControlImmune
             ? LDBodyMotion::KnockbackLean(VisualFacing.Inverse().RotateVector(Velocity)) : FRotator::ZeroRotator;
+        // Legacy (ld.Feel.Legacy): the old 14 degree lean that is whole at a walk's 300 cm/s.
+        if (LDMechanicFeel::Legacy() && bKnockback && !bFalling && !bControlImmune)
+        {
+            const FVector Local = VisualFacing.Inverse().RotateVector(Velocity);
+            PushLean = FRotator(FMath::Clamp(Local.X / 300.0, -1.0, 1.0) * 14.0, 0, -FMath::Clamp(Local.Y / 300.0, -1.0, 1.0) * 14.0);
+        }
+        // Airborne, the body is thrown further back (a tumble over its lift).
+        else if (LaunchLift > 0.f) { PushLean *= 1.f + FMath::Clamp(LaunchLift / 45.f, 0.f, 1.f) * .8f; }
         // S2: a dash leans into the run and banks into its turns (presentation only).
         const FRotator DashLean = LDBodyMotion::DashLean(bDashing && !bFalling && !bKnockback, float(LocalAcceleration.Y));
         LeanPitch = FMath::FInterpTo(LeanPitch, FMath::Clamp(LocalAcceleration.X / 8000.f, -1.f, 1.f) * 8.f + PushLean.Pitch + DashLean.Pitch,
@@ -2066,9 +2186,15 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     const FVector Feet(0, 0, -HalfHeight);
     // S1: a slam's squash and stretch scales about the feet too, so the feet stay planted while the body crouches and springs.
     const FVector BodyScale = FVector(Shape.ScaleXY, Shape.ScaleXY, Shape.ScaleZ) * FMath::Max(Life.Scale, .01f);
+    UpdateLaunch(Velocity, Delta, bFalling, EffectScale);
+    // An impact's jolt: a quick shudder across the body for its first moments.
+    const float JoltAge = ImpactJoltAt >= 0 ? float(Clock - ImpactJoltAt) : 1.f;
+    const float Jolt = JoltAge < .14f ? ImpactJolt * 4.f * FMath::Sin(JoltAge * 90.f) * (1.f - JoltAge / .14f) : 0.f;
     Pivot->SetRelativeLocation(FVector(0, 0, -HalfHeight * (1.f - float(BodyScale.Z)))
-        + FVector(Shown.Lunge * Shape.LungeScale, Shape.SideCm, Shape.ZCm - Life.Sink));
-    Pivot->SetRelativeScale3D(BodyScale);
+        + FVector(Shown.Lunge * Shape.LungeScale, Shape.SideCm + Jolt, Shape.ZCm - Life.Sink + LaunchLift));
+    // In the air the body grows a few percent toward the camera at its apex (what a top-down view reads as height).
+    const float Apex = LaunchLift > 0.f && !LDMechanicFeel::Legacy() ? FMath::Clamp(LaunchLift / 60.f, 0.f, 1.f) : 0.f;
+    Pivot->SetRelativeScale3D(BodyScale * (1.f + .08f * Apex));
 
     // A rooted body stands even while a correction still moves it.
     const bool bRooted = (Cue & Rooted) != 0;
@@ -2153,7 +2279,11 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr)
     {
         if (!bGhostWarmed) { bGhostWarmed = true; Impacts->WarmGhost(*Mesh); }
-        if (bPendingReaction && CanShowImpact())
+        // The killing blow's reaction plays on the falling body (CanShowImpact refuses a fallen one).
+        const AActor* Body = GetOwner();
+        const bool bKillingReaction = FallAt >= 0 && Clock - FallAt <= LDHumanoidVisualDetail::KillingReactionSeconds && Body && !Body->IsHidden() && IsVisible()
+            && !bHiddenInGame && Mesh && Mesh->IsVisible() && !Mesh->bHiddenInGame;
+        if (bPendingReaction && (CanShowImpact() || bKillingReaction))
         {
             // The reaction sounds at its own time whatever the effect strength.
             LDAudioFeel::Reaction(*this, bOwnBody, ShownReaction, Space.TransformPosition(FVector(0, 0, -HalfHeight + .6f * HeightCm)));

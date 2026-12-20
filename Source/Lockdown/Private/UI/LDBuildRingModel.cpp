@@ -208,7 +208,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held,HeldElements);
             Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
-            if(const FString Shown=LDHUD::ShownIconId(Composed);!Shown.IsEmpty()){Host.IconId=Shown;}
+            if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
             const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
             Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);

@@ -27,6 +27,9 @@ namespace LDImpactFx
 {
     // The most short effects (and pending impacts of one body) kept at once; the oldest decoration goes first.
     constexpr int32 MaxBursts = 48;
+    // The warm-up plays its systems a few per frame within this game-thread budget (at least one a frame), so the frame the
+    // world's effects finish loading never stalls on all of them at once.
+    constexpr double WarmStepBudgetSeconds = .004;
     // The short effects by kind, each under its own cap within MaxBursts: hits (and every untyped burst), releases, warnings.
     enum class EBudget : uint8 { Hit, Release, Telegraph, Count };
     constexpr int32 BudgetCap[int32(EBudget::Count)] = {24, 8, 16};
@@ -175,6 +178,9 @@ public:
     // WarmGhost registers an afterimage copy of a body's mesh the first time that mesh is shown.
     void WarmGhost(const USkeletalMeshComponent& Source);
     int32 WarmedSystems() const { return WarmedCount; }
+    // Finishes the background load and every remaining warm-up step now (a DEV capture before its first shot); Need names
+    // the caller in LD_VFX_LATE_SYNC.
+    void FinishLoadingNow(const TCHAR* Need);
     // Applies a zone look (LDHitVfx::FZone) to a looping NS_LDZone component.
     static void ApplyZone(UNiagaraComponent& Effect, const LDHitVfx::FZone& Zone, float RadiusCm, const FVector& Velocity);
     // The catalog's saved layer tuning times the live impact controls (LDHitVfx::TuningOf).
@@ -210,7 +216,7 @@ public:
     // and brightness, bound to Victim (cleared with it) and stopped after its duration.
     void Chain(const ULDHumanoidVisualComponent& Victim, const FVector& From, const FVector& To, bool bChained, const LDSliceVfx::FLook& Look, float AgeSeconds);
     // A generated system (LDSliceVfx::ESystem); null when its asset is missing (logged at world start).
-    UNiagaraSystem* GetSystem(LDSliceVfx::ESystem System) const { EnsureLoaded(); return GeneratedSystems.IsValidIndex(int32(System)) ? GeneratedSystems[int32(System)].Get() : nullptr; }
+    UNiagaraSystem* GetSystem(LDSliceVfx::ESystem System) const { EnsureLoaded(TEXT("GetSystem")); return GeneratedSystems.IsValidIndex(int32(System)) ? GeneratedSystems[int32(System)].Get() : nullptr; }
     // Every live component of a generated system (capture probes count their particles and read their user parameters).
     void ForEachGenerated(TFunctionRef<void(UNiagaraComponent&)> Visit) const;
     // A basic swing's anticipation (combo Step 1-3) on the floor round Feet along Facing over WindupSeconds, bound to
@@ -307,8 +313,8 @@ public:
     // itself left out: loading a label object in a game process re-registers its rules on every load (UPrimaryDataAsset::
     // PostLoad → UPrimaryAssetLabel::UpdateAssetBundleData → UAssetManager::SetPrimaryAssetRules, "Duplicate Rule overrides").
     static void RuntimeLabelLayers(const TCHAR* LabelName, TArray<FSoftObjectPath>& Out);
-    UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(); return BurstSystem; }
-    UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(); return ZoneSystem; }
+    UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(TEXT("GetBurstSystem")); return BurstSystem; }
+    UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(TEXT("GetZoneSystem")); return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);
     // Removes the bursts bound to Owner at once (a skill-effect proxy removed by a reset or visibility change).
     void ClearForActor(const AActor& Owner);
@@ -316,7 +322,7 @@ public:
     int32 LiveLayerCount() const { return LiveLayers.Num(); }
     // The pooled layer components shared by the hit layers and the slice layers.
     static constexpr int32 MaxLayers = 96;
-    const ULDCombatVfxCatalog* GetCatalog() const { EnsureLoaded(); return Catalog; }
+    const ULDCombatVfxCatalog* GetCatalog() const { EnsureLoaded(TEXT("GetCatalog")); return Catalog; }
     // The world's effect assets are loaded (the background load finished, or a first use waited for it).
     bool IsLoaded() const { return bAssetsLoaded; }
 private:
@@ -483,8 +489,44 @@ private:
     TSharedPtr<FStreamableHandle> LoadHandle;
     bool bAssetsLoaded = false;
     void FinishLoad();
-    void EnsureLoaded() const;
-    TArray<TWeakObjectPtr<UNiagaraComponent>> Warming;
+    // A use before the background load finished waits for the rest of it once (LD_VFX_LATE_SYNC need=<Need>).
+    void EnsureLoaded(const TCHAR* Need) const;
+    // The background load runs on the game thread's async-loading slice in an editor build; while it runs, the world asks
+    // the engine for its high-priority extra slice (AWorldSettings::bHighPriorityLoadingLocal), restored when it ends.
+    bool bBoostedLoading = false;
+    void EndLoadingBoost();
+    double LoadRequestedAt = 0., LoadDoneAt = 0.;
+    // The effects a match's first frame plays (the own spawn) stream first, as their own request, so its frame need not
+    // wait for the whole set; before the whole set is in, a body event resolves only its own layers (EventLayersNow).
+    TSharedPtr<FStreamableHandle> EarlyHandle;
+    UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> EarlyEventSystems;
+    int32 EarlyEventFirst[int32(LDSliceVfx::EBodyEvent::Count)] = {};
+    int32 EarlyEventNum[int32(LDSliceVfx::EBodyEvent::Count)] = {};
+    bool bEarlyEventTried[int32(LDSliceVfx::EBodyEvent::Count)] = {};
+    TConstArrayView<TObjectPtr<UNiagaraSystem>> EventLayersNow(int32 Event);
+    UPROPERTY() TArray<TObjectPtr<UNiagaraSystem>> EarlyGenerated;
+    UNiagaraSystem* GeneratedNow(LDSliceVfx::ESystem System);
+    // The warm-up queue (LDImpactFx::WarmStepBudgetSeconds per frame): each system compiles (editor) and/or plays once out of
+    // sight; the fluid systems come last and warm for a few frames.
+    struct FWarmStep
+    {
+        TWeakObjectPtr<UNiagaraSystem> System;
+        bool bCompile = false, bSpawn = true, bFluid = false;
+    };
+    TArray<FWarmStep> WarmQueue;
+    int32 WarmNext = 0;
+    int32 WarmFrames = 0;
+    double WarmBeganAt = 0., WarmLongestStep = 0.;
+    bool bWarmLayers = false, bWarmSlices = false;
+    void StepWarmUp(double BudgetSeconds);
+    // Bodies first shown before the load finished: their afterimage copies register once it has (WarmGhost).
+    TArray<TWeakObjectPtr<const USkeletalMeshComponent>> PendingGhosts;
+    struct FWarming
+    {
+        TWeakObjectPtr<UNiagaraComponent> Effect;
+        float At = 0.f;
+    };
+    TArray<FWarming> Warming;
     TSet<TWeakObjectPtr<const UObject>> WarmedMeshes;
     float WarmSeconds = 0;
     int32 WarmedCount = 0;

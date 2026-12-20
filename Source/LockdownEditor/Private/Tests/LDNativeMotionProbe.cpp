@@ -883,6 +883,35 @@ bool FLDNativeLedgeRetryFloorAdjustProbe::RunTest(const FString& Parameters)
     return SaveTrace(*this,TEXT("ledge_retry_then_floor_adjust"),*Move,Passed) && Passed;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeLedgeRetryVanishedFloorProbe, "Lockdown.Rules.DemoMotionProbe.LedgeRetryAfterFloorDestroyed",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDNativeLedgeRetryVanishedFloorProbe::RunTest(const FString& Parameters)
+{
+    // 2026-12-19 playtest fault: a knocked-out bag's blocker is destroyed by combat while a body stands on it. The next walk
+    // finds no floor ahead and a lower floor to its side, so CMC reverts the trial for a ledge retry; with its old base gone,
+    // RevertMove cannot put the old floor back. The body stands on its bookmark with a support the rollback cannot restore.
+    FNativeWorld Fixture;
+    if (!TestNotNull(TEXT("Native physics world"),Fixture.World)) { return false; }
+    UBoxComponent* Side=Fixture.Box({0,-300,-70},{500,255,50});
+    UBoxComponent* Blocker=Fixture.Box({0,0,-50},{200,40,50},true,true);
+    if (!TestNotNull(TEXT("Lower side ground"),Side) || !TestNotNull(TEXT("Movable blocker floor"),Blocker)) { return false; }
+    auto* Move=Prepare(*this,Fixture.Body({0,0,0}));
+    if (!Move) { return false; }
+    if (!TestTrue(TEXT("The body stands on the blocker"),Move->CurrentFloor.HitResult.GetComponent()==Blocker)) { return false; }
+    Blocker->GetOwner()->Destroy();
+    Move->TraceWalking({1200,0,0},.05f);
+    const int32 Retry=Move->Trace.IndexOfByPredicate([](const auto& Row) { return Row.Kind==TEXT("GetLedgeMove") && Row.Result; });
+    bool Passed=TestTrue(TEXT("CMC asks for a ledge retry off the destroyed floor"),Retry!=INDEX_NONE);
+    Passed&=TestTrue(TEXT("A rollback onto a destroyed floor is not an authority fault: ")+Move->CaptureError,Move->CaptureError.IsEmpty());
+    Passed&=TestTrue(TEXT("The reverted trial records the lost support and never ends on the destroyed floor"),
+        Move->Captured && Move->Captured->RevertedTrials>0
+        && Move->Captured->Records.ContainsByPredicate([](const auto& Record)
+            { return Record.Kind==ELDNativeMotionRecordKind::Support && !Record.Support.Grounded; })
+        && (!Move->Captured->FinalSupport.Grounded || Move->Captured->FinalSupport.Floor.Get()==Side)
+        && Move->Captured->EndFootCm.Equals(Move->GetActorFeetLocation(),.001));
+    return SaveTrace(*this,TEXT("ledge_retry_after_floor_destroyed"),*Move,Passed) && Passed;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeFallingImpactProbe, "Lockdown.Rules.DemoMotionProbe.FallingImpactAirControl",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDNativeFallingImpactProbe::RunTest(const FString& Parameters)

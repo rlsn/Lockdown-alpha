@@ -1,4 +1,5 @@
 #include "UI/LDWorldLabels.h"
+#include "Character/LDMechanicFeel.h"
 #include "UI/LDAimDecals.h"
 #include "UI/LDUIInks.h"
 #include "UI/LDWorkshop.h"
@@ -985,7 +986,9 @@ namespace
         const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
         // S6: a windup long enough to read gets a bright caliper closing on the outer frame; they meet at the release.
         const LDHudNext::FCaliper Caliper = LDHudNext::CaliperOf(bHeavy, Tell.WindupSeconds, Tell.Progress);
-        const bool bDecals = bOwn && Ink.bOwnDecals;
+        // The aim decals carry the windup areas and corridors (another body's as a threat); a heavy move's danger frame on
+        // another body keeps its outlines, caliper and scan over them.
+        const bool bDecals = Ink.bOwnDecals && (bOwn || !bHeavy);
         const auto CaliperInk = [&](const FLinearColor& Color)
         { return FMath::Lerp(Color, FLinearColor::White, .45f + .55f * Caliper.Flash).CopyWithNewOpacity(FMath::Min(1.f, Opacity + .2f)); };
         for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(Tell.Cast, LDSliceVfx::ECastPhase::Telegraph, bOwn))
@@ -1064,10 +1067,14 @@ namespace
             Color = FMath::Lerp(Color, LDInk::GroundFlash, float(.18 + .46 * (1. - TimeLeft)));
         }
         const bool bClipToSight = !Effect.bOwn;
-        if (Ink.bOwnDecals && (Effect.bOwn || Effect.Look == ELook::ConeWarning)) { return; }
+        // The aim decals carry every ground indicator (own, another's landing, a cone warning) while they are live.
+        if (Ink.bOwnDecals) { return; }
         const float Thickness = Remaining > 0. ? 2.3f : 1.75f;
         if (Effect.Look == ELook::LineWarning || Effect.Look == ELook::Road || Effect.Look == ELook::CordonTape)
         {
+            // A link line (连线) between two creations reads apart from a cordon tape: violet, not the tape's yellow.
+            if (Effect.Look == ELook::CordonTape && Effect.Creation == uint8(LDObservation::CreationLinkLine) && !LDMechanicFeel::Legacy())
+            { Color = FMath::Lerp(Color, FLinearColor(.62f, .36f, 1.f, Color.A), .7f); }
             const FVector Start = Effect.Look == ELook::LineWarning ? Centre : Centre - Forward * (Effect.LengthCm * .5);
             Ink.Corridor(Start, Forward, Effect.LengthCm, Effect.RadiusCm, Color, Thickness, bClipToSight);
             return;
@@ -1101,6 +1108,19 @@ namespace
         FRotator ViewRotation;
         PC.GetPlayerViewPoint(Ink.Camera, ViewRotation);
         TArray<FGroundOccluder, TInlineAllocator<16>> Occluders;
+        // Chain hops' links (LDMechanicFeel): body to body in the element's ink over everything, a dark edge under it and a
+        // light core, running out from the first body in 80 ms and fading over the last 200 ms.
+        const double LinkNow = PC.GetWorld() ? PC.GetWorld()->GetTimeSeconds() : 0.;
+        for (const FLDMechanicLinkFlash& Link : PC.MechanicLinks)
+        {
+            const double LinkAge = LinkNow - Link.StartSec;
+            if (LinkAge < 0. || LinkAge > LDMechanicFeel::LinkSeconds) { continue; }
+            const float Fade = LinkAge < LDMechanicFeel::LinkSeconds - .2 ? 1.f : float((LDMechanicFeel::LinkSeconds - LinkAge) / .2);
+            const FVector Run[] = {Link.From, FMath::Lerp(Link.From, Link.To, FMath::Clamp(LinkAge / .08, 0., 1.))};
+            Ink.Path(MakeArrayView(Run), FLinearColor(0.f, 0.f, 0.f, .55f * Fade), 10.f);
+            Ink.Path(MakeArrayView(Run), Link.Ink.CopyWithNewOpacity(Fade), 6.f);
+            Ink.Path(MakeArrayView(Run), FMath::Lerp(Link.Ink, FLinearColor::White, .55f).CopyWithNewOpacity(Fade), 2.f);
+        }
         const auto PaintBody = [&](const ULDHumanoidVisualComponent* Body, bool bOwn, bool bLocksObserver)
         {
             FBox Bounds;
@@ -1156,7 +1176,75 @@ namespace
                 const FVector Points[] = {Stroke.Start, Stroke.End};
                 Ink.Path(Points, Stroke.Color, Stroke.Thickness);
             }
-            for (const ALDPointerFeedback::FRing& Mark : Rings) { Ink.Ring(Mark); }
+            for (const ALDPointerFeedback::FRing& Mark : Rings)
+            {
+                // The own targeted skill's reticle is the one lock mark on its unit: the older red clasp under it gives way.
+                if (Mark.Unit.IsValid() && PC.HUDUI && PC.HUDUI->ShowsOwnLockOn(Mark.Unit)) { continue; }
+                Ink.Ring(Mark);
+            }
+        }
+    }
+}
+
+bool LDWorldLabels::bDevOwnAsThreat=false;
+
+namespace
+{
+    // A body's windup areas and corridors as ground marks (the layers PaintWindup outlines): the own in its skill's one colour,
+    // another's (or the own in the dev warning preview) as a threat; each carries the windup's run.
+    // InSight (another body's windup): the observer's current sight, as the line pass clips (FGroundInk::Path): an area whose
+    // centre is out of sight is dropped and a corridor ends where it leaves sight.
+    using FInSight=TFunctionRef<bool(const FVector&)>;
+    bool ClipCorridorToSight(LDAimDecal::FMark& Mark,FInSight InSight)
+    {
+        if(!InSight(Mark.At)){return false;}
+        // Sampled every 40 cm from the start: the corridor keeps its run up to the last point still in sight.
+        const FVector Along=FVector(Mark.Along.X,Mark.Along.Y,0.).GetSafeNormal();
+        double Seen=0.;
+        for(double At=40.;At<double(Mark.LengthCm);At+=40.)
+        {
+            if(!InSight(Mark.At+Along*At)){Mark.LengthCm=float(Seen);return Seen>1.;}
+            Seen=At;
+        }
+        if(!InSight(Mark.At+Along*double(Mark.LengthCm))){Mark.LengthCm=float(Seen);}
+        return Mark.LengthCm>1.f;
+    }
+    void CollectWindupMarks(const ULDHumanoidVisualComponent::FGroundWindup& Tell,const FLinearColor& OwnInk,bool bThreat,bool bOwnLayers,TArray<LDAimDecal::FMark>& Out,
+        const TFunction<bool(const FVector&)>* InSight=nullptr,int8 Element=-1)
+    {
+        const FVector Feet=Tell.Feet+FVector(0,0,3);
+        const float Progress=FMath::Clamp(Tell.Progress,0.f,1.f);
+        const bool bSelfCast=LDCastLook::Delivery(Tell.Cast)==ELDDemoTargetMode::Self;
+        bool bFirst=true;
+        for(const LDSliceVfx::FCastLayer& Layer:LDSliceVfx::CastLayers(Tell.Cast,LDSliceVfx::ECastPhase::Telegraph,bOwnLayers))
+        {
+            // The first layer is the delivery's own warning (a flight's band, a self area); the rings after it (an accent, a
+            // heavy commit) stand at the caster's feet and only a self cast strikes there.
+            const bool bStrikes=bFirst||bSelfCast;
+            bFirst=false;
+            if((!Layer.bAlong&&Layer.Anchor==LDSliceVfx::ECastAnchor::Hand)||Layer.Width<=1.){continue;}
+            LDAimDecal::FMark Mark;
+            Mark.RunSeconds=Tell.WindupSeconds;
+            Mark.bRelease=bStrikes;
+            // The skill's one colour, as its aim showed it (never the faction's or a layer's own ink); a threat takes the danger ink,
+            // at full strength from its first frame (a windup of a few frames has no time to fade in).
+            Mark.Ink=OwnInk.CopyWithNewOpacity(bThreat?1.f:.75f+.25f*Progress);
+            Mark.Pulse=.6f*Progress;
+            Mark.Progress=Progress;
+            Mark.bThreat=bThreat;
+            Mark.Element=bThreat?int8(-1):Element;
+            Mark.At=Feet;
+            Mark.RadiusCm=float(Layer.Width);
+            if(Layer.bAlong)
+            {
+                if(Tell.Cast.ReachCm<=1.f){continue;}
+                Mark.Kind=LDAimDecal::EKind::Corridor;
+                Mark.Along=Tell.Forward;
+                Mark.LengthCm=Tell.Cast.ReachCm;
+                if(InSight&&!ClipCorridorToSight(Mark,*InSight)){continue;}
+            }
+            else if(InSight&&!(*InSight)(Mark.At)){continue;}
+            Out.Add(Mark);
         }
     }
 }
@@ -1167,12 +1255,14 @@ void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FL
     if(Own.LifePhase!=ELDLifePhase::Alive){return;}
     // The windup: the same layers PaintWindup outlines, brightening as the release nears.
     const ALDCharacter* OwnBody=Cast<ALDCharacter>(PC.GetPawn());
+    FVector OwnFeet=FVector::ZeroVector;
     // The own feet's standing ring (the roster's ink washed), as PaintGroundIndicators drew it.
     if(OwnBody&&OwnBody->Body&&OwnBody->Body->CanShowImpact())
     {
         FVector Feet=OwnBody->PresentedLocation()-FVector(0,0,OwnBody->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
         FVector Floor;
         if(LDCreationGround::GroundNear(*OwnBody->GetWorld(),Feet,Floor)){Feet.Z=Floor.Z;}
+        OwnFeet=Feet;
         LDAimDecal::FMark Mark;Mark.Kind=LDAimDecal::EKind::Foot;Mark.At=Feet;Mark.RadiusCm=62.f;Mark.Strength=.5f;
         Mark.Ink=FMath::Lerp(ULDHumanoidVisualComponent::ContenderTint(OwnBody->PresentationKey),LDInk::RosterWash,.28f).CopyWithNewOpacity(.85f);
         Out.Add(Mark);
@@ -1183,32 +1273,32 @@ void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FL
         // The own skill being cast (the authority's ActionEntry) gives its one colour; the public cast's elements otherwise.
         const uint8 CastElement=PC.HUDUI&&PC.CombatView.ActionEntry!=ELDCombatEntry::None?PC.HUDUI->OwnEntryElement(PC.CombatView.ActionEntry)
             :LDObservation::MainElementOf(Tell.Cast.Elements);
-        const FVector Feet=Tell.Feet+FVector(0,0,3);
-        const float Progress=FMath::Clamp(Tell.Progress,0.f,1.f);
-        for(const LDSliceVfx::FCastLayer& Layer:LDSliceVfx::CastLayers(Tell.Cast,LDSliceVfx::ECastPhase::Telegraph,true))
-        {
-            if((!Layer.bAlong&&Layer.Anchor==LDSliceVfx::ECastAnchor::Hand)||Layer.Width<=1.){continue;}
-            LDAimDecal::FMark Mark;
-            // The skill's one colour, as its aim showed it (never the faction's or a layer's own ink).
-            Mark.Ink=LDHudNext::OwnSkillInk(CastElement).CopyWithNewOpacity(.75f+.25f*Progress);
-            Mark.Pulse=.6f*Progress;
-            Mark.At=Feet;
-            Mark.RadiusCm=float(Layer.Width);
-            if(Layer.bAlong)
-            {
-                if(Tell.Cast.ReachCm<=1.f){continue;}
-                Mark.Kind=LDAimDecal::EKind::Corridor;
-                Mark.Along=Tell.Forward;
-                Mark.LengthCm=Tell.Cast.ReachCm;
-            }
-            Out.Add(Mark);
-        }
+        CollectWindupMarks(Tell,LDHudNext::OwnSkillInk(CastElement),bDevOwnAsThreat,!bDevOwnAsThreat,Out,nullptr,int8(CastElement<6?CastElement:0));
     }
     // The own shots in flight: each landing (or line) the ground pass would outline, brightening toward its touchdown.
     const ALDWorldViewRelay* Relay=PC.LocalView();
     const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
     const FLDWorldView* Frame=Read.Frame&&Read.Status==ELDObservedViewStatus::Current&&Read.Frame->MatchGeneration==Own.Match&&Read.Frame->ObserverLife==Own.Life?Read.Frame:nullptr;
     if(!Frame){return;}
+    // Another player's marks keep to the observer's current sight, as the line pass clipped them (FGroundInk::Path).
+    const FBox2D Coverage=LDObservation::MapCoverageBounds(PC.GetWorld());
+    const TFunction<bool(const FVector&)> InSight=[Frame,Coverage](const FVector& Point)
+    {return LDObservation::CoverageBit(Frame->Footprint.CurrentBits,LDObservation::CoverageIndex(Coverage,FVector2D(Point)));};
+    // Other players' windups (every presented body; a basic attack's combo chevron stays a line) and a lock on the local body.
+    for(const FLDObservedUnitView& Unit:Frame->Units)
+    {
+        const ULDHumanoidVisualComponent* Caster=Relay->ReadPresentedBody(Unit.Handle,Unit.ObservationEpoch);
+        ULDHumanoidVisualComponent::FGroundWindup Other;
+        if(!Caster||(OwnBody&&Caster==OwnBody->Body)||!Caster->ReadGroundWindup(Other)||Other.ComboStep!=0){continue;}
+        CollectWindupMarks(Other,LDAimDecal::ThreatInk(1.f),true,false,Out,&InSight);
+        const bool bLocksOwn=Frame->IncomingLocks.ContainsByPredicate([&Unit](const FLDObservedIncomingLock& Lock){return Lock.SourceHandle==Unit.Handle;});
+        if(bLocksOwn&&OwnBody)
+        {
+            LDAimDecal::FMark Lock;Lock.Kind=LDAimDecal::EKind::Lock;Lock.At=OwnFeet+FVector(0,0,3);Lock.RadiusCm=62.f;
+            Lock.Ink=LDAimDecal::ThreatInk(.95f);Lock.bThreat=true;Lock.Progress=FMath::Clamp(Other.Progress,0.f,1.f);Lock.RunSeconds=Other.WindupSeconds;
+            Out.Add(Lock);
+        }
+    }
     // A living Boss stands in its slow dark-gold pulse (B3): a steady inner ring and a swelling, fading outer one.
     for(const FLDObservedUnitView& Unit:Frame->Units)
     {
@@ -1225,22 +1315,30 @@ void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FL
         Out.Add(Mark);
     }
     using ELook=ELDObservedProjectileLook;
+    const int32 FirstLanding=Out.Num();
     for(const FLDObservedProjectileView& Projectile:Frame->Projectiles)
     {
         FLDObservedProjectileView Effect;
-        double Remaining;
+        double Remaining,Span=0.;
         FLinearColor Color;
-        if(!Relay->ReadGroundIndicator(Projectile.Handle,Effect,Remaining,Color)||Effect.RadiusCm<=1.f){continue;}
+        if(!Relay->ReadGroundIndicator(Projectile.Handle,Effect,Remaining,Color,&Span)||Effect.RadiusCm<=1.f){continue;}
         const bool bCone=Effect.Look==ELook::ConeWarning;
-        if(!Effect.bOwn&&!bCone){continue;}
         const double TimeLeft=FMath::Clamp(Remaining,0.,1.);
+        // The run to touchdown over the whole warning as this view first saw it (one sweep from where it appears, never a
+        // jump in at the last second's share); without a span, over its last second.
+        const double RunLeft=Span>0.?FMath::Clamp(Remaining/FMath::Max(Span,Remaining),0.,1.):TimeLeft;
         LDAimDecal::FMark Mark;
-        // An own landing is the skill's one colour from its elements (never the own-effect green blend); a cone warning keeps
-        // its threat ink.
+        // An own landing is the skill's one colour from its elements (never the own-effect green blend); another's landing, a
+        // cone warning (and the own in the dev warning preview) take the danger ink, closing over the last second to touchdown.
+        const bool bThreat=bCone||!Effect.bOwn||bDevOwnAsThreat;
         const uint8 OwnElement=LDObservation::MainElementOf(Effect.Elements)!=0?LDObservation::MainElementOf(Effect.Elements)
             :PC.HUDUI?PC.HUDUI->RecentOwnCastElement():uint8(0);
-        Mark.Ink=(Effect.bOwn&&!bCone?LDHudNext::OwnSkillInk(OwnElement):Color).CopyWithNewOpacity(Remaining>0.?.92f:.8f);
+        Mark.Ink=(bThreat?LDAimDecal::ThreatInk(1.f):LDHudNext::OwnSkillInk(OwnElement)).CopyWithNewOpacity(Remaining>0.?.92f:.8f);
+        Mark.bThreat=bThreat;
+        Mark.Element=bThreat?int8(-1):int8(OwnElement<6?OwnElement:0);
         Mark.Pulse=Remaining>0.?float(.5*(1.-TimeLeft)):0.f;
+        Mark.Progress=Remaining>0.?float(1.-RunLeft):-1.f;
+        Mark.RunSeconds=Remaining>0.&&Span>0.?float(FMath::Max(Span,Remaining)):0.f;
         Mark.RadiusCm=Effect.RadiusCm;
         const FVector Centre=FVector(Effect.PositionCm);
         if(bCone)
@@ -1258,9 +1356,34 @@ void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FL
             Mark.At=Effect.Look==ELook::LineWarning?Centre:Centre-Forward*(Effect.LengthCm*.5);
             Mark.Along=Forward;
             Mark.LengthCm=Effect.LengthCm;
+            if(Effect.Look==ELook::CordonTape&&Effect.Creation==uint8(LDObservation::CreationLinkLine)&&!LDMechanicFeel::Legacy())
+            {
+                // The own colour reads the mark's element first (no element: white), so the link drops it and carries violet.
+                Mark.Ink=bThreat?FMath::Lerp(Mark.Ink,FLinearColor(.62f,.36f,1.f,Mark.Ink.A),.7f):FLinearColor(.62f,.36f,1.f,Mark.Ink.A);
+                Mark.Element=-1;
+            }
+            if(!Effect.bOwn&&!ClipCorridorToSight(Mark,InSight)){continue;}
         }
         else{Mark.At=Centre;}
+        // Another's landing or cone shows only while its centre (a cone's apex) is in sight.
+        if(!Effect.bOwn&&Mark.Kind!=LDAimDecal::EKind::Corridor&&!InSight(Mark.At)){continue;}
         Out.Add(Mark);
+    }
+    // A fanned throw's landings (天女散花) in flight: the one in the middle of them is the main landing, the others are drawn as
+    // its fanned secondaries, as the aim drew them (dimmer, no pack effects).
+    TArray<int32,TInlineAllocator<6>> OwnLandings;
+    for(int32 Index=FirstLanding;Index<Out.Num();++Index)
+    {
+        if(Out[Index].Kind==LDAimDecal::EKind::Area&&!Out[Index].bThreat){OwnLandings.Add(Index);}
+    }
+    if(OwnLandings.Num()>1)
+    {
+        FVector Middle=FVector::ZeroVector;
+        for(const int32 Index:OwnLandings){Middle+=Out[Index].At;}
+        Middle/=double(OwnLandings.Num());
+        int32 Main=OwnLandings[0];
+        for(const int32 Index:OwnLandings){if(FVector::DistSquared2D(Out[Index].At,Middle)<FVector::DistSquared2D(Out[Main].At,Middle)){Main=Index;}}
+        for(const int32 Index:OwnLandings){if(Index!=Main){Out[Index].Strength=.65f;}}
     }
 }
 
@@ -1690,6 +1813,26 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             ChipLine(TEXT("陷阱"),WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeSmall,TextScale),LDInk::WorldChip,LDInk::TrapWords,X,Bottom);
         }
     }
+    // A standing wall's health over its time left: two thin bars above its middle, its owner's sky ink for the own wall and
+    // the hostile red for anyone else's (no text; the life bar drains grey).
+    if (Frame && !LDMechanicFeel::Legacy())
+    {
+        for (const auto& Effect : Frame->Projectiles)
+        {
+            if (Effect.Look!=ELDObservedProjectileLook::BagWall || Effect.HealthQ==0) { continue; }
+            FVector2D Screen;
+            if (!Projector.Project(FVector(Effect.PositionCm)+FVector(0,0,150),Screen)) { continue; }
+            const float X=float(Screen.X)*ToLocalX, Y=float(Screen.Y)*ToLocalY;
+            if (Culled(X,Y)) { continue; }
+            const float W=58.f*TextScale, H=5.f*TextScale, Gap=2.f*TextScale;
+            const FVector2f At(X-W*.5f,Y);
+            const float Health=float(Effect.HealthQ)/float(LDObservation::CreationShareFull);
+            const float Life=float(Effect.TimeQ)/float(LDObservation::CreationShareFull);
+            Box(4,At-FVector2f(1.f,1.f),FVector2f(W+2.f,H*2.f+Gap+2.f),WorldOuterRim);
+            Box(5,At,FVector2f(W*FMath::Clamp(Health,0.f,1.f),H),Effect.bOwn ? LDInk::MakeupSky : LDInk::HoverRed);
+            Box(5,At+FVector2f(0.f,H+Gap),FVector2f(W*FMath::Clamp(Life,0.f,1.f),H),FLinearColor(.78f,.78f,.74f,.9f));
+        }
+    }
     TArray<FSlateRect> Placed;
     TArray<FSlateRect> OwnMarkRects;
     const TArray<FSlateRect> HudReserved=PC->HUDUI?PC->HUDUI->WorldLabelReservedAreas(G):TArray<FSlateRect>();
@@ -2016,7 +2159,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     if(Index<MarkCount)
                     {
                         const FLDOwnStatusMark& Mark=(*Marks)[Index];
-                        FString ElementGlyph;FLinearColor ElementInk;
+                        FString ElementGlyph;FLinearColor ElementInk=FLinearColor::White;
                         const bool bElement=Mark.StatusId!=0&&LDWorldLabels::ElementDisc(Mark.StatusId,ElementGlyph,ElementInk);
                         const LDWorldLabels::EStatusTone Tone=Mark.StatusId!=0?LDWorldLabels::StatusTone(Mark.StatusId)
                             :Mark.bPositive?LDWorldLabels::EStatusTone::Helps:LDWorldLabels::EStatusTone::Hurts;
@@ -2373,7 +2516,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         DrawCapsuleSilhouette(SilBounds,EnemySilhouetteTint);
                     }
                 }
-                if(!Label.bPeaceful&&(bRecentAttacker||(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)))
+                // The hover's corner brackets give way to the own targeted skill's reticle on the same unit (one lock language);
+                // a recent attacker's orange brackets stay.
+                const bool bLockedByReticle=PC->HUDUI&&PC->HUDUI->ShowsOwnLockOn(Unit.Handle);
+                if(!Label.bPeaceful&&(bRecentAttacker||(bHasHovered&&!bLockedByReticle&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)))
                 {
                     FSlateRect HoverBounds;
                     if(ProjectUnitCapsule(UnitFeet,UnitHeightCm,UnitRadiusCm,HoverBounds))

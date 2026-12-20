@@ -283,7 +283,8 @@ bool SerializeObservedTermination(FArchive& Ar, FLDObservedUnitTermination& Term
 {
     uint8 Kind = uint8(Termination.Kind);
     Ar << Termination.Handle << Termination.ObservationEpoch << Termination.Generation
-        << Termination.TerminationSequence << Termination.OccurredAtServerMs << Kind;
+        << Termination.TerminationSequence << Termination.OccurredAtServerMs << Kind
+        << Termination.RecentReaction << Termination.RecentReactionElement << Termination.RecentReactionAgeMs;
     if (Ar.IsLoading()) { Termination.Kind = static_cast<ELDObservedTerminationKind>(Kind); }
     return !Ar.IsError();
 }
@@ -300,7 +301,9 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     if(Ar.IsLoading()){Projectile.bOwn=Own!=0;}
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
         << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
-    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 4); }
+    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 5); }
+    if (LDObservation::IsCreationLook(static_cast<ELDObservedProjectileLook>(Look)))
+    { Ar << Projectile.Creation << Projectile.HealthQ << Projectile.TimeQ; }
     if (LDObservation::IsRecipeAreaLook(static_cast<ELDObservedProjectileLook>(Look)))
     {
         uint8 Recipe = Projectile.bRecipe ? 1 : 0;
@@ -564,6 +567,13 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     { return FailObservation(Error, TEXT("Flight presentation flags require a visible directional skill.")); }
     if (Projectile.bRecipe && !IsRecipeAreaLook(Projectile.Look))
     { return FailObservation(Error, TEXT("A recipe mark requires a skill area.")); }
+    if ((!IsCreationLook(Projectile.Look) && (Projectile.Creation != 0 || Projectile.HealthQ != 0 || Projectile.TimeQ != 0))
+        || Projectile.Creation > MaxCreationKind
+        || (Projectile.Look == ELDObservedProjectileLook::CordonTape && Projectile.Creation != CreationPlain
+            && Projectile.Creation != CreationTape && Projectile.Creation != CreationLinkLine)
+        || (Projectile.Look == ELDObservedProjectileLook::BagWall && Projectile.Creation != CreationPlain)
+        || (Projectile.Look == ELDObservedProjectileLook::Bag && Projectile.Creation > CreationStake))
+    { return FailObservation(Error, TEXT("A creation's kind, health and life belong to a bag, wall or line of that kind.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
     // A road, line warning, wall or tape lies along its length; a wall's blast (CreationBurst) along its line.
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0
@@ -648,6 +658,11 @@ bool LDObservation::ValidateTermination(const FLDObservedUnitTermination& Termin
         || Termination.TerminationSequence == 0 || Termination.OccurredAtServerMs < 0
         || Termination.Kind != ELDObservedTerminationKind::ObservedDeath)
     { return FailObservation(Error, TEXT("An observed termination requires a handle, epoch, generation, sequence and ObservedDeath kind.")); }
+    // The same ranges as a unit's recent reaction (ValidateUnit): a reaction number, its incoming element with it, never alone.
+    if (Termination.RecentReactionAgeMs >= LDObservation::RecentReactionWindowMs || Termination.RecentReaction > 15
+        || Termination.RecentReactionElement > 6 || (Termination.RecentReaction != 0) != (Termination.RecentReactionElement != 0)
+        || (Termination.RecentReaction == 0 && Termination.RecentReactionAgeMs != 0))
+    { return FailObservation(Error, TEXT("An observed termination's killing reaction needs a reaction and an age inside the recent window.")); }
     Error.Reset();
     return true;
 }

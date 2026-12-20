@@ -3,8 +3,19 @@
 FRotator LDBodyMotion::KnockbackLean(const FVector& LocalVelocity)
 {
     if (LocalVelocity.ContainsNaN()) { return FRotator::ZeroRotator; }
-    return FRotator(FMath::Clamp(LocalVelocity.X / 300.0, -1.0, 1.0) * 14.0, 0,
-        -FMath::Clamp(LocalVelocity.Y / 300.0, -1.0, 1.0) * 14.0);
+    // A soft saturation: the tilt keeps growing with speed instead of reaching its whole angle at a walk.
+    const auto Tilt = [](double Speed)
+    { return FMath::Sign(Speed) * KnockbackLeanMaxDeg * (1.0 - FMath::Exp(-FMath::Abs(Speed) / KnockbackLeanSpeedCm)); };
+    return FRotator(Tilt(LocalVelocity.X), 0, -Tilt(LocalVelocity.Y));
+}
+
+float LDBodyMotion::LaunchLiftCm(float PlanarSpeed)
+{
+    if (!FMath::IsFinite(PlanarSpeed) || PlanarSpeed <= LaunchLiftFromCmPerSec) { return 0.f; }
+    // About 1.2 cm per 100 cm/s above the walk-off speed, eased into the cap.
+    // About 60 cm at a 1600 cm/s launch: high enough that the top-down camera sees the body part from its shadow.
+    const float Over = (PlanarSpeed - LaunchLiftFromCmPerSec) * .08f;
+    return LaunchLiftMaxCm * (1.f - FMath::Exp(-Over / LaunchLiftMaxCm));
 }
 
 namespace LDBodyMotionDetail
