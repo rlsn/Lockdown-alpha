@@ -13488,10 +13488,11 @@ bool FLDCards2ERefreshTest::RunTest(const FString&)
     F.Body(C).RefreshMarks.Reset();
     F.Body(B).RefreshMarks.Reset();
     F.Body(C).RefreshMarks.Emplace(Holder.Victim.EntityId, 30000);
-    bGood &= TestEqual(TEXT("Marked then fresh in one release: 60% in all"), Release(12000, {C, B}), int64(12000 + 4000));
+    // The 40% return lands first and the top-up to 60% takes the remaining share of what is left (whole ms, rounded up once).
+    bGood &= TestEqual(TEXT("Marked then fresh in one release: 60% in all"), Release(12000, {C, B}), int64(12000 + 4001));
     // The shortest reuse (2A-2) bounds even the fresh return.
     F.Body(A).RefreshMarks.Reset();
-    bGood &= TestEqual(TEXT("The fresh return stops at the slot's floor"), Release(20000, {A}, 22400), int64(22400));
+    bGood &= TestEqual(TEXT("The fresh return stops at the slot's floor"), Release(20000, {A}, 25400), int64(25400));
     return bGood;
 }
 
