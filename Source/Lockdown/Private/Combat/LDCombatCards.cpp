@@ -523,7 +523,9 @@ void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
     LDSkillCraft::ApplyPassives(Grow,Terms.Target,Terms.Values,Terms.PullTerms);
     Terms.PushScaleBp=LDCombatCardsDetail::Share(Terms.PushScaleBp,10000+Turf->RatioBp);
     Terms.PushAddCm*=double(10000+Turf->RatioBp)/10000.;
-    ScaleReleaseArea(Terms,10000+Turf->RatioBp);
+    // Its "range +N%" is area: a circle's radius grows by the square root (PO ruling 2026-12-20), a band's width linearly
+    // (LDSkillCraft::RadiusDeltaBp, the passive surface path).
+    ScaleReleaseArea(Terms,10000+LDSkillCraft::RadiusDeltaBp(Turf->RatioBp),10000+Turf->RatioBp);
 }
 
 namespace LDCombatCardsDetail

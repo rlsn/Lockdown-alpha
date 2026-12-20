@@ -5052,7 +5052,7 @@
             "unit": "ratio"
           },
           "delay": {
-            "ms": 400,
+            "ms": 100,
             "unit": "ms"
           },
           "duration": {
@@ -6686,6 +6686,19 @@
     {
       "effects": [
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 120,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
+        {
           "ad_ratio": {
             "bp": 3000,
             "unit": "ratio"
@@ -6717,9 +6730,6 @@
       "form": "build",
       "id": "build_ball_kick",
       "native_id": 377,
-      "requires": [
-        "displace"
-      ],
       "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
@@ -6729,6 +6739,19 @@
     },
     {
       "effects": [
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 120,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
         {
           "op": "push_transfer",
           "opcode": 310,
@@ -6749,9 +6772,6 @@
       "form": "build",
       "id": "build_bowling",
       "native_id": 378,
-      "requires": [
-        "displace"
-      ],
       "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
@@ -8058,6 +8078,7 @@
     {
       "description_key": "build_ball_kick.description",
       "description_text": "被击退的敌人撞上单位，两边都受伤眩晕。",
+      "detail_text": "自带一下小击退，单独装也能用",
       "icon_id": "icon_build_ball_kick",
       "id": "build_ball_kick",
       "name_key": "build_ball_kick.name",
@@ -8113,7 +8134,7 @@
     {
       "description_key": "build_boomerang.description",
       "description_text": "飞行物、被推的人和你都会回来。",
-      "detail_text": "飞行物飞满射程才折回你身边，中途打中人没穿透、撞墙没反弹次数、撞上敌人的墙或桩就不回来；你冲出去、跳出去也会回到起点",
+      "detail_text": "飞行物在哪停下就从哪折回你身边：飞满射程、打中人、撞墙、撞上摆件都算，回程还能打人；你冲出去、跳出去也会回到起点",
       "icon_id": "icon_build_boomerang",
       "id": "build_boomerang",
       "name_key": "build_boomerang.name",
@@ -8123,7 +8144,7 @@
     {
       "description_key": "build_bouncy.description",
       "description_text": "飞行物撞地形反弹，被击退的敌人撞墙弹回。",
-      "detail_text": "地图边缘也算地形；敌人的墙挡下飞行物，你自己的墙它直接穿过；和筑墙同装时，立的墙会弹开飞行物和撞上来的人",
+      "detail_text": "地图边缘也算地形；谁立的墙都会把飞行物弹开，每撞一次用掉一次；和筑墙同装时，立的墙会弹开飞行物和撞上来的人",
       "icon_id": "icon_build_bouncy",
       "id": "build_bouncy",
       "name_key": "build_bouncy.name",
@@ -8133,6 +8154,7 @@
     {
       "description_key": "build_bowling.description",
       "description_text": "被击退的敌人撞到谁，谁也被击退。",
+      "detail_text": "自带一下小击退，单独装也能用；不装时撞到人也只带开一小段",
       "icon_id": "icon_build_bowling",
       "id": "build_bowling",
       "name_key": "build_bowling.name",
@@ -8232,8 +8254,8 @@
     },
     {
       "description_key": "build_escort.description",
-      "description_text": "释放时身后跟块板，弹回飞来的东西。",
-      "detail_text": "走路能直接穿过这块板，被击退撞上来的人会被弹开",
+      "description_text": "释放时面前立块板，飞来的东西照板面弹开。",
+      "detail_text": "按住拖动定板面朝向；走路能直接穿过这块板，被击退撞上来的人也照板面弹开",
       "icon_id": "icon_build_escort",
       "id": "build_escort",
       "name_key": "build_escort.name",
@@ -8447,12 +8469,12 @@
     },
     {
       "description_key": "build_mine.description",
-      "description_text": "埋一颗雷，敌人踩中就炸开本招效果。",
-      "detail_text": "再放新雷时，旧雷当场引爆",
+      "description_text": "埋块弹簧板，踩中的人被弹飞再吃本招。",
+      "detail_text": "按住拖动定弹飞方向，不拖就顺着扔出去的方向；弹飞会撞墙、会撞人；再放新的不会引爆旧的，同一招最多留三个",
       "icon_id": "icon_build_mine",
       "id": "build_mine",
       "name_key": "build_mine.name",
-      "name_text": "地雷",
+      "name_text": "弹簧陷阱",
       "namespace": "DemoContent"
     },
     {
@@ -8736,7 +8758,7 @@
     {
       "description_key": "build_wall.description",
       "description_text": "立一堵墙；到时或被打破就炸开本招效果。",
-      "detail_text": "墙的生命另加你最大生命的一成",
+      "detail_text": "墙升起要一小会，敌人看得到；站在墙线上的人被挤到一边；立好后连你自己的飞行物也挡，墙后的人不吃范围伤害；近战和冲刺能打墙；同一招最多三面，多立时最早那面沉下。墙的生命另加你最大生命的一成",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -9802,7 +9824,7 @@
     },
     {
       "description_key": "recipe_ping_pong.description",
-      "description_text": "飞行物去程和回程一共能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。",
+      "description_text": "飞行物去程和回程各能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。",
       "icon_id": "icon_recipe_ping_pong",
       "id": "recipe_ping_pong",
       "name_key": "recipe_ping_pong.name",
@@ -10660,6 +10682,10 @@
       "numerator": 400,
       "unit": "cm"
     },
+    "COMBAT.BodyCarryRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
     "COMBAT.BreachMaxStacks": 5,
     "COMBAT.BreachPerStack": {
       "p2": 500,
@@ -10745,9 +10771,14 @@
       "unit": "ms"
     },
     "COMBAT.CorrodeBreachStacks": 3,
+    "COMBAT.CreationLiveCap": 3,
     "COMBAT.DashCancelRecastSec": {
       "ms": 1000,
       "unit": "ms"
+    },
+    "COMBAT.DashWallStrikeADRatio": {
+      "bp": 10000,
+      "unit": "ratio"
     },
     "COMBAT.ElementSkillRatio": {
       "bp": 5000,
@@ -10908,6 +10939,23 @@
       "denominator": 1,
       "numerator": 350,
       "unit": "cm"
+    },
+    "COMBAT.TrapLaunchCm": {
+      "denominator": 1,
+      "numerator": 200,
+      "unit": "cm"
+    },
+    "COMBAT.TrapLaunchSec": {
+      "ms": 200,
+      "unit": "ms"
+    },
+    "COMBAT.WallReboundRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "COMBAT.WallRiseSec": {
+      "ms": 300,
+      "unit": "ms"
     },
     "COMBAT.WetSec": {
       "ms": 4000,

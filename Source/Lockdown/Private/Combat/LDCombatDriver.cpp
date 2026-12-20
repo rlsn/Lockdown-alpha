@@ -512,6 +512,9 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
             const FLDCombatEntryView& Old=PC->CombatView.Entries[Index];
             bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs
                 || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm
+                || New.WallThickCm!=Old.WallThickCm || New.TrapRadiusCm!=Old.TrapRadiusCm || New.TrapLaunchCm!=Old.TrapLaunchCm
+                || New.BoardWidthCm!=Old.BoardWidthCm || New.BoardAheadCm!=Old.BoardAheadCm || New.FlightBounces!=Old.FlightBounces || New.bFlightReturns!=Old.bFlightReturns
+                || New.KnockCm!=Old.KnockCm
                 || New.bPrecisePlacement!=Old.bPrecisePlacement
                 || New.AreaRadiusCm!=Old.AreaRadiusCm || New.ZoneRadiusCm!=Old.ZoneRadiusCm
                 || New.ProjectileRadiusCm!=Old.ProjectileRadiusCm

@@ -281,10 +281,30 @@
   只有带升级来源的推（`FLDCombatHit::KnockbackWallStunMs`，`UpgradeWallPin`）把钉墙换成真眩晕：拿你当球踢（`push_crash` 的 `wall_stun` 0.6 s，
   同 op 的鱼叉配方同样升级）、王牌·E（0.65 s，`SKILL.AceWallStunSec`），以及重做版千斤重锤（第三拳的推动带 `wall_stun` 0.6 s，`FLDCombatHit::UpgradeWallPin`）；自动强化实验的撞墙眩晕也走这个升级。
   剩余推距不足 80 cm 的撞墙不钉墙，也不触发撞墙眩晕升级（包括拿你当球踢，原先任何撞墙都眩晕）；牌自带的撞击伤害、`impact_damage`、撞墙反弹与传递（`AnswerPushBlock`）和飞行撞击（`QueueFlightCrash`）照常结算，不看剩余推距。
-  墙不受书包的每技能数量上限：每堵墙按自己的寿命存在，冷却允许几堵就立几堵。墙中点落在瞄准处地面上，阻挡体按约 `LDCreationGround::SegmentCm` 一段分段，
+  同一技能每份最多 `COMBAT.CreationLiveCap` 3 堵墙同时存在，多立时最早那堵沉下（`PlaceBag`，`LD_BAG_WALL_SINK`）。墙中点落在瞄准处地面上，阻挡体按约 `LDCreationGround::SegmentCm` 一段分段，
   每段立在其下方的可走地面上（`LineFeet`，向两侧逐段沿坡找地面），所以坡上的墙贴着坡面；客户端代理用同一算法摆放墙段。
   墙落下、滑到或被挂到谁身上，被压住的身体都可走出来（服务器阻挡体与远端客户端代理在它离开前忽略它，`FLDCombatBag::Ghosts`、`GhostBodiesInBag`），离开后照常阻挡；
   挂在身体上的墙不挡它自己的主人。
+- **Mechanics phase 2（PO 2026-12-20 批准）**：
+  - 墙升起 `COMBAT.WallRiseSec` 0.3 s（`FLDCombatBag::bRisen`、`RiseUntilMs`、`RaiseWall`）：升起中阻挡体已在，原本站在墙线上的身体可走出，
+    但飞行物、爆炸遮挡、近战和冲刺打墙都还不认它；远端代理和观察者看到它的占地警示（`WarningRemainingMs`）。立好时仍站在墙上的身体被挤到离脚下近的一侧
+    （`StartDemoDash` 的无控制短滑，`ALDCombatDirector::ShoulderSeconds` 0.12 s，`LD_BAG_WALL_RISEN`）。
+  - 立好的墙挡住它主人自己其他释放的飞行物（立它的那次释放除外；有 `wall_bounce` 的飞行物照常反弹），挡住墙后身体与摆件受到的区域伤害
+    （`WallShields`：区域中心与目标分在墙两侧且连线穿过墙身）。近战普攻打墙后的人时打到墙上（`LandBasic`），冲刺撞上敌人的墙打它一下
+    `COMBAT.DashWallStrikeADRatio` 1 × AD（每次冲刺一次，`ResolveDashContacts`，`LD_COMBAT_WALL_STRUCK`）。
+  - 基础撞墙反弹：任何推（拉、自己的位移和基础反弹那一段除外）被墙拦下，都弹回剩余推距的 `COMBAT.WallReboundRatio` 20%，不看 80 cm 门槛，
+    无伤害无控制；剩余 ≥ 80 cm 时照常钉墙（窗口延长与冲击伤害），身体同时弹开；带 `push_rebound` 或弹性墙时用牌的数值代替基础反弹。
+  - 基础撞人带开：被推的身体撞上别的身体，把剩余推距的 `COMBAT.BodyCarryRatio` 25% 传给对方（无伤害，同一次释放对同一人一次，带开的那段不再带开）；
+    `push_transfer` 用牌的数值。人肉保龄球与拿你当球踢各自带一下 120 cm / 0.15 s 的小击退，单独装也能用（去掉了 `requires: displace`）。
+  - 弹簧陷阱（原地雷 `contact_trap`）：踩中后 `delay` 0.1 s 弹起，把半径内的人沿放置时拖动的方向（不拖则沿扔出方向）弹飞 `COMBAT.TrapLaunchCm` 2 m /
+    `COMBAT.TrapLaunchSec` 0.2 s（包内更长的推取长者），走普通击退，因此会撞墙、撞人；不再炸书包和道具。再放不会引爆旧的，同一技能每份最多 3 个，超出时最早的悄悄消失。
+  - 反弹板（`escort_bag`）：立在施法者前方 `distance` 处，板面沿拖动方向（不拖则垂直于瞄准方向），多份沿板面并排，不再跟随；飞行物和被推的身体都按板面镜面反弹，
+    几乎贴着板面方向（约 11° 内）撞上的从板边直接弹回。
+  - 弹弹乐的飞行物撞任何人立的墙都反弹（每撞一次用一次）；回旋镖在任何停下的地方折回（射程尽头、打中人没穿透、墙、摆件、道具），回程重新拿到发射时的穿透数，
+    所以乒乓的穿透是去程、回程各算。
+  - 击退曲线“快出、硬停”（`LDDashCurve::KnockProgress`）：同样距离同样时间，出手按原起速，末端仍以平均速度的 `KnockEndSpeedRatio` 0.6 倍运动后停下，
+    不再在尾段慢爬；只用于击退（`FLDRootMotionSource_EaseOutDash::bHardStop`），自愿冲刺沿用原曲线。
+  - 地头蛇的“范围 +50%”按面积：圆半径 × √1.5（`LDSkillCraft::RadiusDeltaBp`），带宽线性；王牌·E 的 `SKILL.AceShapeScale` ×1.3 是形状（半径）倍率，与本节文字一致，未改。
 - **街头摆件**（P4-D，`ALDBreakableProp`，`PROP.*`）：街头摆件用标准元素和地面状态无主结算，不产生硬控或眩晕，净空门禁内为纯碎景。
 - **拖动放线**：投掷和锁定技能的封条和墙可以拖动放置。投掷按下处定中点，锁定按在目标身上、以目标脚下为中点，拖到的方向就是线的方向（请求的 `Target.Direction`，
   落进 `FLDCombatCastLedger::LineAlong`；锁定的拖动由按下时钉住的目标与落点决定，`LineUnits`）；不拖或拖得太短时，线仍以中点为中心，垂直于施法者脚下到落点或目标的方向。

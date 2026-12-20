@@ -421,12 +421,17 @@ def parameter_projection(parameters):
         ("COMBAT.CommitProjectileSec", "CommitProjectileMs"), ("COMBAT.CommitGroundSec", "CommitGroundMs"),
         ("COMBAT.CommitLockSec", "CommitLockMs"), ("COMBAT.PinSec", "PinMs"), ("COMBAT.PinImpact", "PinImpactP2"),
         ("COMBAT.PinImpactADRatio", "PinImpactADRatioBp"), ("COMBAT.PassivePushKeepFloor", "PushKeepFloorBp"),
+        ("COMBAT.WallReboundRatio", "WallReboundBp"), ("COMBAT.BodyCarryRatio", "BodyCarryBp"),
+        ("COMBAT.WallRiseSec", "WallRiseMs"), ("COMBAT.TrapLaunchSec", "TrapLaunchMs"),
+        ("COMBAT.DashWallStrikeADRatio", "DashWallStrikeADRatioBp"),
         ("COMBAT.PreInputCooldownTailSec", "PreInputCooldownTailMs"), ("COMBAT.PreInputControlTailSec", "PreInputControlTailMs"),
         ("PRESENTATION.ThreatFarDim", "ThreatFarDimBp"))}
     result["Grammar"].update({dest: rational(parameters[source]) for source, dest in (
         ("COMBAT.PinMinRemainingCm", "PinMinRemainingCm"), ("COMBAT.CommitDisplaceCm", "CommitDisplaceCm"),
+        ("COMBAT.TrapLaunchCm", "TrapLaunchCm"),
         ("PRESENTATION.ThreatFarCm", "ThreatFarCm"),
         ("PRESENTATION.ThreatFrameLiftCm", "ThreatFrameLiftCm"))})
+    result["Grammar"]["CreationLiveCap"] = parameters["COMBAT.CreationLiveCap"]
     for group in ("Elements", "Ground"):
         result[group] = {}
     for source, kind, dest in (

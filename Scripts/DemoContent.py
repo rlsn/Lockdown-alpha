@@ -1275,7 +1275,7 @@ def validate_numbers(data):
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
                 "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm", "PRESENTATION.ThreatFarCm",
-                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm", "COMBAT.CommitDisplaceCm",
+                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm", "COMBAT.CommitDisplaceCm", "COMBAT.TrapLaunchCm",
                 "OBJECTIVE.EscortDockPushMinCm", "OBJECTIVE.EscortDockPushMaxCm", "OBJECTIVE.EscortDockPushStepCm",
                 "OBJECTIVE.EscortDockCoreClearCm", "CHASE.RouteThroatCm", "CHASE.BoostTwinDetourCm", "AI.RouteSwitchBacktrackCm"):
         require(p(key) > 0, "InvalidGeometry", key, "distance must be positive")

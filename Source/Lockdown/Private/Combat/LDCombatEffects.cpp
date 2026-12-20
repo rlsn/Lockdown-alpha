@@ -1050,6 +1050,33 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         FVector EndAt=Stop;
         // A reflection, a wall bounce or the return turned the flight: it flies on from its new origin next step.
         bool bTurned=false;
+        // projectile_return (Mechanics phase 2, PO-approved 2026-12-20): the flight turns back toward its caster once wherever
+        // it stops (a body with no pierce left, a wall, a bag, a prop or the end of its reach) and strikes on the way (after a
+        // body, not that body again at once); 乒乓 has its pierces again for the way back.
+        const auto TurnHome=[&](const FVector& StopAt, bool bStrikeAgain) -> bool
+        {
+            if (!Projectile.bReturn || Projectile.bReturned) { return false; }
+            ALDCharacter* Thrower=nullptr;
+            const FLDBodyCombatState* ThrowerState=FindBody(Projectile.SourceBody,&Thrower);
+            const FVector Home=ThrowerState && Thrower && !ThrowerState->bPendingDeath ? FootOf(*Thrower) : StopAt;
+            const FVector Back(Home.X-StopAt.X,Home.Y-StopAt.Y,0.);
+            if (Back.Size2D()<=1.) { return false; }
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLIGHT_RETURN t=%lld flight=%s owner=%s at=%s home=%s pierce=%d"),NowMs,
+                *LDLog::Id(Projectile.FlightId),*LDLog::Id(Projectile.SourceEntity),*StopAt.ToCompactString(),*Home.ToCompactString(),
+                Projectile.PierceAtLaunch);
+            NoteFlightTurn(Projectile,ELDMechanicFx::FlightReturn,OnGround(StopAt),Back.GetSafeNormal2D(),NowMs);
+            const double LaunchZ=Origin.Z;
+            Projectile.bReturned=true;
+            Projectile.PriorTravelCm+=Projectile.TravelledCm+FVector::Dist2D(From,StopAt);
+            Projectile.OriginCm=FVector(StopAt.X,StopAt.Y,LaunchZ);
+            Projectile.Direction=Back.GetSafeNormal2D();
+            Projectile.TravelledCm=0;
+            Projectile.RangeCm=Back.Size2D();
+            if (bStrikeAgain) { Projectile.Struck.Reset(); }
+            Projectile.PierceRemaining=Projectile.PierceAtLaunch;
+            Projectile.AdvancedThroughMs=NowMs;
+            return true;
+        };
         while (true)
         {
             int32 Struck=INDEX_NONE;
@@ -1089,6 +1116,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
                 // A flight stopped by a prop leaves what it carries beside the prop, on the ground there.
                 Projectile.LandingCm=OnGround(EndAt);
+                if (TurnHome(EndAt,true)) { bTurned=true; break; }
                 bEnded=true;
                 break;
             }
@@ -1204,6 +1232,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 continue;
             }
             EndAt=At;
+            if (TurnHome(At,false)) { bTurned=true; break; }
             bEnded=true;
             break;
         }
@@ -1220,14 +1249,20 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Finished.Add(Index);
             continue;
         }
-        // A reflecting enemy bag (a board) turns the flight back as its owner's.
+        // A reflecting enemy bag (a board) turns the flight about its face as its owner's (Mechanics phase 2: a mirror, not
+        // straight back).
         if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].bReflect)
         {
-            const FLDBodyCombatState* BagOwner=FindBody(Bags[BagStruck].Payload.SourceBody);
-            if (BagOwner && ReflectFlight(Projectile,*BagOwner,Stop,NowMs)) { Projectile.AdvancedThroughMs=NowMs; continue; }
+            const FLDCombatBag& Board=Bags[BagStruck];
+            const FLDBodyCombatState* BagOwner=FindBody(Board.Payload.SourceBody);
+            if (BagOwner && ReflectFlight(Projectile,*BagOwner,Stop,NowMs,FVector(-Board.Along.Y,Board.Along.X,0.)))
+            { Projectile.AdvancedThroughMs=NowMs; continue; }
         }
-        // wall_bounce on a bag: the flight turns off the face it struck, whoever threw it, for the reach it has left.
-        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].bBouncy && Bags[BagStruck].HpP2>0)
+        // wall_bounce on a bag: the flight turns off the face it struck, whoever threw it, for the reach it has left. Mechanics
+        // phase 2: a flight with bounces left turns off any standing wall too (its owner's own, or an enemy's), spending one.
+        const bool bWallBag=BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].HalfLengthCm>0 && !Bags[BagStruck].bStake;
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].HpP2>0
+            && (Bags[BagStruck].bBouncy || (bWallBag && Projectile.WallBounces>0)))
         {
             const FVector In(Heading.X,Heading.Y,0.);
             const FVector Normal=BagFaceNormal(Bags[BagStruck],Stop,In);
@@ -1237,6 +1272,14 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             CueCreation(Bags[BagStruck].ObservedKey,LDObservation::CueRebound,Stop,NowMs);
             UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_FLIGHT_REBOUND t=%lld owner=%s flight=%s"),NowMs,*LDLog::Id(Bags[BagStruck].Payload.SourceEntity),
                 *LDLog::Id(Projectile.SourceEntity));
+            if (!Bags[BagStruck].bBouncy)
+            {
+                --Projectile.WallBounces;
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLIGHT_BOUNCE t=%lld flight=%s owner=%s at=%s out=%s left_cm=%.0f bounces=%d wall=%s"),NowMs,
+                    *LDLog::Id(Projectile.FlightId),*LDLog::Id(Projectile.SourceEntity),*Stop.ToCompactString(),*Out.ToCompactString(),Left,
+                    Projectile.WallBounces,*LDLog::Id(Bags[BagStruck].Payload.SourceEntity));
+                NoteFlightTurn(Projectile,ELDMechanicFx::FlightBounce,OnGround(Stop),Out.IsNearlyZero() ? -In : Out,NowMs);
+            }
             if (Left>0 && !Out.IsNearlyZero())
             {
                 Projectile.PriorTravelCm+=Projectile.TravelledCm+Flown;
@@ -1248,8 +1291,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 continue;
             }
         }
-        // Its owner's own bouncy bag that this flight just set off no longer stands: the flight flies on through.
-        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && !BagIsEnemyOf(Bags[BagStruck],Projectile.SourceEntity))
+        // Its owner's own bouncy bag that this flight just set off no longer stands: the flight flies on through (its own wall
+        // stops it).
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && !bWallBag && !BagIsEnemyOf(Bags[BagStruck],Projectile.SourceEntity))
         {
             Projectile.TravelledCm+=FVector::Dist2D(From,Stop);
             Projectile.AdvancedThroughMs=NowMs;
@@ -1287,34 +1331,21 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 continue;
             }
         }
-        // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
-        else if (BagStruck==INDEX_NONE && ClearFraction>=1 && bReachesRange && Projectile.bReturn && !Projectile.bReturned)
+        // projectile_return: wherever the flight stops (the end of its reach, a wall, a bag) it turns back toward its caster once
+        // and strikes again in full; an enemy bag it stopped at takes the hit first.
+        if ((BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) && Projectile.bReturn && !Projectile.bReturned)
         {
-            ALDCharacter* Thrower=nullptr;
-            const FLDBodyCombatState* ThrowerState=FindBody(Projectile.SourceBody,&Thrower);
-            const FVector Home=ThrowerState && Thrower && !ThrowerState->bPendingDeath ? FootOf(*Thrower) : Stop;
-            const FVector Back(Home.X-Stop.X,Home.Y-Stop.Y,0.);
-            if (Back.Size2D()>1.)
-            {
-                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLIGHT_RETURN t=%lld flight=%s owner=%s at=%s home=%s"),NowMs,*LDLog::Id(Projectile.FlightId),
-                    *LDLog::Id(Projectile.SourceEntity),*Stop.ToCompactString(),*Home.ToCompactString());
-                NoteFlightTurn(Projectile,ELDMechanicFx::FlightReturn,OnGround(Stop),Back.GetSafeNormal2D(),NowMs);
-                Projectile.bReturned=true;
-                Projectile.PriorTravelCm+=Projectile.TravelledCm+Step;
-                Projectile.OriginCm=FVector(Stop.X,Stop.Y,Origin.Z);
-                Projectile.Direction=Back.GetSafeNormal2D();
-                Projectile.TravelledCm=0;
-                Projectile.RangeCm=Back.Size2D();
-                Projectile.Struck.Reset();
-                Projectile.AdvancedThroughMs=NowMs;
-                continue;
-            }
+            const bool bEnemyBag=BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && BagIsEnemyOf(Bags[BagStruck],Projectile.SourceEntity);
+            if (bEnemyBag) { DamageBag(Bags[BagStruck],Projectile.Payload,NowMs); }
+            if (TurnHome(Stop,true)) { continue; }
+            if (bEnemyBag) { Projectile.LandingCm=OnGround(Stop); Finished.Add(Index); continue; }
         }
         if (BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) { Projectile.LandingCm=OnGround(Stop); }
         if (BagStruck!=INDEX_NONE)
         {
             const FLDCombatProjectile FinishedCopy=Projectiles[Index];
-            if (Bags.IsValidIndex(BagStruck)) { DamageBag(Bags[BagStruck],FinishedCopy.Payload,NowMs); }
+            // Its owner's own wall stops it unharmed.
+            if (Bags.IsValidIndex(BagStruck) && BagIsEnemyOf(Bags[BagStruck],FinishedCopy.SourceEntity)) { DamageBag(Bags[BagStruck],FinishedCopy.Payload,NowMs); }
             Finished.Add(Index);
             continue;
         }
@@ -1344,7 +1375,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     return true;
 }
 
-bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs)
+bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs,
+    const FVector& Mirror)
 {
     if (Flight.Reflections>=MaxFlightReflections || Reflector.bPendingDeath || Reflector.Victim.EntityId==Flight.SourceEntity) { return false; }
     ++Flight.Reflections;
@@ -1371,13 +1403,19 @@ bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBody
     // It can strike its first caster; it flies straight back for its whole reach.
     Flight.Struck.Reset();
     const FVector Heading=FVector(Flight.Direction.X,Flight.Direction.Y,0.).GetSafeNormal2D();
+    // A board turns it about its face (a mirror); a stance straight back.
+    const FVector Face=FVector(Mirror.X,Mirror.Y,0.).GetSafeNormal2D();
+    // A flight meeting the board end on (within about 11 degrees of its face line) strikes its edge and goes straight back.
+    FVector Turned=Face.IsNearlyZero() || FMath::Abs(FVector::DotProduct(Heading,Face))<.2 ? -Heading
+        : (Heading-2.*FVector::DotProduct(Heading,Face)*Face).GetSafeNormal2D();
+    if (Turned.IsNearlyZero()) { Turned=-Heading; }
     Flight.PriorTravelCm+=Flight.TravelledCm+FVector::Dist2D(Flight.OriginCm+Heading*Flight.TravelledCm,At);
     Flight.OriginCm=FVector(At.X,At.Y,Flight.OriginCm.Z);
-    Flight.Direction=-Heading;
+    Flight.Direction=Turned;
     Flight.TravelledCm=0;
-    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_REFLECT t=%lld from=%s by=%s count=%d at=%s flight=%s"),NowMs,*LDLog::Id(FirstOwner),
-        *LDLog::Id(Reflector.Victim.EntityId),Flight.Reflections,*At.ToCompactString(),*LDLog::Id(Flight.FlightId));
-    NoteFlightTurn(Flight,ELDMechanicFx::FlightReflect,At,-Heading,NowMs);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_REFLECT t=%lld from=%s by=%s count=%d at=%s flight=%s out=%s"),NowMs,*LDLog::Id(FirstOwner),
+        *LDLog::Id(Reflector.Victim.EntityId),Flight.Reflections,*At.ToCompactString(),*LDLog::Id(Flight.FlightId),*Turned.ToCompactString());
+    NoteFlightTurn(Flight,ELDMechanicFx::FlightReflect,At,Turned,NowMs);
     return true;
 }
 
@@ -1427,10 +1465,10 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
     for (const LDCombatEffectsDetail::FAreaCandidate& Candidate : InReach)
     {
         // An area reaches across heights; only walls between its anchor and the body keep it out (a wall's blast reaches from
-        // the part of its line inside the world).
-        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(ReachableOnLine(Anchor,HalfLine,Candidate.FootCm),Candidate.FootCm,
-            Registry->Revision());
-        if (Sight==ELDSightResult::Visible) { Out.Add(Candidate.Body); }
+        // the part of its line inside the world). Mechanics phase 2: a standing player wall shields the bodies behind it too.
+        const FVector AreaFrom=ReachableOnLine(Anchor,HalfLine,Candidate.FootCm);
+        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(AreaFrom,Candidate.FootCm,Registry->Revision());
+        if (Sight==ELDSightResult::Visible) { if (!WallShields(AreaFrom,Candidate.FootCm)) { Out.Add(Candidate.Body); } }
         else if (Sight!=ELDSightResult::Blocked && Sight!=ELDSightResult::OutOfRange)
         {
             Error=TEXT("Area sight failed on a registered body.");

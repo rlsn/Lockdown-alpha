@@ -1350,8 +1350,9 @@ bool FLDHUDCardClarityTest::RunTest(const FString& Parameters)
         const TArray<FString> Hide=LDHUD::CardSynergyLines(Content,TEXT("card_spiky_hide"),Own);
         TestTrue(TEXT("扎手 names its body recipe"),Hide.Num()==1&&Hide[0].Contains(TEXT("【滚刀刺猬】")));
         const TArray<FString> Kick=LDHUD::CardSynergyLines(Content,TEXT("build_ball_kick"),Own);
-        TestTrue(TEXT("拿你当球踢 names cards that move the enemy: ")+FString::Join(Kick,TEXT(" | ")),
-            Kick.ContainsByPredicate([](const FString& Line){return Line.StartsWith(TEXT("需要前置："))&&Line.Contains(TEXT("引力（已有）"));}));
+        // PO-approved design change 2026-12-20: 拿你当球踢 carries its own small push, so it needs no mover first.
+        TestTrue(TEXT("拿你当球踢 needs no card that moves the enemy: ")+FString::Join(Kick,TEXT(" | ")),
+            !Kick.ContainsByPredicate([](const FString& Line){return Line.StartsWith(TEXT("需要前置："));}));
         const TArray<FString> Strike=LDHUD::CardSynergyLines(Content,TEXT("build_shield_strike"),Own);
         TestTrue(TEXT("盾厚拳硬 names shield partners: ")+FString::Join(Strike,TEXT(" | ")),
             Strike.ContainsByPredicate([](const FString& Line){return Line.StartsWith(TEXT("护盾拍档："));}));
@@ -1501,9 +1502,10 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     if(TestNotNull(TEXT("The catalog has a landmine card"),TrapCard))
     {
         const FLDDemoEffectDefinition Trap=Grown(*TrapCard,1,ELDDemoEffectOp::ContactTrap);
-        const FString Text=Line(HudFullFormula(&Content,FName(*TrapCard->Id),L1,1),TEXT("地雷："));
-        TestTrue(TEXT("Landmine detail exposes trigger, blast, and damage values: ")+Text,
-            Text.Contains(TEXT("触发半径 1 米"))&&Text.Contains(TEXT("爆炸半径 1.8 米"))
+        // PO-approved design change 2026-12-20: the landmine is the spring trap; its line names the launch it gives.
+        const FString Text=Line(HudFullFormula(&Content,FName(*TrapCard->Id),L1,1),TEXT("弹簧陷阱："));
+        TestTrue(TEXT("Spring trap detail exposes trigger, launch radius, launch distance, and hit values: ")+Text,
+            Text.Contains(TEXT("踩中半径 1 米"))&&Text.Contains(TEXT("弹飞半径 1.8 米"))&&Text.Contains(TEXT("2 米"))
                 &&Text.Contains(TEXT("60%"))&&Trap.SecondaryRatioBp==6000);
     }
     const FLDDemoCardDefinition* AllInCard=nullptr;

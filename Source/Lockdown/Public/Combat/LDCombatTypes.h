@@ -501,6 +501,17 @@ struct FLDCombatEntryView
     // the tape's length, 0 when it lays none. Its HUD preview and drag (ALDPlayerController::LineAimLengthCm).
     UPROPERTY() int32 WallLengthCm=0;
     UPROPERTY() int32 TapeLengthCm=0;
+    // Mechanics phase 2 aim shapes, as the release would place them now: the wall's whole thickness; a spring trap's catch
+    // radius and launch distance (its drag sets the launch); a standing board's face width (its drag sets the face); a
+    // flight's wall bounces and whether it comes back; the push its hits carry (0 for a pull or none).
+    UPROPERTY() int32 WallThickCm=0;
+    UPROPERTY() int32 TrapRadiusCm=0;
+    UPROPERTY() int32 TrapLaunchCm=0;
+    UPROPERTY() int32 BoardWidthCm=0;
+    UPROPERTY() int32 BoardAheadCm=0;
+    UPROPERTY() uint8 FlightBounces=0;
+    UPROPERTY() bool bFlightReturns=false;
+    UPROPERTY() int32 KnockCm=0;
     // P1-B 地面投掷超射程规则: a ground skill whose release places a standing creation the player sets on a spot (a wall, a
     // mine, a tape, a stake: LDSkillCraft::PrecisePlacement of its composed effects). Under the Smart overreach rule it walks
     // into range and lands on the clicked point; every other ground skill casts at once on its range's rim.

@@ -189,7 +189,16 @@ double LDDashCurve::ReleaseFraction(double DistanceCm, double DurationSeconds, d
     return FMath::Clamp(1.-FMath::Sqrt(Share),MinReleaseFraction,1.);
 }
 
-double LDDashCurve::TimeAtProgress(double Share, double StartRatio)
+double LDDashCurve::KnockProgress(double NormalizedTime, double StartRatio)
+{
+    const double T=FMath::Clamp(NormalizedTime,0.,1.);
+    // p(0)=0, p'(0)=A, p(1)=1, p'(1)=B: p=(A+B-2)t^3+(3-2A-B)t^2+At; p' is linear in A and >= 0 on [0, 1] at A=0 and A=3.
+    const double A=3.*FMath::Clamp(StartRatio,0.,1.);
+    const double B=KnockEndSpeedRatio;
+    return ((A+B-2.)*T+(3.-2.*A-B))*T*T+A*T;
+}
+
+double LDDashCurve::TimeAtProgress(double Share, double StartRatio, bool bHardStop)
 {
     const double Want=FMath::Clamp(Share,0.,1.);
     if (Want<=0.) { return 0.; }
@@ -198,7 +207,7 @@ double LDDashCurve::TimeAtProgress(double Share, double StartRatio)
     for (int32 Step=0; Step<40; ++Step)
     {
         const double Mid=(Low+High)*.5;
-        if (BlendedProgress(Mid,StartRatio)<Want) { Low=Mid; } else { High=Mid; }
+        if ((bHardStop ? KnockProgress(Mid,StartRatio) : BlendedProgress(Mid,StartRatio))<Want) { Low=Mid; } else { High=Mid; }
     }
     return High;
 }
@@ -208,6 +217,7 @@ bool FLDRootMotionSource_EaseOutDash::NetSerialize(FArchive& Ar, UPackageMap* Ma
     if (!FRootMotionSource_ConstantForce::NetSerialize(Ar,Map,bOutSuccess)) { return false; }
     Ar << StartSpeedRatio;
     Ar << EndFraction;
+    Ar << bHardStop;
     bOutSuccess=bOutSuccess && !Ar.IsError();
     return true;
 }
@@ -969,12 +979,13 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
         const double Along=FVector::DotProduct(FVector(Velocity.X,Velocity.Y,0),Planar.GetSafeNormal());
         Curve->StartSpeedRatio=float(FMath::Clamp(FMath::Abs(Along)/(3.*Speed),0.,1.));
     }
+    Curve->bHardStop=bKnockbackMotion;
     double EndFraction=bKnockbackMotion ? 1. : LDDashCurve::ReleaseFraction(DistanceCm,DurationSeconds,GetMaxSpeed());
     // A wall at StopCm: the source runs the whole curve up to where it reaches StopCm, and covers StopCm there.
     double RunCm=DistanceCm;
     if (bKnockbackMotion && StopCm>0. && StopCm<DistanceCm)
     {
-        EndFraction=FMath::Max(LDDashCurve::TimeAtProgress(StopCm/DistanceCm,Curve->StartSpeedRatio),LDDashCurve::MinCurveFraction);
+        EndFraction=FMath::Max(LDDashCurve::TimeAtProgress(StopCm/DistanceCm,Curve->StartSpeedRatio,true),LDDashCurve::MinCurveFraction);
         RunCm=StopCm;
     }
     Curve->EndFraction=float(EndFraction);

@@ -949,6 +949,9 @@ struct FLDCombatHit
     // A later leg of one push on the same body (a wall rebound, a pass through a body): its distance is what the first leg had
     // left, which already took the displacement chain, the passive keep and enemy ice, so none of them applies again.
     bool bKnockbackLeg=false;
+    // Mechanics phase 2: the baseline wall rebound or body carry this push already is (it answers no further wall or body with
+    // the baseline; a card's rebound or transfer still does).
+    bool bBaselineLeg=false;
     // projectile_pierce on a pushing skill: the knocked body passes through KnockbackPierce more bodies it runs into, each
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
@@ -1206,6 +1209,13 @@ struct FLDCombatBag
     // A board (escort_bag): an enemy flight that strikes it turns back as its owner's (ReflectFlight), and a knocked body
     // that runs into it is turned back for the rest of its push.
     bool bReflect=false;
+    // Mechanics phase 2: a wall rises until RiseUntilMs (no blocker yet: a warning shows where it will stand); then it stands
+    // (bRisen) and shoulders every body on its footprint out to the nearer face. A risen wall stops flights (its owner's too),
+    // blasts behind it and the bodies that walk or are pushed into it.
+    int64 RiseUntilMs=0;
+    bool bRisen=true;
+    // A dash already struck it (once per dash, DashWallStrikeADRatioBp).
+    TArray<FGuid> DashStruck;
     // Rule 2: its owner's own push slides the bag along SlideDir (SlideLeftCm still to go) at BagSlideCmPerSec, stopped by
     // the map's walls (never its see-through clutter); rule 3: it settles its release on each body it runs into (SlidePushed:
     // once per slide). It never passes through a body or another bag: it carries each one it runs into along for the slide
@@ -1255,6 +1265,8 @@ struct FLDCombatGroundEffect
     // C17 (traps only): moved once already; CreatedSerial orders the owner's zones and traps by creation.
     bool bRelocated=false;
     uint64 CreatedSerial=0;
+    // Mechanics phase 2 (traps): the spring launches whom it catches along LaunchDir (the placement drag, else the throw).
+    FVector LaunchDir=FVector::ZeroVector;
 };
 
 // Released straight, non-homing projectile: first legal hostile body (after M14's extra bodies) or blocking terrain ends it.
@@ -1292,6 +1304,8 @@ struct FLDCombatProjectile
     // A pierce (an empowered punch): after a body the flight goes on for PierceRemaining more distinct bodies, each at
     // PierceScaleBp of the package with the same slow and controls. Struck holds the bodies this flight already hit.
     int32 PierceRemaining=0;
+    // The pierces it left with: a returning flight (乒乓) gets them again for its way back.
+    int32 PierceAtLaunch=0;
     int64 PierceScaleBp=0;
     TArray<FGuid> Struck;
     // The complete hit payload snapshotted at release; the contact copies it and names the struck body.
@@ -1387,6 +1401,8 @@ struct FLDCombatTape
     FLDCombatSourceRef Source;
     FVector A=FVector::ZeroVector, B=FVector::ZeroVector;
     int64 EndMs=0, StunMs=0, SlowBp=0, SlowMs=0;
+    // When it was laid: its first COMBAT.WallRiseSec shows everyone the line being laid (Mechanics phase 2's warning).
+    int64 LaidAtMs=0;
     // The release's ledger: the tape counts as one of its creations (creation_burst when it ends, link lines).
     TSharedPtr<FLDCombatCastLedger> CastLedger;
     TMap<FGuid,FVector> LastFoot;
@@ -1401,6 +1417,8 @@ struct FLDCombatLinkSegment
     FVector A=FVector::ZeroVector, B=FVector::ZeroVector;
     TSharedPtr<FLDCombatCastLedger> Ledger;
     FLDCombatBodyRef Owner;
+    // When its stake stood (the line's laying warning runs from here).
+    int64 SinceMs=0;
 };
 
 // tether: Target is tied to Caster until EndMs: past LengthCm both are dragged back, the lighter further (their
@@ -1485,6 +1503,8 @@ public:
     // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
     static constexpr int32 MaxFlightReflections=2;
     static constexpr int64 ReflectKeepBp=7000;
+    // A rising wall shoulders the bodies on its footprint out over this long (a slide, not a control).
+    static constexpr double ShoulderSeconds=.12;
     // An assist refreshes the skill that took part (once per AssistRefreshMs for one skill) and returns AssistMomentumP2; a
     // kill refreshes every skill and fills the bar. One target refreshes a dash at most once per DashTargetRefreshMs.
     static constexpr int64 AssistMomentumP2=3000;
@@ -2026,7 +2046,9 @@ private:
     // A reflector (its stance or its bag) turns Flight at At: the flight becomes Reflector's (kills, assists and recap), keeps
     // ReflectKeepBp of its payload, can strike its first caster, pays its new owner no momentum and leaves no creation.
     // False when the flight was already reflected MaxFlightReflections times.
-    bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs);
+    // A board (Mirror: its face normal) turns it about its face instead of straight back.
+    bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs,
+        const FVector& Mirror=FVector::ZeroVector);
     // The share of another body's forced displacement Body keeps now: 0 inside its 扎马步 window (displace_resist, the only
     // whole immunity), else 1 / (1 + its passive resistance, PassivePushResistBp), never below COMBAT.PassivePushKeepFloor.
     int64 DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const;
@@ -2054,8 +2076,11 @@ private:
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error,
         int64 ReturnMs=0, const FLDCombatSourceRef& Source=FLDCombatSourceRef(), const FGuid& EffectId=FGuid(),
         const FLDCombatShoveTerms& Shove=FLDCombatShoveTerms());
+    // Mechanics phase 2: the board stands where it was set, offset in front of its caster along Aim, its face along LineAlong
+    // (a drag) or square to Aim; it no longer follows its owner.
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
-        const FGuid& EffectId, int64 NowMs, FString& Error);
+        const FGuid& EffectId, int64 NowMs, FString& Error, const FVector& Aim=FVector::ZeroVector,
+        const FVector& LineAlong=FVector::ZeroVector);
     // link_line: the release leaves its stake at Centre (one per skill; the newest replaces it).
     bool PlaceStake(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Line,
         const FVector& Centre, const FGuid& EffectId, const TSharedPtr<FLDCombatCastLedger>& CastLedger, int64 NowMs, FString& Error);
@@ -2461,6 +2486,13 @@ private:
     int32 FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm, double& OutFraction,
         const FGuid& EffectId=FGuid(), bool bCarried=false) const;
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;
+    // Mechanics phase 2: whether a standing wall (risen, any owner's; Except aside) lies across From -> To, so a blast or area at
+    // From never reaches To behind it.
+    bool WallShields(const FVector& From, const FVector& To, const FLDCombatBag* Except=nullptr) const;
+    // The first standing enemy wall of Source within ReachCm of From -> To (INDEX_NONE: none).
+    int32 EnemyWallNear(const FGuid& Source, const FVector& From, const FVector& To, double ReachCm) const;
+    // A wall's rise: once RiseUntilMs passes it stands, and the bodies on its footprint are shouldered out to the nearer face.
+    void RaiseWall(FLDCombatBag& Wall, int64 NowMs);
     // Rule 2 (docs/systems/COMBAT_AND_GROWTH.md#自己的命中与自己的摆件): another release of the owner reaching its own bag moves
     // it (a push or pull slides it, and the bag settles its own release on each body it runs into) or sets it off (a damaging
     // hit knocks it out). From is where the hit comes from.

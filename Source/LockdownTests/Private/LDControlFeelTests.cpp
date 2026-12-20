@@ -1063,4 +1063,41 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
     return LDTestRunDashOrderRetention(*this);
 }
 
+// Mechanics phase 2 "快出、硬停" (PO-approved 2026-12-20): a push covers the same distance in the same time, leaves at its start
+// ratio's speed, never runs backwards, and still runs at KnockEndSpeedRatio of its mean speed at its end (a hard stop, no crawl).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDKnockHardStopCurveTest, "Lockdown.Rules.ControlFeel.KnockHardStopCurve",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDKnockHardStopCurveTest::RunTest(const FString& Parameters)
+{
+    bool bGood = true;
+    for (const double Ratio : {0., .25, .5, .8, 1.})
+    {
+        bool bMonotonic = true;
+        double Last = 0.;
+        for (int32 Step = 1; Step <= 200; ++Step)
+        {
+            const double Now = LDDashCurve::KnockProgress(Step / 200., Ratio);
+            bMonotonic &= Now >= Last - 1e-12;
+            Last = Now;
+        }
+        const double H = 1e-4;
+        const double EndSpeed = (LDDashCurve::KnockProgress(1., Ratio) - LDDashCurve::KnockProgress(1. - H, Ratio)) / H;
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: whole distance in whole time"), Ratio),
+            LDDashCurve::KnockProgress(0., Ratio) == 0. && FMath::IsNearlyEqual(LDDashCurve::KnockProgress(1., Ratio), 1., 1e-9));
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: never backwards"), Ratio), bMonotonic);
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: still moving at its end (%.3f x mean)"), Ratio, EndSpeed),
+            FMath::IsNearlyEqual(EndSpeed, LDDashCurve::KnockEndSpeedRatio, 1e-2));
+        bool bInverts = true;
+        for (const double Share : {.1, .35, .6, .9})
+        {
+            bInverts &= FMath::IsNearlyEqual(LDDashCurve::KnockProgress(LDDashCurve::TimeAtProgress(Share, Ratio, true), Ratio), Share, 1e-4);
+        }
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: TimeAtProgress inverts the hard-stop curve"), Ratio), bInverts);
+    }
+    // The plain (voluntary) dash curve is not the push's: its end crawls.
+    bGood &= TestTrue(TEXT("A voluntary dash keeps its own curve"),
+        !FMath::IsNearlyEqual(LDDashCurve::TimeAtProgress(.9, .5, false), LDDashCurve::TimeAtProgress(.9, .5, true), 1e-3));
+    return bGood;
+}
+
 #endif

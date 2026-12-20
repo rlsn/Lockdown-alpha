@@ -7238,6 +7238,33 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                 if(bArmedEntry&&!AimLock(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,bInRange?SkillInk:ReachInk,bInRange,&Feet))
                 {RangeRing(FVector(Locked.FeetCm)+FVector(0,0,4.f),LockRadius,ReachInk,2.4f);}
                 else if(bArmedEntry&&Marks){OwnLockHandle=Handle;OwnLockFrame=GFrameCounter;}
+                // Mechanics phase 2: a pushing skill shows where its push leaves the target: an arrow to the end ring on open
+                // ground, or stopped on the wall it will reach, with a strike ring there and the short rebound.
+                if(bArmedEntry&&Source&&Source->KnockCm>0&&GetWorld())
+                {
+                    const FVector TargetFeet=FVector(Locked.FeetCm)+FVector(0,0,4.f);
+                    const FVector Push=FVector(TargetFeet.X-AuthorityFeet.X,TargetFeet.Y-AuthorityFeet.Y,0.).GetSafeNormal();
+                    if(!Push.IsNearlyZero())
+                    {
+                        FHitResult KnockWall;
+                        const FCollisionQueryParams KnockQuery(SCENE_QUERY_STAT(LDAimKnockEnd),false,Self);
+                        const FVector Waist=TargetFeet+FVector(0,0,60.);
+                        FCollisionObjectQueryParams KnockObjects(ECC_WorldStatic);
+                        KnockObjects.AddObjectTypesToQuery(ECC_WorldDynamic);
+                        const bool bWall=GetWorld()->LineTraceSingleByObjectType(KnockWall,Waist,Waist+Push*(double(Source->KnockCm)+40.),KnockObjects,KnockQuery)
+                            &&KnockWall.Distance-40.<double(Source->KnockCm);
+                        const double RunCm=bWall?FMath::Max(KnockWall.Distance-40.,0.):double(Source->KnockCm);
+                        const FVector Stop=TargetFeet+Push*RunCm;
+                        if(RunCm>20.&&!AimCorridor(TargetFeet,Push,RunCm,18.,Preview)){DrawWorldSegment(TargetFeet,Stop,Preview,2.4f);}
+                        if(bWall)
+                        {
+                            const FVector Strike=TargetFeet+Push*(RunCm+40.);
+                            AimArea(Strike,34.f,Preview,.7f,.6f);
+                            DashedSegment(Stop,Stop-Push*FMath::Max((double(Source->KnockCm)-RunCm)*.2,12.),Preview.CopyWithNewOpacity(Preview.A*.6f),1.6f);
+                        }
+                        else if(!AimReach(Stop,40.f,Preview.CopyWithNewOpacity(.8f))){RangeRing(Stop,40.f,Preview,1.8f);}
+                    }
+                }
             }
         }
         if(RangeCm>0&&!AimReach(Feet,RangeCm,Preview.CopyWithNewOpacity(.6f))){RangeRing(Feet,RangeCm,Preview.CopyWithNewOpacity(.55f),1.5f);}
@@ -7304,20 +7331,60 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                 const FVector Legal=LegalLandingOf(AimLanding,*Self,AuthorityFeet,Asked,bApproachAim?AimDist+1.:double(RangeCm));
                 Land=FVector::Dist2D(Legal,Asked)<1.?FVector(End.X,End.Y,Legal.Z+4.):Legal+FVector(0,0,4.);
             }
+            // Mechanics phase 2: a bouncing flight's path off the walls it will meet (its real bounce count, the same reach), and a
+            // returning one's way home. The first leg is the corridor below; the later ones fade.
+            double FirstLegCm=ReachCm;
+            if(bCorridor&&bArmedEntry&&Source&&(Source->FlightBounces>0||Source->bFlightReturns)&&ReachCm>20.&&GetWorld())
+            {
+                FVector LegFrom=AuthorityFeet+FVector(0,0,100.);
+                FVector LegDir=Dir;
+                double LeftCm=ReachCm;
+                const FCollisionQueryParams PathQuery(SCENE_QUERY_STAT(LDAimBouncePath),false,Self);
+                for(int32 Leg=0;Leg<=int32(Source->FlightBounces)&&LeftCm>20.;++Leg)
+                {
+                    FHitResult WallHit;
+                    FCollisionObjectQueryParams PathObjects(ECC_WorldStatic);
+                    PathObjects.AddObjectTypesToQuery(ECC_WorldDynamic);
+                    const bool bWall=GetWorld()->LineTraceSingleByObjectType(WallHit,LegFrom,LegFrom+LegDir*LeftCm,PathObjects,PathQuery)
+                        &&!FVector(WallHit.ImpactNormal.X,WallHit.ImpactNormal.Y,0.).IsNearlyZero();
+                    const double LegCm=bWall?FMath::Max(WallHit.Distance-2.,0.):LeftCm;
+                    const FVector Ground(LegFrom.X,LegFrom.Y,Feet.Z);
+                    if(Leg==0){FirstLegCm=FMath::Max(LegCm,21.);}
+                    else
+                    {
+                        LDAimDecal::FMark LegMark;LegMark.Kind=LDAimDecal::EKind::Corridor;LegMark.At=Ground;LegMark.Along=LegDir;
+                        LegMark.RadiusCm=float(HalfWidthCm);LegMark.LengthCm=float(LegCm);LegMark.Ink=Preview;LegMark.Fill=.1f;
+                        LegMark.Strength=Leg==1?.75f:.55f;
+                        if(LegCm>20.&&!AimMark(LegMark)){DrawWorldSegment(Ground+FVector(0,0,4.),Ground+LegDir*LegCm+FVector(0,0,4.),Preview.CopyWithNewOpacity(Preview.A*.6f),2.f);}
+                    }
+                    LeftCm-=LegCm;
+                    if(!bWall||Leg==int32(Source->FlightBounces)) { LegFrom+=LegDir*LegCm; break; }
+                    // The bounce: a short flash ring where it strikes, then mirrored on the wall.
+                    const FVector Normal=FVector(WallHit.ImpactNormal.X,WallHit.ImpactNormal.Y,0.).GetSafeNormal();
+                    LegFrom+=LegDir*LegCm;
+                    AimReach(FVector(LegFrom.X,LegFrom.Y,Feet.Z)+FVector(0,0,4.),26.f,Preview.CopyWithNewOpacity(.8f));
+                    LegDir=(LegDir-2.*FVector::DotProduct(LegDir,Normal)*Normal).GetSafeNormal2D();
+                    if(LegDir.IsNearlyZero()){break;}
+                }
+                if(Source->bFlightReturns)
+                { DashedSegment(FVector(LegFrom.X,LegFrom.Y,Feet.Z+4.),Start,Preview.CopyWithNewOpacity(Preview.A*.55f),1.8f); }
+            }
             if(bCorridor&&HalfWidthCm>0.f&&ReachCm>20.)
             {
+                const double LegReach=FMath::Min(ReachCm,FirstLegCm);
+                const FVector LegEnd=Start+Dir*LegReach;
                 const FVector Right(-Dir.Y,Dir.X,0.);
-                const double HeadBack=FMath::Min(52.,ReachCm*.28);
-                const FVector Neck=End-Dir*HeadBack;
+                const double HeadBack=FMath::Min(52.,LegReach*.28);
+                const FVector Neck=LegEnd-Dir*HeadBack;
                 // One piece: the rounded back, the rails HalfWidthCm out, the flowing fill and the spearhead (LDAimDecal::EKind::Corridor).
-                if(!AimCorridor(Feet,Dir,ReachCm,HalfWidthCm,Preview))
+                if(!AimCorridor(Feet,Dir,LegReach,HalfWidthCm,Preview))
                 {
                 DrawWorldSegment(Start+Right*HalfWidthCm,Neck+Right*HalfWidthCm,Preview,2.2f);
                 DrawWorldSegment(Start-Right*HalfWidthCm,Neck-Right*HalfWidthCm,Preview,2.2f);
-                DrawWorldSegment(Start,End,Preview.CopyWithNewOpacity(Preview.A*.42f),1.4f);
+                DrawWorldSegment(Start,LegEnd,Preview.CopyWithNewOpacity(Preview.A*.42f),1.4f);
                 const double Wing=HalfWidthCm*1.28;
-                DrawWorldSegment(Neck+Right*Wing,End,Preview,2.6f);
-                DrawWorldSegment(Neck-Right*Wing,End,Preview,2.6f);
+                DrawWorldSegment(Neck+Right*Wing,LegEnd,Preview,2.6f);
+                DrawWorldSegment(Neck-Right*Wing,LegEnd,Preview,2.6f);
                 DrawWorldSegment(Neck+Right*HalfWidthCm,Neck+Right*Wing,Preview,2.f);
                 DrawWorldSegment(Neck-Right*HalfWidthCm,Neck-Right*Wing,Preview,2.f);
                 }
@@ -7467,9 +7534,35 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                     }
                     const FVector Drag(AimWorldPoint.X-(bPinned?Anchor.X:Centre.X),AimWorldPoint.Y-(bPinned?Anchor.Y:Centre.Y),0.);
                     const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
-                    const FVector Along=bPinned&&Drag.Size2D()>=40.?Drag.GetSafeNormal2D()
+                    const bool bDragged=bPinned&&Drag.Size2D()>=40.;
+                    const FVector Along=bDragged?Drag.GetSafeNormal2D()
                         :(Throw.IsNearlyZero()?FVector(-Dir.Y,Dir.X,0.):FVector(-Throw.Y,Throw.X,0.));
-                    GroundLine(Centre,Along,LineCm);
+                    // Mechanics phase 2 aim shapes: a wall's footprint turning with the drag, a tape's line, a spring trap's catch and
+                    // launch arrow, a standing board's face and the side it turns flights off.
+                    if(Source&&Source->WallLengthCm>0)
+                    {
+                        const double Half=double(Source->WallLengthCm)*.5;
+                        if(!AimCorridor(Centre-Along*Half,Along,double(Source->WallLengthCm),FMath::Max(double(Source->WallThickCm)*.5,12.),Preview))
+                        {GroundLine(Centre,Along,double(Source->WallLengthCm));}
+                    }
+                    if(Source&&Source->TapeLengthCm>0){GroundLine(Centre,Along,double(Source->TapeLengthCm));}
+                    if(Source&&Source->TrapRadiusCm>0)
+                    {
+                        const FVector Launch=bDragged?Drag.GetSafeNormal2D():(Throw.IsNearlyZero()?Dir:Throw);
+                        if(!AimArea(Centre,float(Source->TrapRadiusCm),Preview)){RangeRing(Centre,float(Source->TrapRadiusCm),Preview,2.4f);}
+                        if(Source->TrapLaunchCm>0&&!AimCorridor(Centre,Launch,double(Source->TrapLaunchCm),16.,Preview))
+                        {DrawWorldSegment(Centre,Centre+Launch*double(Source->TrapLaunchCm),Preview,2.6f);}
+                    }
+                    if(Source&&Source->BoardWidthCm>0)
+                    {
+                        const FVector Face=bDragged?Drag.GetSafeNormal2D():FVector(-Dir.Y,Dir.X,0.);
+                        const FVector Spot=Feet+Dir*double(Source->BoardAheadCm);
+                        const double Width=double(Source->BoardWidthCm);
+                        if(!AimCorridor(Spot-Face*Width*.5,Face,Width,7.,Preview)){DrawWorldSegment(Spot-Face*Width*.5,Spot+Face*Width*.5,Preview,3.f);}
+                        FVector Normal(-Face.Y,Face.X,0.);
+                        if(FVector::DotProduct(Normal,Dir)<0.){Normal=-Normal;}
+                        if(!AimCorridor(Spot,Normal,45.,5.,Preview)){DrawWorldSegment(Spot,Spot+Normal*45.,Preview,2.f);}
+                    }
                     if(bPinned){DrawWorldSegment(Centre+FVector(0,0,4.f),FVector(AimWorldPoint.X,AimWorldPoint.Y,AimWorldPoint.Z+4.f),Preview.CopyWithNewOpacity(Preview.A*.4f),1.4f);}
                 }
             }
@@ -7479,7 +7572,28 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                 double WallCm=0.,TapeCm=0.;
                 PC->ReadLineLengths(Armed,WallCm,TapeCm);
                 if(TapeCm>0.){GroundLine(AuthorityFeet+Dir*TapeCm*.5,Dir,TapeCm);}
-                if(WallCm>0.){GroundLine(FVector(End.X,End.Y,AuthorityFeet.Z),FVector(-Dir.Y,Dir.X,0.),WallCm);}
+                if(WallCm>0.)
+                {
+                    const FVector Square(-Dir.Y,Dir.X,0.);
+                    const FVector WallMid(End.X,End.Y,AuthorityFeet.Z);
+                    if(!AimCorridor(WallMid-Square*WallCm*.5,Square,WallCm,FMath::Max(double(Source->WallThickCm)*.5,12.),Preview))
+                    {GroundLine(WallMid,Square,WallCm);}
+                }
+                // A flight's trap lands where it stops and launches along the throw; its board stands ahead of the feet.
+                if(Source->TrapRadiusCm>0)
+                {
+                    const FVector TrapAt(End.X,End.Y,AuthorityFeet.Z);
+                    if(!AimArea(TrapAt,float(Source->TrapRadiusCm),Preview)){RangeRing(TrapAt,float(Source->TrapRadiusCm),Preview,2.4f);}
+                    if(Source->TrapLaunchCm>0){AimCorridor(TrapAt,Dir,double(Source->TrapLaunchCm),16.,Preview);}
+                }
+                if(Source->BoardWidthCm>0)
+                {
+                    const FVector Face(-Dir.Y,Dir.X,0.);
+                    const FVector Spot=Feet+Dir*double(Source->BoardAheadCm);
+                    const double Width=double(Source->BoardWidthCm);
+                    if(!AimCorridor(Spot-Face*Width*.5,Face,Width,7.,Preview)){DrawWorldSegment(Spot-Face*Width*.5,Spot+Face*Width*.5,Preview,3.f);}
+                    AimCorridor(Spot,Dir,45.,5.,Preview);
+                }
             }
         }
         // A locked wall or tape pinned on a body: its line stands at that body's feet, along the drag from the press point

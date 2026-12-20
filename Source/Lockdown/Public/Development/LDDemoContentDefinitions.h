@@ -863,6 +863,18 @@ struct FLDDemoGrammarParameters
     // queue and fires the moment it can (LDCombatPreInput::TailWaitMs).
     UPROPERTY() int64 PreInputCooldownTailMs = 0;
     UPROPERTY() int64 PreInputControlTailMs = 0;
+    // Mechanics phase 2 (PO-approved 2026-12-20): every push a wall stops rebounds WallReboundBp of what it had left, and a pushed
+    // body that runs into another carries it BodyCarryBp of it (no damage); cards scale both on top. A wall rises for WallRiseMs
+    // before it stands (a warning, then it shoulders its footprint clear). A skill keeps CreationLiveCap live walls or traps per
+    // copy. A spring trap launches whom it catches TrapLaunchCm over TrapLaunchMs along its set direction. A dash run into an
+    // enemy wall strikes it once for DashWallStrikeADRatioBp of the dasher's AD.
+    UPROPERTY() int64 WallReboundBp = 0;
+    UPROPERTY() int64 BodyCarryBp = 0;
+    UPROPERTY() int64 WallRiseMs = 0;
+    UPROPERTY() int32 CreationLiveCap = 0;
+    UPROPERTY() FLDDemoRational TrapLaunchCm;
+    UPROPERTY() int64 TrapLaunchMs = 0;
+    UPROPERTY() int64 DashWallStrikeADRatioBp = 0;
 };
 
 USTRUCT()

@@ -608,8 +608,9 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     case ELDObservedProjectileLook::Road:
     case ELDObservedProjectileLook::BagWall:
     case ELDObservedProjectileLook::CordonTape:
+        // A rising wall or a line being laid warns where it will stand (Mechanics phase 2); a road never does.
         if(Projectile.LengthCm<=0 || Projectile.RadiusCm<=0 || Projectile.InnerRadiusCm!=0
-            || Projectile.AngleDegrees!=0 || Projectile.WarningRemainingMs!=0)
+            || Projectile.AngleDegrees!=0 || (Projectile.Look==ELDObservedProjectileLook::Road && Projectile.WarningRemainingMs!=0))
         {return FailObservation(Error,TEXT("A road needs its walked length and half-width, without a landing warning."));}
         break;
     case ELDObservedProjectileLook::SkillProjectile:

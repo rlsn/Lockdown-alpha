@@ -25,9 +25,15 @@ namespace LDDashCurve
     LOCKDOWN_API double ReleaseFraction(double DistanceCm, double DurationSeconds, double MoveSpeedCmPerSec);
     // The shortest share of a curve a source may run: a push stopped by a wall right in front of it runs the first sliver.
     inline constexpr double MinCurveFraction = .01;
-    // The normalized time at which BlendedProgress(t, StartRatio) reaches Share (clamped to [0, 1]): where a push along the
-    // whole curve meets a wall at Share of its distance, still moving.
-    LOCKDOWN_API double TimeAtProgress(double Share, double StartRatio);
+    // Mechanics phase 2 "快出、硬停" (PO-approved 2026-12-20): a push leaves as fast as BlendedProgress (StartRatio x 3 x the mean)
+    // but still runs at KnockEndSpeedRatio x its mean speed at its end and stops there, instead of crawling through a near
+    // motionless tail its window still locked. The same distance in the same time; the cubic (Hermite) progress with those end
+    // speeds never runs backwards for StartRatio in [0, 1].
+    inline constexpr double KnockEndSpeedRatio = .6;
+    LOCKDOWN_API double KnockProgress(double NormalizedTime, double StartRatio);
+    // The normalized time at which BlendedProgress(t, StartRatio) (bHardStop: KnockProgress) reaches Share (clamped to [0, 1]):
+    // where a push along the whole curve meets a wall at Share of its distance, still moving.
+    LOCKDOWN_API double TimeAtProgress(double Share, double StartRatio, bool bHardStop = false);
 }
 
 USTRUCT()
@@ -44,10 +50,17 @@ struct LOCKDOWN_API FLDRootMotionSource_EaseOutDash : public FRootMotionSource_C
     // The share of the curve the source runs (LDDashCurve::ReleaseFraction; 1 for a push): its duration is that share of the
     // curve's, and the curve up to there is scaled to the whole distance.
     UPROPERTY() float EndFraction = 1.f;
+    // A push runs the hard-stop curve (LDDashCurve::KnockProgress); a voluntary dash the ease-out one.
+    UPROPERTY() bool bHardStop = false;
+    double Curve(double NormalizedTime) const
+    {
+        return bHardStop ? LDDashCurve::KnockProgress(NormalizedTime, StartSpeedRatio)
+            : LDDashCurve::BlendedProgress(NormalizedTime, StartSpeedRatio);
+    }
     double Progress(double NormalizedTime) const
     {
         const double End = FMath::Clamp(double(EndFraction), LDDashCurve::MinCurveFraction, 1.);
-        return LDDashCurve::BlendedProgress(NormalizedTime * End, StartSpeedRatio) / LDDashCurve::BlendedProgress(End, StartSpeedRatio);
+        return Curve(NormalizedTime * End) / Curve(End);
     }
 
     virtual FRootMotionSource* Clone() const override;

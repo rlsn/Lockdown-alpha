@@ -1484,6 +1484,24 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     Hit.SourceAPP2=Final.APP2;
     if (!SnapshotOnHit(Body,10000,Hit,Error)) { return false; }
     const int64 Now=Mode->GetAuthorityNowMs();
+    // Mechanics phase 2 (PO-approved 2026-12-20): a melee basic swung at a body behind an enemy wall strikes the wall instead
+    // (a flying basic meets it as any flight does).
+    {
+        TArray<FLDPassiveEffectRef> WallFlights;
+        if (Body.Victim.Kind==ELDVictimKind::Contender
+            && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::BasicProjectile,{ELDCombatSourceKind::Basic,NAME_None},WallFlights,Error))
+        { return false; }
+        ALDCharacter* Swung=nullptr;
+        FindBody(Action.TargetBody,&Swung);
+        const int32 WallIndex=WallFlights.IsEmpty() && Swung ? EnemyWallNear(Body.Victim.EntityId,FootOf(Actor),FootOf(*Swung),0.) : INDEX_NONE;
+        if (WallIndex!=INDEX_NONE && WallShields(FootOf(Actor),FootOf(*Swung)))
+        {
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_WALL_STRUCK t=%lld by=%s wall=%s kind=basic"),Now,*LDLog::Id(Body.Victim.EntityId),
+                *LDLog::Id(Bags[WallIndex].Payload.SourceEntity));
+            DamageBag(Bags[WallIndex],Hit,Now);
+            return true;
+        }
+    }
     // Auto-empower: an empowered punch pays at its release on a bar holding the cost (else it lands as the ordinary step it
     // would have been); it lands as a third step without moving the combo.
     int32 EmpowerSerial=0;
@@ -2482,7 +2500,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             ++Body.StateRevision;
             break;
         case ELDDemoEffectOp::EscortBag:
-            if (!PlaceEscortBag(Body,Source,Effect,EffectId,Now,Error)) { return false; }
+            if (!PlaceEscortBag(Body,Source,Effect,EffectId,Now,Error,DeliveryAction.Direction,
+                CastLedger->LineAlong)) { return false; }
             break;
         case ELDDemoEffectOp::Leap:
         {
@@ -2878,6 +2897,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
         }
         Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+        Projectile.PierceAtLaunch=Projectile.PierceRemaining;
         Projectile.bCarry=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileCarry)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;

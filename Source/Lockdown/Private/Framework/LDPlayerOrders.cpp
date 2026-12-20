@@ -600,7 +600,11 @@ double ALDPlayerController::LineAimLengthCm(ELDCombatEntry Entry) const
     double Wall=0., Tape=0.;
     const ELDDemoTargetMode Mode=ReadLineLengths(Entry,Wall,Tape);
     if (Mode!=ELDDemoTargetMode::GroundPoint && Mode!=ELDDemoTargetMode::Unit) { return 0.; }
-    return FMath::Max(Wall,Tape);
+    // Mechanics phase 2: a spring trap's launch and a standing board's face are set by the same drag.
+    const bool bCurrentView=CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life;
+    const FLDCombatEntryView* View=bCurrentView?LDPlayerOrdersDetail::FindEntry(CombatView,Entry):nullptr;
+    const double Placed=View ? double(FMath::Max(View->TrapLaunchCm,View->BoardWidthCm)) : 0.;
+    return FMath::Max(FMath::Max(Wall,Tape),Placed);
 }
 
 ELDDemoTargetMode ALDPlayerController::ReadLineLengths(ELDCombatEntry Entry, double& OutWallCm, double& OutTapeCm) const

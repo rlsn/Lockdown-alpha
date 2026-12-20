@@ -1347,7 +1347,7 @@ void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FL
             Mark.Kind=LDAimDecal::EKind::Cone;Mark.At=Centre;Mark.Along=FVector(FMath::Cos(Heading),FMath::Sin(Heading),0.);
             Mark.HalfAngleDeg=Effect.AngleDegrees*.5f;
         }
-        else if(Effect.Look==ELook::LineWarning||Effect.Look==ELook::Road||Effect.Look==ELook::CordonTape)
+        else if(Effect.Look==ELook::LineWarning||Effect.Look==ELook::Road||Effect.Look==ELook::CordonTape||Effect.Look==ELook::BagWall)
         {
             const double Heading=FMath::DegreesToRadians(double(Effect.Heading)*360./65536.);
             const FVector Forward(FMath::Cos(Heading),FMath::Sin(Heading),0.);
@@ -1356,6 +1356,8 @@ void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FL
             Mark.At=Effect.Look==ELook::LineWarning?Centre:Centre-Forward*(Effect.LengthCm*.5);
             Mark.Along=Forward;
             Mark.LengthCm=Effect.LengthCm;
+            // Mechanics phase 2: a rising wall's footprint as wide as the strip it shoulders bodies out of.
+            if(Effect.Look==ELook::BagWall){Mark.RadiusCm=Effect.RadiusCm+35.f;}
             if(Effect.Look==ELook::CordonTape&&Effect.Creation==uint8(LDObservation::CreationLinkLine)&&!LDMechanicFeel::Legacy())
             {
                 // The own colour reads the mark's element first (no element: white), so the link drops it and carries violet.
@@ -1368,6 +1370,20 @@ void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FL
         // Another's landing or cone shows only while its centre (a cone's apex) is in sight.
         if(!Effect.bOwn&&Mark.Kind!=LDAimDecal::EKind::Corridor&&!InSight(Mark.At)){continue;}
         Out.Add(Mark);
+    }
+    // Mechanics phase 2: the owner's armed spring traps show which way each throws (a faint arrow its own colour); others see
+    // only the plate.
+    for(const FLDObservedProjectileView& Projectile:Frame->Projectiles)
+    {
+        if(!Projectile.bOwn||(Projectile.Look!=ELook::FlyerArmed&&Projectile.Look!=ELook::FlyerArming)||LDMechanicFeel::Legacy()){continue;}
+        const double Heading=FMath::DegreesToRadians(double(Projectile.Heading)*360./65536.);
+        LDAimDecal::FMark Arrow;Arrow.Kind=LDAimDecal::EKind::Corridor;Arrow.At=FVector(Projectile.PositionCm)+FVector(0,0,3);
+        Arrow.Along=FVector(FMath::Cos(Heading),FMath::Sin(Heading),0.);Arrow.RadiusCm=14.f;Arrow.LengthCm=150.f;Arrow.Strength=.9f;Arrow.Fill=.22f;
+        // An element's own colour; without one the own creation blue (white is lost on the pale street).
+        const uint8 TrapElement=LDObservation::MainElementOf(Projectile.Elements);
+        Arrow.Ink=(TrapElement!=0?LDHudNext::OwnSkillInk(TrapElement):FLinearColor(.16f,.58f,1.f)).CopyWithNewOpacity(.9f);
+        Arrow.Element=TrapElement!=0?int8(TrapElement<6?TrapElement:0):int8(-1);
+        Out.Add(Arrow);
     }
     // A fanned throw's landings (天女散花) in flight: the one in the middle of them is the main landing, the others are drawn as
     // its fanned secondaries, as the aim drew them (dimmer, no pack effects).

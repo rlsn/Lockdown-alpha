@@ -530,7 +530,7 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
                 { return Other.CreatedSerial==End.Serial && Other.bStake && Other.Payload.CastLedger
                     && Other.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine); })) { continue; }
             const FGuid Pair=FGuid::Combine(StakeId,End.Id);
-            Out.Add({FGuid::Combine(End.Owner,Pair),Stake.CentreCm,End.At,Stake.Payload.CastLedger,Stake.Payload.SourceBody});
+            Out.Add({FGuid::Combine(End.Owner,Pair),Stake.CentreCm,End.At,Stake.Payload.CastLedger,Stake.Payload.SourceBody,Stake.PlacedAtMs});
         }
         if (!bHasOther)
         {
@@ -540,7 +540,7 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
             {
                 const FGuid Pair=FGuid::Combine(StakeId,Stake.Payload.SourceEntity);
                 Out.Add({FGuid::Combine(Stake.Payload.SourceEntity,Pair),Stake.CentreCm,FootOf(*OwnerActor),
-                    Stake.Payload.CastLedger,Stake.Payload.SourceBody});
+                    Stake.Payload.CastLedger,Stake.Payload.SourceBody,Stake.PlacedAtMs});
             }
         }
     }

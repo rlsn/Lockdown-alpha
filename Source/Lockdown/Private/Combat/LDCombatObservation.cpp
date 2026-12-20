@@ -439,13 +439,18 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
     const auto* Mode=Authority();
     if (!Mode) { Error=TEXT("Observed skill effects require the current match."); return false; }
     const int64 NowMs=Mode->GetAuthorityNowMs();
+    // Mechanics phase 2: a wall's rise, and a tape or link line's first moments, warn everyone where it stands.
+    const FLDDemoContentSnapshot* LayContent=Catalog();
+    const int64 LayWarnMs=LayContent ? FMath::Max<int64>(LayContent->Get().Parameters.Grammar.WallRiseMs,0) : 0;
+    const auto WarnLeft=[NowMs](int64 UntilMs) { return UntilMs>NowMs ? uint32(FMath::Min<int64>(UntilMs-NowMs,MAX_uint32)) : uint32(0); };
     for (const auto& Ground : GroundEffects)
     {
         FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
         Fact.Key=Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId;
         Fact.SourceEntity=Ground.Payload.SourceEntity;
         Fact.PositionCm=Ground.CentreCm;
-        Fact.Heading=FVector2D(1,0);
+        // A spring trap faces the way it launches.
+        Fact.Heading=Ground.bTrap && !Ground.LaunchDir.IsNearlyZero() ? FVector2D(Ground.LaunchDir.X,Ground.LaunchDir.Y).GetSafeNormal() : FVector2D(1,0);
         Fact.Look=Ground.bTrap
             ? (Ground.bTriggered && NowMs<Ground.ReadyAtMs ? ELDObservedProjectileLook::FlyerArming : ELDObservedProjectileLook::FlyerArmed)
             : Ground.Origin==ELDCombatGroundOrigin::Impact
@@ -523,13 +528,17 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             Fact.Heading=FVector2D(Bag.Along.X,Bag.Along.Y).GetSafeNormal();
             Fact.Look=ELDObservedProjectileLook::BagWall;
             Fact.LengthCm=float((Bag.HalfLengthCm+Bag.BodyRadiusCm)*2.);
+            if (!Bag.bRisen) { Fact.WarningRemainingMs=WarnLeft(Bag.RiseUntilMs); }
             continue;
         }
-        Fact.Heading=FVector2D(1,0);
+        // A standing board faces along its face line.
+        Fact.Heading=Bag.bEscort ? FVector2D(Bag.Along.X,Bag.Along.Y).GetSafeNormal() : FVector2D(1,0);
+        if (Fact.Heading.IsNearlyZero()) { Fact.Heading=FVector2D(1,0); }
         Fact.Look=ELDObservedProjectileLook::Bag;
     }
     // Tapes and link lines are public lines a crossing body trips; a tape carries its release's elements.
-    const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B, uint8 Elements, uint8 Kind)
+    const auto AddLine=[&Out,&WarnLeft,LayWarnMs](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B, uint8 Elements,
+        uint8 Kind, int64 LaidAtMs)
     {
         const FVector Span=B-A;
         FLDObservedProjectileFact& Line=Out.AddDefaulted_GetRef();
@@ -542,16 +551,18 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Line.RadiusCm=TripLineHalfWidthCm;
         Line.Elements=Elements;
         Line.Creation=Kind;
+        Line.WarningRemainingMs=LaidAtMs>0 ? WarnLeft(LaidAtMs+LayWarnMs) : 0;
     };
     for (const FLDCombatTape& Tape : Tapes)
     {
         if (Tape.EndMs<=NowMs || FVector::Dist2D(Tape.A,Tape.B)<1.) { continue; }
         const uint8 Elements=Tape.CastLedger && Tape.CastLedger->SourcePayload ? ElementsOfHit(*Tape.CastLedger->SourcePayload) : 0;
-        AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B,Elements,LDObservation::CreationTape);
+        AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B,Elements,LDObservation::CreationTape,Tape.LaidAtMs);
     }
     TArray<FLDCombatLinkSegment> Links;
     LinkSegments(Links);
-    for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B,0,LDObservation::CreationLinkLine); }
+    for (const FLDCombatLinkSegment& Link : Links)
+    { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B,0,LDObservation::CreationLinkLine,Link.SinceMs); }
     // Shield shard bursts, and bags and traps going off.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {

@@ -15,7 +15,7 @@ craft_e_directional + build_mine + card_crowd_hit
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=715,Denominator=8),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=4100 cooldown=9000 windup=350 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=49450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
 craft_e_directional + build_recoil + card_crowd_hit
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=715,Denominator=8),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=4100 cooldown=9000 windup=350 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -56,7 +56,7 @@ craft_e_directional + build_mine + card_long_reach
   target (Mode=DirectionProjectile,RangeCm=(Numerator=1040),ProjectileRadiusCm=(Numerator=143,Denominator=2),ProjectileSpeedCmPerSec=(Numerator=64000000,Denominator=10000))
   cost=4100 cooldown=9000 windup=350 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=46450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
 craft_e_directional + build_recoil + card_long_reach
   target (Mode=DirectionProjectile,RangeCm=(Numerator=1040),ProjectileRadiusCm=(Numerator=143,Denominator=2),ProjectileSpeedCmPerSec=(Numerator=64000000,Denominator=10000))
   cost=4100 cooldown=9000 windup=350 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -99,7 +99,7 @@ craft_e_directional + build_mine + build_soak
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=3289,Denominator=40),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=4300 cooldown=9000 windup=350 package=10000 dash=10000 cd=10000 area=14950 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=49450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_e_directional + build_recoil + build_soak
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=3289,Denominator=40),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -145,7 +145,7 @@ craft_e_directional + build_mine + build_bulk
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=4147,Denominator=40),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=3500 cooldown=9000 windup=450 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=47450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
 craft_e_directional + build_recoil + build_bulk
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=4147,Denominator=40),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=3500 cooldown=9000 windup=350 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -188,7 +188,7 @@ craft_e_directional + build_mine + build_turf
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=143,Denominator=2),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=3500 cooldown=11000 windup=350 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=48210)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_e_directional + build_recoil + build_turf
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=143,Denominator=2),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -236,7 +236,7 @@ craft_e_directional + build_mine + build_charge
   target (Mode=DirectionProjectile,RangeCm=(Numerator=14400000,Denominator=10000),ProjectileRadiusCm=(Numerator=1287,Denominator=10),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=3500 cooldown=10000 windup=1550 package=10000 dash=10000 cd=10000 area=23400 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=47450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_e_directional + build_recoil + build_charge
   target (Mode=DirectionProjectile,RangeCm=(Numerator=14400000,Denominator=10000),ProjectileRadiusCm=(Numerator=1287,Denominator=10),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -285,7 +285,7 @@ craft_e_ground + build_mine + card_crowd_hit
   cost=4100 cooldown=9000 windup=450 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=715,Denominator=2),RadiusCm=(Numerator=715,Denominator=2))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
 craft_e_ground + build_recoil + card_crowd_hit
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
   cost=4100 cooldown=9000 windup=450 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -339,7 +339,7 @@ craft_e_ground + build_mine + card_long_reach
   cost=4100 cooldown=9000 windup=450 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=286),RadiusCm=(Numerator=286))
   effect (Opcode=1,BaseP2=39544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
 craft_e_ground + build_recoil + card_long_reach
   target (Mode=GroundPoint,RangeCm=(Numerator=845))
   cost=4100 cooldown=9000 windup=450 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -395,7 +395,7 @@ craft_e_ground + build_mine + build_soak
   cost=4300 cooldown=9000 windup=450 package=10000 dash=10000 cd=10000 area=14950 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=3289,Denominator=10),RadiusCm=(Numerator=3289,Denominator=10))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_e_ground + build_recoil + build_soak
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
@@ -455,7 +455,7 @@ craft_e_ground + build_mine + build_bulk
   cost=3500 cooldown=9000 windup=500 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=4147,Denominator=10),RadiusCm=(Numerator=4147,Denominator=10))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
 craft_e_ground + build_recoil + build_bulk
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
   cost=3500 cooldown=9000 windup=450 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -511,7 +511,7 @@ craft_e_ground + build_mine + build_turf
   cost=3500 cooldown=11000 windup=450 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=286),RadiusCm=(Numerator=286))
   effect (Opcode=1,BaseP2=41304)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_e_ground + build_recoil + build_turf
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
@@ -573,7 +573,7 @@ craft_e_ground + build_mine + build_charge
   cost=3500 cooldown=10000 windup=1600 package=10000 dash=10000 cd=10000 area=23400 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=2574,Denominator=5),RadiusCm=(Numerator=2574,Denominator=5))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_e_ground + build_recoil + build_charge
   target (Mode=GroundPoint,RangeCm=(Numerator=11700000,Denominator=10000))
@@ -633,7 +633,7 @@ craft_e_self + build_mine + card_crowd_hit
   cost=4100 cooldown=10600 windup=450 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=975,Denominator=2))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
 craft_e_self + build_recoil + card_crowd_hit
   target ()
   cost=4100 cooldown=10600 windup=450 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -681,7 +681,7 @@ craft_e_self + build_mine + card_long_reach
   cost=4100 cooldown=10600 windup=450 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=390))
   effect (Opcode=1,BaseP2=39544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
 craft_e_self + build_recoil + card_long_reach
   target ()
   cost=4100 cooldown=10600 windup=450 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -731,7 +731,7 @@ craft_e_self + build_mine + build_soak
   cost=4300 cooldown=10600 windup=450 package=10000 dash=10000 cd=10000 area=14950 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=897,Denominator=2))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_e_self + build_recoil + build_soak
   target ()
@@ -784,7 +784,7 @@ craft_e_self + build_mine + build_bulk
   cost=3500 cooldown=10600 windup=450 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=1131,Denominator=2))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
 craft_e_self + build_recoil + build_bulk
   target ()
   cost=3500 cooldown=10600 windup=450 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -834,7 +834,7 @@ craft_e_self + build_mine + build_turf
   cost=3500 cooldown=12600 windup=450 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=390))
   effect (Opcode=1,BaseP2=41304)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_e_self + build_recoil + build_turf
   target ()
@@ -889,7 +889,7 @@ craft_e_self + build_mine + build_charge
   cost=3500 cooldown=11600 windup=1500 package=10000 dash=10000 cd=10000 area=23400 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=702))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_e_self + build_recoil + build_charge
   target ()
@@ -939,7 +939,7 @@ craft_e_targeted + build_mine + card_crowd_hit
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=4800 cooldown=10600 windup=500 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=38587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=325,Denominator=2),RadiusCm=(Numerator=585,Denominator=2),Count=1,SecondaryRatioBp=6000)
 craft_e_targeted + build_recoil + card_crowd_hit
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=4800 cooldown=10600 windup=500 package=10000 dash=10000 cd=10000 area=16250 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -985,7 +985,7 @@ craft_e_targeted + build_mine + card_long_reach
   target (Mode=Unit,RangeCm=(Numerator=546))
   cost=4800 cooldown=10600 windup=500 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=35587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
 craft_e_targeted + build_recoil + card_long_reach
   target (Mode=Unit,RangeCm=(Numerator=546))
   cost=4800 cooldown=10600 windup=500 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1033,7 +1033,7 @@ craft_e_targeted + build_mine + build_soak
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=5000 cooldown=10600 windup=500 package=10000 dash=10000 cd=10000 area=14950 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=38587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=299,Denominator=2),RadiusCm=(Numerator=2691,Denominator=10),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_e_targeted + build_recoil + build_soak
   target (Mode=Unit,RangeCm=(Numerator=420))
@@ -1085,7 +1085,7 @@ craft_e_targeted + build_mine + build_bulk
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=4200 cooldown=10600 windup=500 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=36587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=377,Denominator=2),RadiusCm=(Numerator=3393,Denominator=10),Count=1,SecondaryRatioBp=6000)
 craft_e_targeted + build_recoil + build_bulk
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=4200 cooldown=10600 windup=500 package=10000 dash=10000 cd=10000 area=18850 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1133,7 +1133,7 @@ craft_e_targeted + build_mine + build_turf
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=4200 cooldown=12600 windup=500 package=10000 dash=10000 cd=10000 area=13000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=37347)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=130),RadiusCm=(Numerator=234),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_e_targeted + build_recoil + build_turf
   target (Mode=Unit,RangeCm=(Numerator=420))
@@ -1187,7 +1187,7 @@ craft_e_targeted + build_mine + build_charge
   target (Mode=Unit,RangeCm=(Numerator=7560000,Denominator=10000))
   cost=4200 cooldown=11600 windup=1500 package=10000 dash=10000 cd=10000 area=23400 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=36587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=234),RadiusCm=(Numerator=2106,Denominator=5),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_e_targeted + build_recoil + build_charge
   target (Mode=Unit,RangeCm=(Numerator=7560000,Denominator=10000))
@@ -1239,7 +1239,7 @@ craft_q_directional + build_mine + card_crowd_hit
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=275,Denominator=4),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2600 cooldown=5000 windup=320 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=49450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_q_directional + build_recoil + card_crowd_hit
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=275,Denominator=4),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2600 cooldown=5000 windup=170 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1280,7 +1280,7 @@ craft_q_directional + build_mine + card_long_reach
   target (Mode=DirectionProjectile,RangeCm=(Numerator=1040),ProjectileRadiusCm=(Numerator=55),ProjectileSpeedCmPerSec=(Numerator=64000000,Denominator=10000))
   cost=2600 cooldown=5000 windup=320 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=46450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_q_directional + build_recoil + card_long_reach
   target (Mode=DirectionProjectile,RangeCm=(Numerator=1040),ProjectileRadiusCm=(Numerator=55),ProjectileSpeedCmPerSec=(Numerator=64000000,Denominator=10000))
   cost=2600 cooldown=5000 windup=170 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1323,7 +1323,7 @@ craft_q_directional + build_mine + build_soak
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=253,Denominator=4),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2800 cooldown=5000 windup=320 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=49450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_q_directional + build_recoil + build_soak
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=253,Denominator=4),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -1369,7 +1369,7 @@ craft_q_directional + build_mine + build_bulk
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=319,Denominator=4),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2000 cooldown=5000 windup=420 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=47450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_q_directional + build_recoil + build_bulk
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=319,Denominator=4),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2000 cooldown=5000 windup=270 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1412,7 +1412,7 @@ craft_q_directional + build_mine + build_turf
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=55),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2000 cooldown=7000 windup=320 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=48210)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_q_directional + build_recoil + build_turf
   target (Mode=DirectionProjectile,RangeCm=(Numerator=800),ProjectileRadiusCm=(Numerator=55),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -1460,7 +1460,7 @@ craft_q_directional + build_mine + build_charge
   target (Mode=DirectionProjectile,RangeCm=(Numerator=14400000,Denominator=10000),ProjectileRadiusCm=(Numerator=99),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2000 cooldown=6000 windup=1520 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=47450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_q_directional + build_recoil + build_charge
   target (Mode=DirectionProjectile,RangeCm=(Numerator=14400000,Denominator=10000),ProjectileRadiusCm=(Numerator=99),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -1509,7 +1509,7 @@ craft_q_ground + build_mine + card_crowd_hit
   cost=2600 cooldown=5000 windup=362 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=275),RadiusCm=(Numerator=275))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_q_ground + build_recoil + card_crowd_hit
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
   cost=2600 cooldown=5000 windup=212 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1563,7 +1563,7 @@ craft_q_ground + build_mine + card_long_reach
   cost=2600 cooldown=5000 windup=362 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=220),RadiusCm=(Numerator=220))
   effect (Opcode=1,BaseP2=39544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_q_ground + build_recoil + card_long_reach
   target (Mode=GroundPoint,RangeCm=(Numerator=845))
   cost=2600 cooldown=5000 windup=212 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1619,7 +1619,7 @@ craft_q_ground + build_mine + build_soak
   cost=2800 cooldown=5000 windup=362 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=253),RadiusCm=(Numerator=253))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_q_ground + build_recoil + build_soak
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
@@ -1679,7 +1679,7 @@ craft_q_ground + build_mine + build_bulk
   cost=2000 cooldown=5000 windup=462 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=319),RadiusCm=(Numerator=319))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_q_ground + build_recoil + build_bulk
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
   cost=2000 cooldown=5000 windup=312 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1735,7 +1735,7 @@ craft_q_ground + build_mine + build_turf
   cost=2000 cooldown=7000 windup=362 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=220),RadiusCm=(Numerator=220))
   effect (Opcode=1,BaseP2=41304)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_q_ground + build_recoil + build_turf
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
@@ -1797,7 +1797,7 @@ craft_q_ground + build_mine + build_charge
   cost=2000 cooldown=6000 windup=1562 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=396),RadiusCm=(Numerator=396))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_q_ground + build_recoil + build_charge
   target (Mode=GroundPoint,RangeCm=(Numerator=11700000,Denominator=10000))
@@ -1857,7 +1857,7 @@ craft_q_self + build_mine + card_crowd_hit
   cost=2600 cooldown=5800 windup=277 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=375))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_q_self + build_recoil + card_crowd_hit
   target ()
   cost=2600 cooldown=5800 windup=127 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1905,7 +1905,7 @@ craft_q_self + build_mine + card_long_reach
   cost=2600 cooldown=5800 windup=277 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=300))
   effect (Opcode=1,BaseP2=39544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_q_self + build_recoil + card_long_reach
   target ()
   cost=2600 cooldown=5800 windup=127 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1955,7 +1955,7 @@ craft_q_self + build_mine + build_soak
   cost=2800 cooldown=5800 windup=277 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=345))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_q_self + build_recoil + build_soak
   target ()
@@ -2008,7 +2008,7 @@ craft_q_self + build_mine + build_bulk
   cost=2000 cooldown=5800 windup=377 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=435))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_q_self + build_recoil + build_bulk
   target ()
   cost=2000 cooldown=5800 windup=227 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2058,7 +2058,7 @@ craft_q_self + build_mine + build_turf
   cost=2000 cooldown=7800 windup=277 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=300))
   effect (Opcode=1,BaseP2=41304)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_q_self + build_recoil + build_turf
   target ()
@@ -2113,7 +2113,7 @@ craft_q_self + build_mine + build_charge
   cost=2000 cooldown=6800 windup=1477 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=540))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_q_self + build_recoil + build_charge
   target ()
@@ -2163,7 +2163,7 @@ craft_q_targeted + build_mine + card_crowd_hit
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=3000 cooldown=5800 windup=277 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=38587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_q_targeted + build_recoil + card_crowd_hit
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=3000 cooldown=5800 windup=127 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2209,7 +2209,7 @@ craft_q_targeted + build_mine + card_long_reach
   target (Mode=Unit,RangeCm=(Numerator=546))
   cost=3000 cooldown=5800 windup=277 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=35587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_q_targeted + build_recoil + card_long_reach
   target (Mode=Unit,RangeCm=(Numerator=546))
   cost=3000 cooldown=5800 windup=127 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2257,7 +2257,7 @@ craft_q_targeted + build_mine + build_soak
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=3200 cooldown=5800 windup=277 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=38587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_q_targeted + build_recoil + build_soak
   target (Mode=Unit,RangeCm=(Numerator=420))
@@ -2309,7 +2309,7 @@ craft_q_targeted + build_mine + build_bulk
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=2400 cooldown=5800 windup=377 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=36587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_q_targeted + build_recoil + build_bulk
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=2400 cooldown=5800 windup=227 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2357,7 +2357,7 @@ craft_q_targeted + build_mine + build_turf
   target (Mode=Unit,RangeCm=(Numerator=420))
   cost=2400 cooldown=7800 windup=277 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=37347)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_q_targeted + build_recoil + build_turf
   target (Mode=Unit,RangeCm=(Numerator=420))
@@ -2411,7 +2411,7 @@ craft_q_targeted + build_mine + build_charge
   target (Mode=Unit,RangeCm=(Numerator=7560000,Denominator=10000))
   cost=2400 cooldown=6800 windup=1477 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=36587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_q_targeted + build_recoil + build_charge
   target (Mode=Unit,RangeCm=(Numerator=7560000,Denominator=10000))
@@ -2463,7 +2463,7 @@ craft_w_directional + build_mine + card_crowd_hit
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=77),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=3100 cooldown=6500 windup=350 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=49450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_w_directional + build_recoil + card_crowd_hit
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=77),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=3100 cooldown=6500 windup=200 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2504,7 +2504,7 @@ craft_w_directional + build_mine + card_long_reach
   target (Mode=DirectionProjectile,RangeCm=(Numerator=5824,Denominator=5),ProjectileRadiusCm=(Numerator=308,Denominator=5),ProjectileSpeedCmPerSec=(Numerator=64000000,Denominator=10000))
   cost=3100 cooldown=6500 windup=350 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=46450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_w_directional + build_recoil + card_long_reach
   target (Mode=DirectionProjectile,RangeCm=(Numerator=5824,Denominator=5),ProjectileRadiusCm=(Numerator=308,Denominator=5),ProjectileSpeedCmPerSec=(Numerator=64000000,Denominator=10000))
   cost=3100 cooldown=6500 windup=200 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2547,7 +2547,7 @@ craft_w_directional + build_mine + build_soak
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=1771,Denominator=25),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=3300 cooldown=6500 windup=350 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=49450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_w_directional + build_recoil + build_soak
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=1771,Denominator=25),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -2593,7 +2593,7 @@ craft_w_directional + build_mine + build_bulk
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=2233,Denominator=25),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2500 cooldown=6500 windup=450 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=47450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_w_directional + build_recoil + build_bulk
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=2233,Denominator=25),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2500 cooldown=6500 windup=300 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2636,7 +2636,7 @@ craft_w_directional + build_mine + build_turf
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=308,Denominator=5),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2500 cooldown=8500 windup=350 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=48210)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_w_directional + build_recoil + build_turf
   target (Mode=DirectionProjectile,RangeCm=(Numerator=896),ProjectileRadiusCm=(Numerator=308,Denominator=5),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -2684,7 +2684,7 @@ craft_w_directional + build_mine + build_charge
   target (Mode=DirectionProjectile,RangeCm=(Numerator=16128000,Denominator=10000),ProjectileRadiusCm=(Numerator=2772,Denominator=25),ProjectileSpeedCmPerSec=(Numerator=4000))
   cost=2500 cooldown=7500 windup=1550 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=47450)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_w_directional + build_recoil + build_charge
   target (Mode=DirectionProjectile,RangeCm=(Numerator=16128000,Denominator=10000),ProjectileRadiusCm=(Numerator=2772,Denominator=25),ProjectileSpeedCmPerSec=(Numerator=4000))
@@ -2733,7 +2733,7 @@ craft_w_ground + build_mine + card_crowd_hit
   cost=3100 cooldown=6500 windup=400 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=308),RadiusCm=(Numerator=308))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_w_ground + build_recoil + card_crowd_hit
   target (Mode=GroundPoint,RangeCm=(Numerator=728))
   cost=3100 cooldown=6500 windup=250 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2787,7 +2787,7 @@ craft_w_ground + build_mine + card_long_reach
   cost=3100 cooldown=6500 windup=400 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=1232,Denominator=5),RadiusCm=(Numerator=1232,Denominator=5))
   effect (Opcode=1,BaseP2=39544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_w_ground + build_recoil + card_long_reach
   target (Mode=GroundPoint,RangeCm=(Numerator=4732,Denominator=5))
   cost=3100 cooldown=6500 windup=250 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2843,7 +2843,7 @@ craft_w_ground + build_mine + build_soak
   cost=3300 cooldown=6500 windup=400 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=7084,Denominator=25),RadiusCm=(Numerator=7084,Denominator=25))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_w_ground + build_recoil + build_soak
   target (Mode=GroundPoint,RangeCm=(Numerator=728))
@@ -2903,7 +2903,7 @@ craft_w_ground + build_mine + build_bulk
   cost=2500 cooldown=6500 windup=500 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=8932,Denominator=25),RadiusCm=(Numerator=8932,Denominator=25))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_w_ground + build_recoil + build_bulk
   target (Mode=GroundPoint,RangeCm=(Numerator=728))
   cost=2500 cooldown=6500 windup=350 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2959,7 +2959,7 @@ craft_w_ground + build_mine + build_turf
   cost=2500 cooldown=8500 windup=400 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=1232,Denominator=5),RadiusCm=(Numerator=1232,Denominator=5))
   effect (Opcode=1,BaseP2=41304)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_w_ground + build_recoil + build_turf
   target (Mode=GroundPoint,RangeCm=(Numerator=728))
@@ -3021,7 +3021,7 @@ craft_w_ground + build_mine + build_charge
   cost=2500 cooldown=7500 windup=1600 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=79,DelayMs=350,DistanceCm=(Numerator=11088,Denominator=25),RadiusCm=(Numerator=11088,Denominator=25))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_w_ground + build_recoil + build_charge
   target (Mode=GroundPoint,RangeCm=(Numerator=13104000,Denominator=10000))
@@ -3081,7 +3081,7 @@ craft_w_self + build_mine + card_crowd_hit
   cost=3100 cooldown=7600 windup=300 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=420))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_w_self + build_recoil + card_crowd_hit
   target ()
   cost=3100 cooldown=7600 windup=150 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -3129,7 +3129,7 @@ craft_w_self + build_mine + card_long_reach
   cost=3100 cooldown=7600 windup=300 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=336))
   effect (Opcode=1,BaseP2=39544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_w_self + build_recoil + card_long_reach
   target ()
   cost=3100 cooldown=7600 windup=150 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -3179,7 +3179,7 @@ craft_w_self + build_mine + build_soak
   cost=3300 cooldown=7600 windup=300 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=1932,Denominator=5))
   effect (Opcode=1,BaseP2=42544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_w_self + build_recoil + build_soak
   target ()
@@ -3232,7 +3232,7 @@ craft_w_self + build_mine + build_bulk
   cost=2500 cooldown=7600 windup=400 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=2436,Denominator=5))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_w_self + build_recoil + build_bulk
   target ()
   cost=2500 cooldown=7600 windup=250 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -3282,7 +3282,7 @@ craft_w_self + build_mine + build_turf
   cost=2500 cooldown=9600 windup=300 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=336))
   effect (Opcode=1,BaseP2=41304)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_w_self + build_recoil + build_turf
   target ()
@@ -3337,7 +3337,7 @@ craft_w_self + build_mine + build_charge
   cost=2500 cooldown=8600 windup=1500 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=14,RadiusCm=(Numerator=3024,Denominator=5))
   effect (Opcode=1,BaseP2=40544)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_w_self + build_recoil + build_charge
   target ()
@@ -3387,7 +3387,7 @@ craft_w_targeted + build_mine + card_crowd_hit
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
   cost=3600 cooldown=7600 windup=300 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=38587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=125),RadiusCm=(Numerator=225),Count=1,SecondaryRatioBp=6000)
 craft_w_targeted + build_recoil + card_crowd_hit
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
   cost=3600 cooldown=7600 windup=150 package=10000 dash=10000 cd=10000 area=12500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -3433,7 +3433,7 @@ craft_w_targeted + build_mine + card_long_reach
   target (Mode=Unit,RangeCm=(Numerator=15288,Denominator=25))
   cost=3600 cooldown=7600 windup=300 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=35587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
 craft_w_targeted + build_recoil + card_long_reach
   target (Mode=Unit,RangeCm=(Numerator=15288,Denominator=25))
   cost=3600 cooldown=7600 windup=150 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -3481,7 +3481,7 @@ craft_w_targeted + build_mine + build_soak
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
   cost=3800 cooldown=7600 windup=300 package=10000 dash=10000 cd=10000 area=11500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=38587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=115),RadiusCm=(Numerator=207),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=90)
 craft_w_targeted + build_recoil + build_soak
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
@@ -3533,7 +3533,7 @@ craft_w_targeted + build_mine + build_bulk
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
   cost=3000 cooldown=7600 windup=400 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=36587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=145),RadiusCm=(Numerator=261),Count=1,SecondaryRatioBp=6000)
 craft_w_targeted + build_recoil + build_bulk
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
   cost=3000 cooldown=7600 windup=250 package=10000 dash=10000 cd=10000 area=14500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -3581,7 +3581,7 @@ craft_w_targeted + build_mine + build_turf
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
   cost=3000 cooldown=9600 windup=300 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=37347)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=334,RatioBp=5000)
 craft_w_targeted + build_recoil + build_turf
   target (Mode=Unit,RangeCm=(Numerator=2352,Denominator=5))
@@ -3635,7 +3635,7 @@ craft_w_targeted + build_mine + build_charge
   target (Mode=Unit,RangeCm=(Numerator=42336000,Denominator=50000))
   cost=3000 cooldown=8600 windup=1500 package=10000 dash=10000 cd=10000 area=18000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=36587)
-  effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
+  effect (Opcode=81,DurationMs=8000,DelayMs=100,DistanceCm=(Numerator=180),RadiusCm=(Numerator=324),Count=1,SecondaryRatioBp=6000)
   effect (Opcode=324,RatioBp=8000,SecondaryRatioBp=4000)
 craft_w_targeted + build_recoil + build_charge
   target (Mode=Unit,RangeCm=(Numerator=42336000,Denominator=50000))

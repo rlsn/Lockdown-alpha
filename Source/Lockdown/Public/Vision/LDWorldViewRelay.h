@@ -404,6 +404,19 @@ private:
     // A wall's segments (body, straps and collision) and a tape's posts, each on the walkable ground under it, and the
     // elements it carries burning, dripping or crackling along it; again whenever it moves.
     void LayLine();
+    // Mechanics phase 2 creation props (the project's lockdown-creations pack): a wall's barrier modules, a tape's posts and
+    // tiled strip, a link line's tiled rope (PropArt the line, PropArtB the posts). Shape keeps a wall's collision.
+    UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> PropArt;
+    UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> PropArtB;
+    UInstancedStaticMeshComponent* PropPart(TObjectPtr<UInstancedStaticMeshComponent>& Part, UStaticMesh* Mesh);
+    void HidePropArt();
+    // The wall's visible body: its barrier modules when the pack is there, else its plain segments.
+    UInstancedStaticMeshComponent* WallBody() const;
+    bool bWallArt=false;
+    void LayStrings();
+    // A spring trap that went off: its sprung plate stands where it snapped for SpringShowSeconds.
+    static constexpr double SpringShowSeconds = .6;
+    double SpringStartSec=-1.;
     void LayElements(const TArray<FVector>& Feet, double TopCm, float WidthCm);
     void ReleaseGhost();
     FVector LaidAt=FVector(TNumericLimits<double>::Max());
@@ -436,7 +449,8 @@ private:
     // A wall rising and sinking (presentation only): RiseArt, a collision-free copy of its segments, climbs out of the ground
     // over RiseSeconds while the real segments (the blocker the local body predicts against) stand hidden but whole; a wall
     // ending of its own sinks for SinkSeconds with its collision already off.
-    static constexpr double RiseSeconds = .22;
+    // The authority's COMBAT.WallRiseSec (0.3 s): the rise the warning counts down.
+    static constexpr double RiseSeconds = .3;
     static constexpr double SinkSeconds = .3;
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> RiseArt;
     bool bRiseDue = false;

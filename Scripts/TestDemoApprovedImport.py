@@ -65,7 +65,8 @@ BUILD_FRAMES = {
     "build_guard": ("护身", "build", "modify"),
     "build_mend": ("回春", "build", "modify"),
     "build_leech": ("吸血", "build", "modify"),
-    "build_mine": ("地雷", "build", "modify"),
+    # Mechanics phase 2 (PO-approved design change 2026-12-20): the mine became the spring trap.
+    "build_mine": ("弹簧陷阱", "build", "modify"),
     "build_hook": ("钩索", "build", "modify"),
     "build_drain": ("夺劲", "build", "modify"),
     "build_blood_pact": ("血契", "build", "modify"),
@@ -536,6 +537,9 @@ class ApprovedDemoData(unittest.TestCase):
             # Review1-A: only a push or pull of at least 320 cm commits (decoupled from the 150 cm threat look).
             ("COMBAT.CommitDisplaceCm", "cm", "320"), ("COMBAT.PinMinRemainingCm", "cm", "80"), ("COMBAT.PinSec", "ms", ".25"), ("COMBAT.PinImpact", "points", "30"),
             ("COMBAT.PinImpactADRatio", "ratio", ".3"), ("COMBAT.PassivePushKeepFloor", "ratio", ".58"),
+            # Mechanics phase 2: the baseline wall rebound and body carry, a wall's rise, the spring trap launch, a dash on a wall.
+            ("COMBAT.WallReboundRatio", "ratio", ".2"), ("COMBAT.BodyCarryRatio", "ratio", ".25"), ("COMBAT.WallRiseSec", "ms", ".3"),
+            ("COMBAT.TrapLaunchCm", "cm", "200"), ("COMBAT.TrapLaunchSec", "ms", ".2"), ("COMBAT.DashWallStrikeADRatio", "ratio", "1"),
             # Phase 2E pre-input tails: a press inside a cooldown's last 0.2 s or a hard control's last 0.25 s waits and fires.
             ("COMBAT.PreInputCooldownTailSec", "ms", ".3"), ("COMBAT.PreInputControlTailSec", "ms", ".25"),
             ("COMBAT.ConductRatio", "ratio", "1.5"),
@@ -613,7 +617,7 @@ class ApprovedDemoData(unittest.TestCase):
             # Issue #287 spec §10-§11 (P6) counts.
             ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 2), ("OBJECTIVE.ArenaPoints", 3),
             ("OBJECTIVE.ArenaEntrantsPerPoint", 2),
-            ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("DAILY.GrowMaxStacks", 10), ("AFFIX.FridgePoints", 1),
+            ("DAILY.VoteCandidates", 3), ("COMBAT.CreationLiveCap", 3), ("DAILY.PinballBounceCount", 1), ("DAILY.GrowMaxStacks", 10), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2), ("EXPLORE.ColdLockerRewardXP", 550), ("EXPLORE.ColdLockerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),

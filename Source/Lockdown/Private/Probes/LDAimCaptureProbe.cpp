@@ -695,6 +695,16 @@ public:
         });
         Wait(1.,nullptr);
         Clip(TEXT("m03_knock_body"),22,[this,Push](ALDPlayerController& PC){Push(PC,MechOther.Get(),SelfOf(PC),MechDir,700.,450,7000);});
+        // 3b. Mechanics phase 2: the same crash with no card, the baseline carry (COMBAT.BodyCarryRatio) handing on its share.
+        Group=TEXT("knock_carry");
+        Wait(.2,[this](ALDPlayerController& PC)
+        {
+            PC.CancelArmedCombat();
+            if(!FindMemberPair(PC)){SkipCell(TEXT("no two camp members 1.5-5 m apart"));return;}
+            GoTo(PC,MechPoint+MechDir*350.+FVector::CrossProduct(MechDir,FVector::UpVector)*320.);
+        });
+        Wait(1.,nullptr);
+        Clip(TEXT("m03_knock_carry"),22,[this,Push](ALDPlayerController& PC){Push(PC,MechOther.Get(),SelfOf(PC),MechDir,700.,450,0);});
         // 4. A wall from the own Q: rising, standing (own bars), struck by a camp member, then running out.
         Group=TEXT("wall");
         Fresh();
@@ -817,7 +827,8 @@ public:
         {PC.CancelArmedCombat();Aim(PC,Feet(PC)+ScreenUp(PC)*300.+ScreenRight(PC)*250.);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();});
         // 8. A chain (传染) from the own E onto camp members, in each element (electric keeps its own arc).
         struct FInk{const TCHAR* Name;const TCHAR* Card;};
-        static const FInk Inks[]={{TEXT("plain"),nullptr},{TEXT("fire"),TEXT("build_blaze")},{TEXT("water"),TEXT("build_soak")},
+        // Water first: the later cells' blasts can leave a member dead, and water's link needs both alive.
+        static const FInk Inks[]={{TEXT("water"),TEXT("build_soak")},{TEXT("plain"),nullptr},{TEXT("fire"),TEXT("build_blaze")},
             {TEXT("shock"),TEXT("build_spark")},{TEXT("chill"),TEXT("build_frost")},{TEXT("rot"),TEXT("build_rot")}};
         for(const FInk& Ink:Inks)
         {
@@ -858,13 +869,32 @@ public:
         // 9. Flights: 弹弹乐 off a wall 4-9 m away, 回旋镖 out and back, an enemy flight sent back by the own board.
         Group=TEXT("flight_bounce");
         Fresh();
+        // E as the directional flight (an earlier cell may have left it locked or thrown: then it never flies, the cell's
+        // vanished bounce of Mechanics phase 1).
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetSkill,0,FName(TEXT("craft_e_directional")),2);});
         Card(TEXT("build_bouncy"),2);
-        Wait(.3,[this](ALDPlayerController& PC){if(!FindSpot(PC,400.,900.,true,true)){SkipCell(TEXT("no wall 4-9 m off with nobody in the way"));return;}GoTo(PC,MechPoint);});
+        // The wall inside E's 8 m reach less its 55 cm radius (a wall 8-9 m off was past the flight's end: the phase 1 cell's
+        // flight ran out before it ever met the wall).
+        Wait(.3,[this](ALDPlayerController& PC){if(!FindSpot(PC,350.,650.,true,true)){SkipCell(TEXT("no wall 3.5-6.5 m off with nobody in the way"));return;}GoTo(PC,MechPoint);});
         Wait(1.,nullptr);
         Clip(TEXT("m09_flight_bounce"),16,[this](ALDPlayerController& PC)
         {Aim(PC,Feet(PC)+MechDir*800.);PC.ActivateCombatEntry(ELDCombatEntry::E);PC.ConfirmArmedCombat();});
+        // 9b. Mechanics phase 2: a bouncy flight off the own wall (every wall turns it).
+        Group=TEXT("bounce_wall");
+        Fresh();
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetSkill,0,FName(TEXT("craft_e_directional")),2);});
+        Card(TEXT("build_wall"),0);
+        Card(TEXT("build_bouncy"),2);
+        Wait(.3,[this](ALDPlayerController& PC){if(!FindSpot(PC,0.,900.,false,true)){SkipCell(TEXT("no open run"));return;}GoTo(PC,MechPoint);});
+        Wait(1.,nullptr);
+        Wait(.6,[this](ALDPlayerController& PC)
+        {Aim(PC,Feet(PC)+MechDir*450.);PC.ActivateCombatEntry(ELDCombatEntry::Q);PC.ConfirmArmedCombat();});
+        Wait(.5,[](ALDPlayerController& PC){PC.CancelArmedCombat();});
+        Clip(TEXT("m13_bounce_wall"),18,[this](ALDPlayerController& PC)
+        {Aim(PC,Feet(PC)+MechDir.RotateAngleAxis(25.,FVector::UpVector)*800.);PC.ActivateCombatEntry(ELDCombatEntry::E);PC.ConfirmArmedCombat();});
         Group=TEXT("flight_return");
         Fresh();
+        Wait(.35,[](ALDPlayerController& PC){Dev(PC,ELDDevTestOp::SetSkill,0,FName(TEXT("craft_e_directional")),2);});
         Card(TEXT("build_boomerang"),2);
         Wait(.3,[this](ALDPlayerController& PC){if(!FindSpot(PC,0.,1100.,false)){SkipCell(TEXT("no open run"));return;}GoTo(PC,MechPoint);});
         Wait(1.,nullptr);

@@ -812,9 +812,27 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         { View.TapeLengthCm=FMath::Max(View.TapeLengthCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
         else if (Effect.GetOp()==ELDDemoEffectOp::Bag && Effect.ExtraDistanceCm.Numerator>0)
         {
-            View.WallLengthCm=FMath::Max(View.WallLengthCm,int32(FMath::RoundToDouble(
-                GrownBagOf(Effect,Geometry.GrowScale,Terms.WallLengthCap).WholeLengthCm())));
+            const FGrownBag Grown=GrownBagOf(Effect,Geometry.GrowScale,Terms.WallLengthCap);
+            View.WallLengthCm=FMath::Max(View.WallLengthCm,int32(FMath::RoundToDouble(Grown.WholeLengthCm())));
+            View.WallThickCm=FMath::Max(View.WallThickCm,int32(FMath::RoundToDouble(2.*Grown.BodyCm)));
         }
+        // The spring trap's catch (its blast radius, grown as the release lays it) and launch (COMBAT.TrapLaunchCm).
+        else if (Effect.GetOp()==ELDDemoEffectOp::ContactTrap)
+        {
+            View.TrapRadiusCm=FMath::Max(View.TrapRadiusCm,int32(FMath::RoundToDouble(Cm(Effect.RadiusCm)*Geometry.GrowScale)));
+            if (const FLDDemoContentSnapshot* TrapContent=Catalog())
+            { View.TrapLaunchCm=int32(FMath::RoundToDouble(Cm(TrapContent->Get().Parameters.Grammar.TrapLaunchCm))); }
+        }
+        else if (Effect.GetOp()==ELDDemoEffectOp::EscortBag)
+        {
+            View.BoardWidthCm=FMath::Max(View.BoardWidthCm,int32(FMath::RoundToDouble(2.*Cm(Effect.RadiusCm))));
+            View.BoardAheadCm=int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)));
+        }
+        else if (Effect.GetOp()==ELDDemoEffectOp::WallBounce)
+        { View.FlightBounces=uint8(FMath::Clamp(int32(View.FlightBounces)+Effect.Count,0,255)); }
+        else if (Effect.GetOp()==ELDDemoEffectOp::ProjectileReturn) { View.bFlightReturns=true; }
+        else if (Effect.GetOp()==ELDDemoEffectOp::Knockback)
+        { View.KnockCm=FMath::Max(View.KnockCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
         // The first fan row is the one the release spreads with (StartSkillDelivery's FindOp).
         else if (Effect.GetOp()==ELDDemoEffectOp::ProjectileFan && Target->Mode==ELDDemoTargetMode::GroundPoint && View.GroundFanCount==0)
         {
