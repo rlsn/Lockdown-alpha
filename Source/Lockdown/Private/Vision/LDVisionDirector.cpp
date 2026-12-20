@@ -13,6 +13,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Region/LDMapRegistry.h"
 #include "Region/LDMapGeometry.h"
+#include "Art/LDArtCatalog.h"
 #include "World/LDCampDirector.h"
 #include "World/LDBreakableProp.h"
 #include "World/LDFieldEcology.h"
@@ -976,15 +977,23 @@ ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const F
             const FVector2D At = FMath::Lerp(FVector2D(From), FVector2D(To), T);
             const FVector Next = Step == Steps ? To + FVector(0, 0, SampleHeightCm)
                 : FVector(At, GroundAt(At, FMath::Lerp(From.Z, To.Z, T)) + SampleHeightCm);
-            // A flight meets a building's wall (PO 2026-12-20): a terrain part standing over the line at eye height whose top
-            // is not walkable ground (a roof, not a platform, ramp or cliff top, which the line climbs). Sight keeps reading
-            // buildings as heights; only a flight stops at them.
-            if (bFlightEnds && bRegistry && Bounds.IsValid)
+            // A flight meets a building's wall (PO 2026-12-20): a static part the camera fades (LDFadeable: the map's
+            // buildings and trees) that is not see-through (NoViewBlock: the trees) and not ground, met on the line at eye
+            // height. Sight and a targeted skill's reach keep ignoring buildings; only a flight stops at them.
+            if (bFlightEnds)
             {
-                FHitResult Top;
-                if (LDNativeGround::Trace(*Native, Top, FVector(At, Bounds.Max.Z + 1.), FVector(At, Bounds.Min.Z - 1.), NativeTerrainQuery)
-                    && Top.ImpactPoint.Z > Next.Z && !Registry->IsTerrainFloor(Top.GetComponent()))
-                { return ELDSightResult::Blocked; }
+                FCollisionQueryParams WallQuery(SCENE_QUERY_STAT(LDFlightBuildingWall), false);
+                FHitResult Wall;
+                for (int32 Retry = 0; Retry < 16
+                    && Native->LineTraceSingleByObjectType(Wall, Previous, Next, FCollisionObjectQueryParams(ECC_WorldStatic), WallQuery); ++Retry)
+                {
+                    UPrimitiveComponent* Part = Wall.GetComponent();
+                    if (Part && Part->ComponentHasTag(ULDArtCatalog::FadeableTag) && !LDSceneTags::NoViewBlock(*Part)
+                        && !LDSceneTags::NoCollision(*Part) && !IsGround(Part))
+                    { return ELDSightResult::Blocked; }
+                    if (!Part) { break; }
+                    WallQuery.AddIgnoredComponent(Part);
+                }
             }
             FHitResult Hit;
             for (int32 Retry = 0; Retry < 16
