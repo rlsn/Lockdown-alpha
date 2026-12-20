@@ -1251,3 +1251,54 @@ bool FLDBuildPageClosedPreviewTest::RunTest(const FString& Parameters)
         Lazy->View().BatchPreviews>0&&SameFits(Lazy->View(),Eager->View(),true));
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDStorageModelReuseTest,"Lockdown.Rules.BuildPageStorageReuse",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDStorageModelReuseTest::RunTest(const FString& Parameters)
+{
+    // The storage keeps its model across HUD rebuilds of the same view, and every change it reads still reaches it: a new
+    // own view, a card read (MarkSeen) and a new match.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    LDTestApprovedDisplay::FScopedTable Table;if(!Table.RegisterApproved(*this,Content)){return false;}
+    FLDTestWorld Fixture(false,PageGameWorld());UWorld* World=Fixture.World;
+    if(!TestNotNull(TEXT("The storage fixture has a world"),World)){return false;}
+    ULDComponentStorage* Storage=NewObject<ULDComponentStorage>(World);
+    FLDProgressionView View=PageFixtureView(Content);
+    TSet<FName> Seen;
+    const auto Same=[&](const TCHAR* What)
+    {
+        const LDHUD::FStorageView Expected=LDHUD::CardStorage(View,&Content,&Seen);
+        const LDHUD::FStorageView& Got=Storage->Model();
+        bool bSame=Got.Stored.Num()==Expected.Stored.Num()&&Got.Fresh==Expected.Fresh&&Got.Installed==Expected.Installed&&Got.Capacity==Expected.Capacity;
+        for(int32 Index=0;bSame&&Index<Got.Stored.Num();++Index)
+        {
+            bSame=Got.Stored[Index].Card==Expected.Stored[Index].Card&&Got.Stored[Index].Keys==Expected.Stored[Index].Keys
+                &&Got.Stored[Index].Copies==Expected.Stored[Index].Copies&&Got.Stored[Index].bFresh==Expected.Stored[Index].bFresh;
+        }
+        TestTrue(What,bSame);
+    };
+    const auto Show=[&](uint32 Match){Storage->Present(&View,Match,LDProgression::EMatchStage::Rest,ELDLifePhase::Alive,&Content,true);};
+    Show(1);
+    if(!TestTrue(TEXT("The fixture stores fresh library cards"),Storage->Model().Fresh>0)){return false;}
+    Same(TEXT("The first view builds the model"));
+    Show(1);
+    Same(TEXT("The same view keeps the same model"));
+    const FName First=Storage->Model().Stored[0].Card;
+    Storage->MarkSeen(Storage->Model().Stored[0].Keys[0]);
+    for(const FName& Key:Storage->Model().Stored[0].Keys){Seen.Add(Key);}
+    Same(TEXT("A read card loses its badge"));
+    Show(1);
+    Same(TEXT("The same view after a read keeps the read badge"));
+    const int32 Library=View.Cards.IndexOfByPredicate([](const FLDCardInstanceView& Card){return !Card.IsInstalled();});
+    if(!TestTrue(TEXT("The fixture has a library card"),Library!=INDEX_NONE)){return false;}
+    View.Cards.RemoveAt(Library);++View.BuildRevision;
+    Show(1);
+    Same(TEXT("A changed own view rebuilds the model"));
+    View=PageFixtureView(Content);View.Generation=2;Seen.Reset();
+    Show(2);
+    Same(TEXT("A new match forgets the read badges"));
+    TestTrue(TEXT("The new match shows the first card fresh again"),Storage->Model().Stored.ContainsByPredicate(
+        [&](const LDHUD::FStoredView& Stored){return Stored.Card==First&&Stored.bFresh;}));
+    return true;
+}

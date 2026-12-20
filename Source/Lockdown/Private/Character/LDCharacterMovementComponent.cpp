@@ -1,9 +1,12 @@
 #include "Character/LDCharacterMovementComponent.h"
+#include "Character/LDMechanicFeel.h"
 #include "Core/LDLog.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Framework/LDPlayerController.h"
@@ -27,44 +30,140 @@ namespace LDCharacterMovementDetail
 
     const FName DashSourceName(TEXT("LDDemoDash"));
 
-    // Whether any other Lockdown body's capsule comes within reach of this body's separation query (BodySeparation:
-    // a capsule one centimetre wider than the own). False proves the separation is zero; true decides nothing. The bodies
-    // are listed once per authority step and read where they stand now (earlier bodies of the step have moved).
-    bool AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial)
+    // LDBodyNear's list of one authority step: every body's capsule where it stood when listed, in plan cells; a body whose
+    // capsule moves afterwards (its TransformUpdated, which every transform change of a registered capsule broadcasts once
+    // no scoped movement defers it) or changes shape is marked live and read where it stands at each query.
+    struct FBodyList
     {
-        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodyNear);
-        struct FList { const UWorld* World = nullptr; uint64 Step = 0; uint64 Frame = 0; TArray<TWeakObjectPtr<const UCapsuleComponent>> Capsules; };
-        static FList List;
-        const UWorld* World = Movement.GetWorld();
-        const ACharacter* Self = Movement.GetCharacterOwner();
-        const UCapsuleComponent* Own = Self ? Self->GetCapsuleComponent() : nullptr;
-        if (!World || !Own) { return true; }
-        if (List.World != World || List.Step != StepSerial || List.Frame != GFrameCounter)
+        const UWorld* World = nullptr;
+        uint64 Step = 0;
+        uint64 Frame = 0;
+        uint64 Id = 0;
+        struct FEntry
         {
-            List.World = World;
-            List.Step = StepSerial;
-            List.Frame = GFrameCounter;
-            List.Capsules.Reset();
-            for (TActorIterator<ALDCharacter> It(const_cast<UWorld*>(World)); It; ++It)
+            TWeakObjectPtr<const UCapsuleComponent> Capsule;
+            bool bLive = false;
+        };
+        TArray<FEntry> Entries;
+        TMap<FIntPoint, TArray<int32, TInlineAllocator<4>>> Cells;
+        TArray<int32> Live;
+        // The widest listed capsule's radius when listed (a listed, unmoved capsule keeps its shape: a reshape marks it live).
+        double MaxRadius = 0.;
+    };
+    constexpr double BodyCellCm = 256.;
+
+    FBodyList& BodyList()
+    {
+        static FBodyList List;
+        return List;
+    }
+
+    FIntPoint BodyCell(double X, double Y)
+    { return FIntPoint(FMath::FloorToInt32(X / BodyCellCm), FMath::FloorToInt32(Y / BodyCellCm)); }
+
+    void MarkBodyLive(int32 Slot, uint64 Id)
+    {
+        FBodyList& List = BodyList();
+        if (Id == 0 || List.Id != Id || !List.Entries.IsValidIndex(Slot) || List.Entries[Slot].bLive) { return; }
+        List.Entries[Slot].bLive = true;
+        List.Live.Add(Slot);
+    }
+
+    void ListBodies(FBodyList& List, const UWorld& World)
+    {
+        List.Entries.Reset();
+        List.Cells.Reset();
+        List.Live.Reset();
+        List.MaxRadius = 0.;
+        ++List.Id;
+        for (TActorIterator<ALDCharacter> It(const_cast<UWorld*>(&World)); It; ++It)
+        {
+            const UCapsuleComponent* Capsule = It->GetCapsuleComponent();
+            if (!Capsule) { continue; }
+            const int32 Slot = List.Entries.Num();
+            FBodyList::FEntry& Entry = List.Entries.AddDefaulted_GetRef();
+            Entry.Capsule = Capsule;
+            auto* Movement = Cast<ULDCharacterMovementComponent>(It->GetCharacterMovement());
+            // Only a registered capsule broadcasts its moves, and one inside a scoped movement broadcasts at its end: either
+            // is read live, as is a body without the Lockdown movement to watch it.
+            if (!Movement || !Capsule->IsRegistered() || Capsule->IsDeferringMovementUpdates())
             {
-                if (const UCapsuleComponent* Capsule = It->GetCapsuleComponent()) { List.Capsules.Add(Capsule); }
+                Entry.bLive = true;
+                List.Live.Add(Slot);
+                continue;
+            }
+            UCapsuleComponent* Watched = const_cast<UCapsuleComponent*>(Capsule);
+            if (Movement->WatchedCapsule.Get() != Watched)
+            {
+                if (USceneComponent* Old = Movement->WatchedCapsule.Get()) { Old->TransformUpdated.Remove(Movement->WatchedCapsuleHandle); }
+                Movement->WatchedCapsuleHandle = Watched->TransformUpdated.AddUObject(Movement, &ULDCharacterMovementComponent::NoteBodyMoved);
+                Movement->WatchedCapsule = Watched;
+            }
+            Movement->BodyListSlot = Slot;
+            Movement->BodyListId = List.Id;
+            const FVector At = Capsule->GetComponentLocation();
+            List.Cells.FindOrAdd(BodyCell(At.X, At.Y)).Add(Slot);
+            List.MaxRadius = FMath::Max(List.MaxRadius, double(Capsule->GetScaledCapsuleRadius()));
+        }
+    }
+}
+
+bool LDBodyNear::AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial)
+{
+    using namespace LDCharacterMovementDetail;
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodyNear);
+    check(IsInGameThread());
+    FBodyList& List = BodyList();
+    const UWorld* World = Movement.GetWorld();
+    const ACharacter* Self = Movement.GetCharacterOwner();
+    const UCapsuleComponent* Own = Self ? Self->GetCapsuleComponent() : nullptr;
+    if (!World || !Own) { return true; }
+    if (List.World != World || List.Step != StepSerial || List.Frame != GFrameCounter)
+    {
+        List.World = World;
+        List.Step = StepSerial;
+        List.Frame = GFrameCounter;
+        ListBodies(List, *World);
+    }
+    // Margin beyond the query's own inflation (1 cm) and any collision skin.
+    constexpr double MarginCm = 5.;
+    const FVector Centre = Own->GetComponentLocation();
+    const double Radius = Own->GetScaledCapsuleRadius() + 1. + MarginCm, Half = Own->GetScaledCapsuleHalfHeight() + MarginCm;
+    const auto Near = [&](const FBodyList::FEntry& Entry)
+    {
+        const UCapsuleComponent* Other = Entry.Capsule.Get();
+        if (!Other || Other == Own) { return false; }
+        const FVector At = Other->GetComponentLocation();
+        const double Reach = Radius + Other->GetScaledCapsuleRadius();
+        return FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight()
+            && FVector::DistSquared2D(At, Centre) < Reach * Reach;
+    };
+    // An unmoved capsule within reach stands within Reach of the centre along each axis, so in one of these cells.
+    const double Reach = Radius + List.MaxRadius;
+    const FIntPoint Low = BodyCell(Centre.X - Reach, Centre.Y - Reach), High = BodyCell(Centre.X + Reach, Centre.Y + Reach);
+    for (int32 X = Low.X; X <= High.X; ++X)
+    {
+        for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+        {
+            const TArray<int32, TInlineAllocator<4>>* Cell = List.Cells.Find(FIntPoint(X, Y));
+            if (!Cell) { continue; }
+            for (const int32 Slot : *Cell)
+            {
+                const FBodyList::FEntry& Entry = List.Entries[Slot];
+                if (!Entry.bLive && Near(Entry)) { return true; }
             }
         }
-        // Margin beyond the query's own inflation (1 cm) and any collision skin.
-        constexpr double MarginCm = 5.;
-        const FVector Centre = Own->GetComponentLocation();
-        const double Radius = Own->GetScaledCapsuleRadius() + 1. + MarginCm, Half = Own->GetScaledCapsuleHalfHeight() + MarginCm;
-        for (const TWeakObjectPtr<const UCapsuleComponent>& Weak : List.Capsules)
-        {
-            const UCapsuleComponent* Other = Weak.Get();
-            if (!Other || Other == Own) { continue; }
-            const FVector At = Other->GetComponentLocation();
-            const double Reach = Radius + Other->GetScaledCapsuleRadius();
-            if (FMath::Abs(At.Z - Centre.Z) < Half + Other->GetScaledCapsuleHalfHeight()
-                && FVector::DistSquared2D(At, Centre) < Reach * Reach) { return true; }
-        }
-        return false;
     }
+    for (const int32 Slot : List.Live)
+    {
+        if (Near(List.Entries[Slot])) { return true; }
+    }
+    return false;
+}
+
+void ULDCharacterMovementComponent::NoteBodyMoved(USceneComponent*, EUpdateTransformFlags, ETeleportType)
+{
+    if (BodyListId != 0) { LDCharacterMovementDetail::MarkBodyLive(BodyListSlot, BodyListId); }
 }
 
 double LDDashCurve::EaseOutCubic(double NormalizedTime)
@@ -92,11 +191,43 @@ double LDDashCurve::ReleaseFraction(double DistanceCm, double DurationSeconds, d
     return FMath::Clamp(1.-FMath::Sqrt(Share),MinReleaseFraction,1.);
 }
 
+namespace LDCharacterMovementDetail { static double GKnockEndSpeedRatio=LDDashCurve::DefaultKnockEndSpeedRatio; }
+double LDDashCurve::KnockEndSpeedRatio() { return LDCharacterMovementDetail::GKnockEndSpeedRatio; }
+void LDDashCurve::SetKnockEndSpeedRatio(double Ratio)
+{
+    if (FMath::IsFinite(Ratio)) { LDCharacterMovementDetail::GKnockEndSpeedRatio=FMath::Clamp(Ratio,0.,3.); }
+}
+
+double LDDashCurve::KnockProgress(double NormalizedTime, double StartRatio, double EndRatio)
+{
+    const double T=FMath::Clamp(NormalizedTime,0.,1.);
+    // p(0)=0, p'(0)=A, p(1)=1, p'(1)=B: p=(A+B-2)t^3+(3-2A-B)t^2+At; p' is linear in A and >= 0 on [0, 1] at A=0 and A=3.
+    const double A=3.*FMath::Clamp(StartRatio,0.,1.);
+    const double B=FMath::Clamp(FMath::IsFinite(EndRatio) ? EndRatio : DefaultKnockEndSpeedRatio,0.,3.);
+    return ((A+B-2.)*T+(3.-2.*A-B))*T*T+A*T;
+}
+
+double LDDashCurve::TimeAtProgress(double Share, double StartRatio, bool bHardStop, double EndRatio)
+{
+    const double Want=FMath::Clamp(Share,0.,1.);
+    if (Want<=0.) { return 0.; }
+    if (Want>=1.) { return 1.; }
+    double Low=0., High=1.;
+    for (int32 Step=0; Step<40; ++Step)
+    {
+        const double Mid=(Low+High)*.5;
+        if ((bHardStop ? KnockProgress(Mid,StartRatio,EndRatio) : BlendedProgress(Mid,StartRatio))<Want) { Low=Mid; } else { High=Mid; }
+    }
+    return High;
+}
+
 bool FLDRootMotionSource_EaseOutDash::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
     if (!FRootMotionSource_ConstantForce::NetSerialize(Ar,Map,bOutSuccess)) { return false; }
     Ar << StartSpeedRatio;
     Ar << EndFraction;
+    Ar << bHardStop;
+    Ar << EndSpeedRatio;
     bOutSuccess=bOutSuccess && !Ar.IsError();
     return true;
 }
@@ -284,7 +415,7 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
             && StationaryWorld==Registry->Revision() && StationaryBody==NativeBody;
         // No other body's capsule anywhere near this one: the separation below is zero without its overlap query.
         bool bSlept=false, bTriedSleep=false;
-        if (bSleepCandidate && !LDCharacterMovementDetail::AnyBodyNear(*this,Mode->GetAuthorityStep().StepSerial))
+        if (bSleepCandidate && !LDBodyNear::AnyBodyNear(*this,Mode->GetAuthorityStep().StepSerial))
         {
             PendingSeparation=FVector::ZeroVector;
             AppliedSeparation=FVector::ZeroVector;
@@ -590,7 +721,10 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
         Error.Reset();
         return true;
     }
-    if (!ApplyDashRootMotion(Direction,LandedCm,DurationSeconds*LandedCm/DistanceCm,Error)) { return false; }
+    // A push into a wall runs its own curve (the whole distance in the whole time) and is stopped at the wall still moving:
+    // it reaches the face at speed and the block is read at that contact, not after a shortened curve that eases to rest.
+    if (Wall.IsValid() ? !ApplyDashRootMotion(Direction,DistanceCm,DurationSeconds,Error,LandedCm)
+        : !ApplyDashRootMotion(Direction,LandedCm,DurationSeconds*LandedCm/DistanceCm,Error)) { return false; }
     if (Wall.IsValid())
     {
         PlannedWallHit = WallHit;
@@ -830,7 +964,8 @@ bool ULDCharacterMovementComponent::PlanDashLanding(const ULDMapRegistry& Regist
     return true;
 }
 
-bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error)
+bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error,
+    double StopCm)
 {
     const FVector Planar(Direction.X,Direction.Y,0);
     const double Speed=DistanceCm/DurationSeconds;
@@ -854,14 +989,23 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
         const double Along=FVector::DotProduct(FVector(Velocity.X,Velocity.Y,0),Planar.GetSafeNormal());
         Curve->StartSpeedRatio=float(FMath::Clamp(FMath::Abs(Along)/(3.*Speed),0.,1.));
     }
-    const double EndFraction=bKnockbackMotion ? 1. : LDDashCurve::ReleaseFraction(DistanceCm,DurationSeconds,GetMaxSpeed());
+    Curve->bHardStop=bKnockbackMotion;
+    Curve->EndSpeedRatio=float(LDDashCurve::KnockEndSpeedRatio());
+    double EndFraction=bKnockbackMotion ? 1. : LDDashCurve::ReleaseFraction(DistanceCm,DurationSeconds,GetMaxSpeed());
+    // A wall at StopCm: the source runs the whole curve up to where it reaches StopCm, and covers StopCm there.
+    double RunCm=DistanceCm;
+    if (bKnockbackMotion && StopCm>0. && StopCm<DistanceCm)
+    {
+        EndFraction=FMath::Max(LDDashCurve::TimeAtProgress(StopCm/DistanceCm,Curve->StartSpeedRatio,true,Curve->EndSpeedRatio),LDDashCurve::MinCurveFraction);
+        RunCm=StopCm;
+    }
     Curve->EndFraction=float(EndFraction);
     const double SourceSeconds=DurationSeconds*double(Curve->EndFraction);
     TSharedPtr<FRootMotionSource_ConstantForce> Source=StaticCastSharedRef<FRootMotionSource_ConstantForce>(Curve);
     Source->InstanceName=LDCharacterMovementDetail::DashSourceName;
     Source->AccumulateMode=ERootMotionAccumulateMode::Override;
     Source->Priority=5;
-    Source->Force=Planar.GetSafeNormal()*(DistanceCm/SourceSeconds);
+    Source->Force=Planar.GetSafeNormal()*(RunCm/SourceSeconds);
     Source->Duration=float(SourceSeconds);
     Source->StrengthOverTime=nullptr;
     Source->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
@@ -886,17 +1030,22 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
     return true;
 }
 
-void ULDCharacterMovementComponent::SetBodyPassThroughSeconds(double Seconds)
-{
-    if (GetWorld() && FMath::IsFinite(Seconds) && Seconds>0) { BodyPassThroughUntilSeconds=GetWorld()->GetTimeSeconds()+Seconds; }
-}
-
 ELDWallSurface ULDCharacterMovementComponent::SurfaceOf(const FHitResult& Hit)
 {
     const UPrimitiveComponent* Part=Hit.GetComponent();
     const bool bCreation=Cast<ALDCombatBagBlocker>(Hit.GetActor())!=nullptr;
-    const bool bBlocksSight=!Part || Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block;
-    return LDCombatSourceRules::WallSurfaceOf(bCreation,bBlocksSight);
+    TArray<FName> HitTags;
+    FString MeshName;
+    if (Part)
+    {
+        HitTags.Append(Part->ComponentTags);
+        for (const AActor* Holder=Part->GetOwner(); Holder; Holder=Holder->GetAttachParentActor()) { HitTags.Append(Holder->Tags); }
+        // A collision box (a breakable's Solid) names its actor's root mesh.
+        const auto* MeshPart=Cast<UStaticMeshComponent>(Part);
+        if (!MeshPart && Part->GetOwner()) { MeshPart=Cast<UStaticMeshComponent>(Part->GetOwner()->GetRootComponent()); }
+        if (MeshPart && MeshPart->GetStaticMesh()) { MeshName=MeshPart->GetStaticMesh()->GetName(); }
+    }
+    return LDCombatSourceRules::WallSurfaceOf(bCreation,MeshName,HitTags);
 }
 
 TOptional<ULDCharacterMovementComponent::FKnockbackBlock> ULDCharacterMovementComponent::TakeKnockbackBlock()
@@ -1090,8 +1239,12 @@ void ULDCharacterMovementComponent::PublishWallContacts(ALDGameMode& Mode, const
 {
     if (Body.Victim.Kind != ELDVictimKind::Contender) { return; }
     const FVector Centre = Actor.GetActorLocation();
+    // A push's own arrival at a wall is shown by its slam (ELDMechanicFx::WallSlam / WallBump at the contact): the walking
+    // contact effect is not played over it.
+    bool bPushContact = IsDashing() && bKnockbackMotion;
     if (PlannedWallHit)
     {
+        bPushContact = true;
         // Navigation can stop a push one ground sample before the physics capsule hits the wall.
         // Publish the original swept surface point only when the character reaches that landing.
         if (PlannedWallHit->GetComponent() && FVector::DistSquared2D(GetActorFeetLocation(), PlannedWallFoot) <= 4.)
@@ -1116,7 +1269,7 @@ void ULDCharacterMovementComponent::PublishWallContacts(ALDGameMode& Mode, const
         { continue; }
         FHitResult& Last = TouchingWalls.Add_GetRef(Hit);
         Last.Location = Centre;
-        Mode.ShowPlayerWallImpact(Body, Actor, Hit.ImpactPoint);
+        if (!bPushContact || LDMechanicFeel::Legacy()) { Mode.ShowPlayerWallImpact(Body, Actor, Hit.ImpactPoint); }
     }
 }
 
@@ -1166,10 +1319,15 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
         if (!FinishNativeMotionCapture(Batch,Error)) { return false; }
     }
     TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Commit);
-    if (AuthorityIntegrationCount!=Before+1 || CharacterOwner->GetActorLocation().ContainsNaN()
-        || Mode->CompleteNativeMotion(Step,Body,Permit,MoveTemp(Batch))!=ELDCommitReject::None)
+    const uint64 Integrations=AuthorityIntegrationCount-Before;
+    const bool bNaN=CharacterOwner->GetActorLocation().ContainsNaN();
+    const ELDCommitReject Commit=Integrations!=1 || bNaN ? ELDCommitReject::None : Mode->CompleteNativeMotion(Step,Body,Permit,MoveTemp(Batch));
+    if (Integrations!=1 || bNaN || Commit!=ELDCommitReject::None)
     {
-        Error=TEXT("Native movement did not commit exactly once for its issued body step.");
+        Error=FString::Printf(TEXT("Native movement did not commit exactly once for its issued body step. body=%s entity=%s life=%u step=%llu integrations=%llu nan=%d commit_reject=%u mode=%d pos=%s floor=%s walkable=%d"),
+            *GetNameSafe(CharacterOwner),*LDLog::Id(Body.Victim.EntityId),Body.Victim.Life,Step.StepSerial,Integrations,bNaN?1:0,uint32(Commit),
+            int32(MovementMode),*CharacterOwner->GetActorLocation().ToCompactString(),*GetNameSafe(CurrentFloor.HitResult.GetActor()),
+            CurrentFloor.IsWalkableFloor()?1:0);
         return false;
     }
     PublishWallContacts(*Mode, Body, *Current);

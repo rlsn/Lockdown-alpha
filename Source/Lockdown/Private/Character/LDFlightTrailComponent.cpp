@@ -6,15 +6,12 @@
 
 namespace LDFlightTrailDetail
 {
-    const FLinearColor Dust(.98f, .98f, .95f), FadedDust(.86f, .88f, .9f);
-    const FLinearColor ReturnDust(.78f, .3f, 1.f), FadedReturnDust(.42f, .12f, .8f);
-    // /Engine/BasicShapes/Sphere is 100 cm across.
-    constexpr float SphereDiameterCm = 100.f;
-
-    FLinearColor Tint(bool bReturning, float Along)
-    {
-        return FMath::Lerp(bReturning ? ReturnDust : Dust, bReturning ? FadedReturnDust : FadedDust, Along);
-    }
+    // The streak's ink (additive, over-bright): dust white, a return's violet.
+    const FLinearColor Dust(2.2f, 2.3f, 2.5f), ReturnDust(1.8f, .5f, 3.2f);
+    // SM_LDAimRibbon is 100 x 100 cm, centred on its origin, U along +X.
+    constexpr float RibbonCm = 100.f;
+    // The streak is a little wider than the chalk's own thickness: its edges fade to nothing.
+    constexpr float StreakWidthScale = 1.6f;
 }
 
 float LDFlightTrail::SpacingCm(float SpeedCmPerSec)
@@ -39,53 +36,45 @@ void LDFlightTrail::Layout(float SpeedCmPerSec, TArray<FPuff>& Out)
 ULDFlightTrailComponent::ULDFlightTrailComponent()
 {
     PrimaryComponentTick.bCanEverTick = true;
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere"));
-    for (int32 Index = 0; Index < LDFlightTrail::PuffCount; ++Index)
-    {
-        UStaticMeshComponent* Puff = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("TrailPuff%d"), Index));
-        Puff->SetStaticMesh(SphereMesh.Object);
-        Puff->SetupAttachment(this);
-        Puff->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Puff->SetCanEverAffectNavigation(false);
-        Puff->SetCastShadow(false);
-        Puff->SetHiddenInGame(true);
-        Puffs.Add(Puff);
-    }
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> RibbonMesh(TEXT("/Game/Lockdown/Art/VFX/Aim/SM_LDAimRibbon"));
+    Streak = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrailStreak"));
+    Streak->SetStaticMesh(RibbonMesh.Object);
+    Streak->SetupAttachment(this);
+    Streak->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Streak->SetCanEverAffectNavigation(false);
+    Streak->SetCastShadow(false);
+    Streak->SetReceivesDecals(false);
+    Streak->SetHiddenInGame(true);
 }
 
 void ULDFlightTrailComponent::OnRegister()
 {
-    using namespace LDFlightTrailDetail;
     Super::OnRegister();
     if (!GetWorld()) { return; }
-    for (UStaticMeshComponent* Puff : Puffs)
-    {
-        if (!Puff->IsRegistered()) { Puff->RegisterComponent(); }
-    }
-    if (bTinted) { return; }
-    UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character"));
-    if (!ensureMsgf(Material, TEXT("Character material missing; rerun asset bootstrap"))) { return; }
-    for (int32 Index = 0; Index < Puffs.Num(); ++Index)
-    {
-        UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
-        Instance->SetVectorParameterValue(TEXT("Tint"), Tint(bReturning, float(Index) / float(Puffs.Num() - 1)));
-        Puffs[Index]->SetMaterial(0, Instance);
-    }
-    bTinted = true;
+    if (!Streak->IsRegistered()) { Streak->RegisterComponent(); }
+    if (StreakPaint) { return; }
+    UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Art/VFX/Aim/M_LDAimWall.M_LDAimWall"));
+    if (!ensureMsgf(Material, TEXT("The aim wall material is missing; rerun Scripts/ImportAimDecal.ps1"))) { return; }
+    StreakPaint = UMaterialInstanceDynamic::Create(Material, this);
+    StreakPaint->SetScalarParameterValue(TEXT("Mode"), 1.f);
+    // The flow runs back from the head (U 1, at the chalk) toward the tail.
+    StreakPaint->SetScalarParameterValue(TEXT("Pan"), -2.f);
+    StreakPaint->SetScalarParameterValue(TEXT("TileU"), 2.f);
+    Streak->SetMaterial(0, StreakPaint);
+    PaintStreak();
+}
+
+void ULDFlightTrailComponent::PaintStreak()
+{
+    using namespace LDFlightTrailDetail;
+    if (StreakPaint) { StreakPaint->SetVectorParameterValue(TEXT("MainColor"), bReturning ? ReturnDust : Dust); }
 }
 
 void ULDFlightTrailComponent::SetReturning(bool bReturn)
 {
-    using namespace LDFlightTrailDetail;
     if (bReturning == bReturn) { return; }
     bReturning = bReturn;
-    if (!bTinted) { return; }
-    for (int32 Index = 0; Index < Puffs.Num(); ++Index)
-    {
-        auto* Material = Cast<UMaterialInstanceDynamic>(Puffs[Index]->GetMaterial(0));
-        if (!ensureMsgf(Material, TEXT("A flight trail lost its tint material"))) { return; }
-        Material->SetVectorParameterValue(TEXT("Tint"), Tint(bReturning, float(Index) / float(Puffs.Num() - 1)));
-    }
+    PaintStreak();
 }
 
 void ULDFlightTrailComponent::Restart(bool bRun)
@@ -94,7 +83,7 @@ void ULDFlightTrailComponent::Restart(bool bRun)
     SpeedCmPerSec = 0;
     Shown = 0;
     ShownLengthCm = 0;
-    for (UStaticMeshComponent* Puff : Puffs) { Puff->SetHiddenInGame(true); }
+    Streak->SetHiddenInGame(true);
     SetComponentTickEnabled(bRun);
 }
 
@@ -114,13 +103,9 @@ void ULDFlightTrailComponent::TickComponent(float Delta, ELevelTick TickType, FA
     LDFlightTrail::Layout(SpeedCmPerSec, Layout);
     Shown = Layout.Num();
     ShownLengthCm = Layout.IsEmpty() ? 0.f : Layout.Last().OffsetCm + Layout.Last().DiameterCm * .5f;
-    for (int32 Index = 0; Index < Puffs.Num(); ++Index)
-    {
-        const bool bShown = Layout.IsValidIndex(Index);
-        Puffs[Index]->SetHiddenInGame(!bShown);
-        if (!bShown) { continue; }
-        // Backward along the host's facing, thinning away from the chalk.
-        Puffs[Index]->SetRelativeLocation(FVector(-Layout[Index].OffsetCm, 0, 0));
-        Puffs[Index]->SetRelativeScale3D(FVector(Layout[Index].DiameterCm / SphereDiameterCm));
-    }
+    Streak->SetHiddenInGame(Layout.IsEmpty() || !StreakPaint);
+    if (Layout.IsEmpty()) { return; }
+    // One streak over the puffs' whole length, backward along the host's facing, as wide as the head puff.
+    Streak->SetRelativeLocation(FVector(-ShownLengthCm * .5f, 0, 0));
+    Streak->SetRelativeScale3D(FVector(ShownLengthCm / RibbonCm, Layout[0].DiameterCm * StreakWidthScale / RibbonCm, 1.f));
 }

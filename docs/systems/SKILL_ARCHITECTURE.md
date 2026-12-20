@@ -58,7 +58,7 @@
 - 有子对象：`self_buff`（`stats`、`by_stat`）、`skill_crit`、`kill_growth`、`control_growth`、`hit_growth`、`skate_blade`（`stats`）。
 - 有枚举字段：`basic_element`、`skill_element`（元素）、`stat_scale`（属性和条目）、`delivery_amp`（投送方式和掩码）。
 - 字段随条件变化：`empower_basic`（牌形态必须有触发和层数）、`speed_factor`（触发决定读哪组字段）。
-- 两个字段之间夹着一条规则，搬进表会改变多处出错时先报哪一条：`triggered_shield`、`ground_impact` 和 `contact_trap`（共用一段、键名不同）、`craft_cost`、`knockback_impact`。
+- 两个字段之间夹着一条规则，搬进表会改变多处出错时先报哪一条：`triggered_shield`、`ground_impact` 和 `contact_trap`（共用一段、键名不同）、`craft_cost`。
 
 不进表、留在代码里的：每个 op 的处理器和公式（`AddCopy`、`ApplyPassives`、`ScaleReleaseEffects`、AI 估值）、界面文字（`LDHUD::EffectLine`、牌面占位符）、`EffectActs` 和 `Missing` 里针对具体 op 的规则（`BulkShove`、`DoubleStall`、`WallBounce` 等）、`EffectRules` 和 `BuildShape` 的组合校验、`DemoContent.py` 的营地牌和带专门错误码的校验表。
 

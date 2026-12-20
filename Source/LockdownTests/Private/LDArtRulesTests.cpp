@@ -392,7 +392,7 @@ bool FLDArtDecorationTest::RunTest(const FString& Parameters)
         TSharedPtr<const FLDDemoWorldGeometry> World;
         const auto* Definition = LoadObject<ULDMapDefinition>(nullptr, *(FString(LDDemoEntry::WorldDefinition) + TEXT(".DA_DemoWorld")));
         const FLDArtProp* Flag = Catalog->Props.FindByPredicate([](const FLDArtProp& Prop) { return Prop.Id == TEXT("flagpole"); });
-        FVector Foot;
+        FVector Foot = FVector::ZeroVector;
         const FLDDemoWorldAnchor* Anchor = nullptr;
         if (TestTrue(TEXT("The capture anchor and the flagpole prop are readable: ") + Error, LDDemoEntry::LoadRuntimeContent(Content, Error)
             && Content && Definition && Definition->Read(*Content, World, Error) && World && Flag && Flag->Mesh

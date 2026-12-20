@@ -1,8 +1,6 @@
 import copy
 from decimal import Decimal
 import hashlib
-import json
-from pathlib import Path
 import unittest
 
 from ApplyDemoMapEdits import build_candidate

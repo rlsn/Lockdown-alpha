@@ -27,6 +27,19 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_PYTHON_MODULES = 12
 MAX_RULE_TESTS = 80
 DATA_ROOTS = ("SourceData/", "Content/Lockdown/Data/")
+# The targeting pass (docs/systems/VFX.md, 快速检查): its custom node, the material generated from it, and every path whose
+# change can alter what the aim smoke stills show (the indicator, the reactions, the action bar's icons).
+AIM_SHADER = "Scripts/AimTargetMaterial.hlsl"
+AIM_MATERIAL_SOURCES = (AIM_SHADER, "Scripts/MakeAimTargetMaterial.py", "Scripts/ImportAimDecal.ps1")
+AIM_MATERIAL = "Content/Lockdown/Art/VFX/Aim/M_LDAimTarget.uasset"
+AIM_LOOK = (*AIM_MATERIAL_SOURCES, "Scripts/MakeAimDecalMaterial.py", "Scripts/CaptureAimPreview.ps1", "Content/Lockdown/Art/VFX/",
+            "Content/Lockdown/Art/UI/", "Source/Lockdown/Private/Probes/LDAimCaptureProbe.cpp", "Source/Lockdown/Private/Character/LDImpactFx",
+            *(f"Source/Lockdown/{side}/UI/{name}" for side in ("Public", "Private")
+              for name in ("LDAimDecals.", "LDWorldLabels.", "LDUIIcons.", "LDHUD.")))
+# The match fault bumper (docs/systems/VISION_AND_UI.md, 进场片花): its shot, hit-test path, routed press and the host leaving are checked by the
+# UI coverage page, which stops the room on purpose, so it runs alone and only when the UI root that draws it changes.
+FAULT_BUMPER = tuple(f"Source/Lockdown/{side}/UI/LDUIRoot." for side in ("Public", "Private")) + ("Scripts/CaptureUICoverage.ps1",
+                                                                                                  "Source/Lockdown/Private/Probes/LDUICoverageProbe.cpp")
 
 
 def closure(graph, roots):
@@ -42,6 +55,42 @@ class Dependencies:
         self.reads = {}
         self.native = {}
         self.registrations = {}
+        # The graph depends only on the scripts' and sources' contents and on which files exist: the checkout's own
+        # graph is kept in Artifacts/Verification against every file's name, size and modification time (about 5 s saved).
+        cache, key = None, None
+        if Path(root).resolve() == ROOT:
+            cache = root / "Artifacts" / "Verification" / "dependencies.json"
+            key = self.signature(root)
+            try:
+                kept = json.loads(cache.read_text(encoding="utf-8"))
+                if kept.get("key") == key:
+                    for name in ("python", "reads", "native"):
+                        setattr(self, name, {k: set(v) for k, v in kept[name].items()})
+                    self.registrations = kept["registrations"]
+                    return
+            except (OSError, ValueError, KeyError, AttributeError):
+                pass
+        self.scan(root)
+        if cache:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            temp = cache.with_suffix(f".{uuid.uuid4().hex}.tmp")
+            temp.write_text(json.dumps({"key": key, "registrations": self.registrations,
+                                        **{name: {k: sorted(v) for k, v in getattr(self, name).items()}
+                                           for name in ("python", "reads", "native")}}), encoding="utf-8")
+            os.replace(temp, cache)
+
+    @staticmethod
+    def signature(root):
+        digest = hashlib.sha256()
+        source = root / "Source"
+        files = list((root / "Scripts").glob("*.py"))
+        files += [p for p in source.rglob("*") if p.suffix in (".h", ".cpp", ".cs")] if source.exists() else []
+        for path in sorted(files):
+            stat = path.stat()
+            digest.update(f"{path.relative_to(root).as_posix()}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
+        return digest.hexdigest()
+
+    def scan(self, root):
         scripts = root / "Scripts"
         for path in sorted(scripts.glob("*.py")):
             key = path.relative_to(root).as_posix()
@@ -232,6 +281,26 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     if native_changes:
         add("editor", "build", [*pwsh, "Scripts/BuildEditor.ps1", *engine_args],
             build_inputs, native_changes, ["Binaries", *(["Plugins"] if (root / "Plugins").exists() else [])])
+    # The aim look: its shader compiled in a second without the editor, the material regenerated when its sources are newer
+    # (no C++ build for a shader-only change), then the smoke stills with their checks and the comparison with the accepted set.
+    aim_changes = [p for p in changes if p.startswith(AIM_LOOK)]
+    shader_changes = [p for p in changes if p in (AIM_SHADER, "Scripts/CheckAimShader.ps1")]
+    if shader_changes:
+        add("aim-shader", "shader", [*pwsh, "Scripts/CheckAimShader.ps1"], [AIM_SHADER, "Scripts/CheckAimShader.ps1"], shader_changes)
+    material_changes = [p for p in changes if p in AIM_MATERIAL_SOURCES]
+    material = root / AIM_MATERIAL
+    if material_changes and (not material.is_file() or any(
+            (root / p).is_file() and (root / p).stat().st_mtime > material.stat().st_mtime for p in material_changes)):
+        add("aim-material", "material", [*pwsh, "Scripts/ImportAimDecal.ps1", *engine_args, "-Target"],
+            list(AIM_MATERIAL_SOURCES), material_changes, [AIM_MATERIAL])
+    if aim_changes:
+        add("aim-smoke", "smoke", [*pwsh, "Scripts/CaptureAimPreview.ps1", *engine_args, "-Smoke"],
+            build_inputs + ["Scripts/CaptureAimPreview.ps1", "Scripts/AimSmokeCompare.py", "Binaries", "Content/Lockdown/Art/VFX",
+                            "Content/Lockdown/Art/UI", "Artifacts/AimSmoke-Accepted"], aim_changes)
+    fault_changes = [p for p in changes if p.startswith(FAULT_BUMPER)]
+    if fault_changes:
+        add("fault-bumper", "smoke", [*pwsh, "Scripts/CaptureUICoverage.ps1", *engine_args, "-Pages", "Match_Fault"],
+            build_inputs + ["Scripts/CaptureUICoverage.ps1", "Binaries", "Content/Lockdown/Art/UI"], fault_changes)
     chosen = sorted(set(filters) | (set(affected) if rules == "Auto" else set()))
     if chosen:
         # Validate explicit prefixes without ever allowing a local selection to become the complete suite.
@@ -249,7 +318,7 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
         deferred.append("Rule suggestions are informational; use -Rules Auto or -Filter to run a bounded partial selection.")
     if native_changes and not affected:
         deferred.append("No registered rule reached by the include graph; report this coverage gap and use CI.")
-    unchecked = [p for p in changes if not (p.startswith(("docs/", ".github/", ".claude/", *DATA_ROOTS, "Source/"))
+    unchecked = [p for p in changes if not (p.startswith(("docs/", ".github/", ".claude/", *DATA_ROOTS, "Source/", *AIM_LOOK, *FAULT_BUMPER, "Scripts/CheckAimShader.ps1"))
                                             or is_documentation_path(p) or p.endswith(".uproject")
                                             or (p.startswith("Scripts/") and p.endswith(".py")))]
     if unchecked:

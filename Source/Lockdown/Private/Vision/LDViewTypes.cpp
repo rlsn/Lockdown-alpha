@@ -214,20 +214,30 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     Ar << Unit.Handle << Unit.ObservationEpoch << Unit.StateRevision << Unit.AuthorizedFieldMask << Kind << Unit.Presentation;
     bool bFeet = true;
     Unit.FeetCm.NetSerialize(Ar, Map, bFeet);
-    // The high bit of the event byte announces the independent cleanse age, without growing ordinary samples.
+    // The high bit of the event byte announces the independent cleanse age, and the next one the cue flags' high byte
+    // (schema 51), without growing ordinary samples.
     constexpr uint8 HasCleanse = 0x80;
-    static_assert(LDObservation::MaxBodyEvent < HasCleanse);
-    uint8 EventByte = Unit.EventCue | (Unit.RecentCleanseAgePlusOneMs ? HasCleanse : 0);
+    constexpr uint8 HasHighCues = 0x40;
+    static_assert(LDObservation::MaxBodyEvent < HasHighCues);
+    uint8 CueLow = uint8(Unit.CueFlags & 0xFF);
+    uint8 CueHigh = uint8(Unit.CueFlags >> 8);
+    uint8 EventByte = Unit.EventCue | (Unit.RecentCleanseAgePlusOneMs ? HasCleanse : 0) | (CueHigh ? HasHighCues : 0);
     Ar << Unit.Facing << Cue << Unit.ActionCueAgeMs << Unit.ActionCueImpactDelayMs << HitLook
         << Unit.RecentHitAgePlusOneMs << Unit.RecentHitId << Unit.HitFlags << Unit.ActionAbility << Unit.ActionComboStep
-        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags << EventByte;
-    if (Ar.IsLoading()) { Unit.EventCue = EventByte & ~HasCleanse; }
+        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << CueLow << EventByte;
+    if (Ar.IsLoading()) { Unit.EventCue = EventByte & ~(HasCleanse | HasHighCues); }
     if (Unit.EventCue != 0) { Ar << Unit.EventCueAgePlusOneMs; }
     if (EventByte & HasCleanse)
     {
         Ar << Unit.RecentCleanseAgePlusOneMs;
         if (!Unit.RecentCleanseAgePlusOneMs) { return false; }
     }
+    if (EventByte & HasHighCues)
+    {
+        Ar << CueHigh;
+        if (!CueHigh) { return false; }
+    }
+    if (Ar.IsLoading()) { Unit.CueFlags = uint16(CueLow) | uint16(uint16(CueHigh) << 8); }
     if (Unit.ActionAbility != 0)
     {
         Ar << Unit.ActionCast.Delivery << Unit.ActionCast.Elements << Unit.ActionCast.Ops << Unit.ActionCast.Threat << Unit.ActionCast.Tier
@@ -283,7 +293,8 @@ bool SerializeObservedTermination(FArchive& Ar, FLDObservedUnitTermination& Term
 {
     uint8 Kind = uint8(Termination.Kind);
     Ar << Termination.Handle << Termination.ObservationEpoch << Termination.Generation
-        << Termination.TerminationSequence << Termination.OccurredAtServerMs << Kind;
+        << Termination.TerminationSequence << Termination.OccurredAtServerMs << Kind
+        << Termination.RecentReaction << Termination.RecentReactionElement << Termination.RecentReactionAgeMs;
     if (Ar.IsLoading()) { Termination.Kind = static_cast<ELDObservedTerminationKind>(Kind); }
     return !Ar.IsError();
 }
@@ -300,7 +311,9 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     if(Ar.IsLoading()){Projectile.bOwn=Own!=0;}
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
         << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
-    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 4); }
+    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 5); }
+    if (LDObservation::IsCreationLook(static_cast<ELDObservedProjectileLook>(Look)))
+    { Ar << Projectile.Creation << Projectile.HealthQ << Projectile.TimeQ; }
     if (LDObservation::IsRecipeAreaLook(static_cast<ELDObservedProjectileLook>(Look)))
     {
         uint8 Recipe = Projectile.bRecipe ? 1 : 0;
@@ -564,6 +577,13 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     { return FailObservation(Error, TEXT("Flight presentation flags require a visible directional skill.")); }
     if (Projectile.bRecipe && !IsRecipeAreaLook(Projectile.Look))
     { return FailObservation(Error, TEXT("A recipe mark requires a skill area.")); }
+    if ((!IsCreationLook(Projectile.Look) && (Projectile.Creation != 0 || Projectile.HealthQ != 0 || Projectile.TimeQ != 0))
+        || Projectile.Creation > MaxCreationKind
+        || (Projectile.Look == ELDObservedProjectileLook::CordonTape && Projectile.Creation != CreationPlain
+            && Projectile.Creation != CreationTape && Projectile.Creation != CreationLinkLine)
+        || (Projectile.Look == ELDObservedProjectileLook::BagWall && Projectile.Creation != CreationPlain)
+        || (Projectile.Look == ELDObservedProjectileLook::Bag && Projectile.Creation > CreationStake))
+    { return FailObservation(Error, TEXT("A creation's kind, health and life belong to a bag, wall or line of that kind.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
     // A road, line warning, wall or tape lies along its length; a wall's blast (CreationBurst) along its line.
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0
@@ -598,8 +618,9 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     case ELDObservedProjectileLook::Road:
     case ELDObservedProjectileLook::BagWall:
     case ELDObservedProjectileLook::CordonTape:
+        // A rising wall or a line being laid warns where it will stand (Mechanics phase 2); a road never does.
         if(Projectile.LengthCm<=0 || Projectile.RadiusCm<=0 || Projectile.InnerRadiusCm!=0
-            || Projectile.AngleDegrees!=0 || Projectile.WarningRemainingMs!=0)
+            || Projectile.AngleDegrees!=0 || (Projectile.Look==ELDObservedProjectileLook::Road && Projectile.WarningRemainingMs!=0))
         {return FailObservation(Error,TEXT("A road needs its walked length and half-width, without a landing warning."));}
         break;
     case ELDObservedProjectileLook::SkillProjectile:
@@ -648,6 +669,11 @@ bool LDObservation::ValidateTermination(const FLDObservedUnitTermination& Termin
         || Termination.TerminationSequence == 0 || Termination.OccurredAtServerMs < 0
         || Termination.Kind != ELDObservedTerminationKind::ObservedDeath)
     { return FailObservation(Error, TEXT("An observed termination requires a handle, epoch, generation, sequence and ObservedDeath kind.")); }
+    // The same ranges as a unit's recent reaction (ValidateUnit): a reaction number, its incoming element with it, never alone.
+    if (Termination.RecentReactionAgeMs >= LDObservation::RecentReactionWindowMs || Termination.RecentReaction > 15
+        || Termination.RecentReactionElement > 6 || (Termination.RecentReaction != 0) != (Termination.RecentReactionElement != 0)
+        || (Termination.RecentReaction == 0 && Termination.RecentReactionAgeMs != 0))
+    { return FailObservation(Error, TEXT("An observed termination's killing reaction needs a reaction and an age inside the recent window.")); }
     Error.Reset();
     return true;
 }

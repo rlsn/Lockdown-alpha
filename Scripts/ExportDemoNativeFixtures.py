@@ -181,7 +181,7 @@ def effect(value):
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
         ("duration", "DurationMs"), ("delay", "DelayMs"), ("ratio", "RatioBp"), ("interval", "IntervalMs"),
         ("cooldown", "AmountMs"), ("momentum", "BaseP2"), ("slow", "SecondaryRatioBp"), ("slow_duration", "SecondaryDurationMs"),
-        ("burst_ratio", "SecondaryRatioBp"), ("stun_duration", "SecondaryDurationMs"),
+        ("burst_ratio", "SecondaryRatioBp"),
         ("chance", "RatioBp"), ("damage_ratio", "SecondaryRatioBp"), ("last_stun", "ExtraDurationMs"),
     ):
         if source in value:
@@ -421,12 +421,19 @@ def parameter_projection(parameters):
         ("COMBAT.CommitProjectileSec", "CommitProjectileMs"), ("COMBAT.CommitGroundSec", "CommitGroundMs"),
         ("COMBAT.CommitLockSec", "CommitLockMs"), ("COMBAT.PinSec", "PinMs"), ("COMBAT.PinImpact", "PinImpactP2"),
         ("COMBAT.PinImpactADRatio", "PinImpactADRatioBp"), ("COMBAT.PassivePushKeepFloor", "PushKeepFloorBp"),
+        ("COMBAT.WallReboundRatio", "WallReboundBp"), ("COMBAT.BodyCarryRatio", "BodyCarryBp"),
+        ("COMBAT.WallRiseSec", "WallRiseMs"), ("COMBAT.TrapLaunchSec", "TrapLaunchMs"),
+        ("COMBAT.DashWallStrikeADRatio", "DashWallStrikeADRatioBp"),
+        ("COMBAT.WallShoulderSec", "WallShoulderMs"), ("COMBAT.KnockEndSpeedRatio", "KnockEndSpeedBp"),
+        ("COMBAT.BoardEdgeOnRatio", "BoardEdgeOnBp"),
         ("COMBAT.PreInputCooldownTailSec", "PreInputCooldownTailMs"), ("COMBAT.PreInputControlTailSec", "PreInputControlTailMs"),
         ("PRESENTATION.ThreatFarDim", "ThreatFarDimBp"))}
     result["Grammar"].update({dest: rational(parameters[source]) for source, dest in (
         ("COMBAT.PinMinRemainingCm", "PinMinRemainingCm"), ("COMBAT.CommitDisplaceCm", "CommitDisplaceCm"),
+        ("COMBAT.TrapLaunchCm", "TrapLaunchCm"),
         ("PRESENTATION.ThreatFarCm", "ThreatFarCm"),
         ("PRESENTATION.ThreatFrameLiftCm", "ThreatFrameLiftCm"))})
+    result["Grammar"]["CreationLiveCap"] = parameters["COMBAT.CreationLiveCap"]
     for group in ("Elements", "Ground"):
         result[group] = {}
     for source, kind, dest in (

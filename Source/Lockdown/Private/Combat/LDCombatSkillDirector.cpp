@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Combat/LDGroundLanding.h"
+#include "Combat/LDGroundFan.h"
 #include "LDPropHits.h"
 #include "Combat/LDDashContactRules.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -55,39 +56,22 @@ namespace LDCombatSkillDetail
     };
 }
 
-void ALDCombatDirector::GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out,
-    TArray<double>* OutYawDeg)
+void ALDCombatDirector::GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, double RangeCm,
+    TArray<FVector>& Out, TArray<double>* OutYawDeg)
 {
-    Out.Reset();
-    if (OutYawDeg) { OutYawDeg->Reset(); }
-    // projectile_fan on a ground release: Count landings at the aimed distance, spread evenly over the fan's angle round the
-    // caster (the aimed one in the middle), as its flights spread on a directional release.
-    const int32 Count=Fan ? FMath::Max(Fan->Count,1) : 1;
-    const double Spread=Fan ? LDCombatSkillDetail::Cm(Fan->AngleDegrees) : 0.;
-    const FVector Throw(Point.X-From.X,Point.Y-From.Y,0.);
-    for (int32 Shot=0; Shot<Count; ++Shot)
-    {
-    const double Yaw=Count>1 ? -Spread*.5+Spread*double(Shot)/double(Count-1) : 0.;
-    const FVector Turned=Throw.RotateAngleAxis(Yaw,FVector::UpVector);
-    Out.Add(FVector(From.X+Turned.X,From.Y+Turned.Y,Point.Z));
-    if (OutYawDeg) { OutYawDeg->Add(Yaw); }
-    }
-    // The aimed landing first (it keeps a previewed landing's key).
-    if (Count>1)
-    {
-    const int32 Middle=(Count-1)/2;
-    Out.Swap(0,Middle);
-    if (OutYawDeg) { OutYawDeg->Swap(0,Middle); }
-    }
+    // projectile_fan on a ground release: Count landings at the aimed distance, spread round the caster over the fan's angle
+    // as wide as the throw is long (LDGroundFan, the HUD's preview too), the aimed one first.
+    LDGroundFan::Spots(From, Point, Fan ? Fan->Count : 1, Fan ? LDCombatSkillDetail::Cm(Fan->AngleDegrees) : 0., RangeCm, Out, OutYawDeg);
 }
 
-bool ALDCombatDirector::LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error) const
+bool ALDCombatDirector::LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error,
+    const FVector* Origin) const
 {
     const UWorld* World=GetWorld();
     const auto* Registry=World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
     const auto* Geometry=Registry ? Registry->GetGeometry() : nullptr;
     const bool bRegistered=Registry && Registry->Enabled() && Geometry && !Geometry->Surfaces.IsEmpty();
-    const FVector Foot=FootOf(Caster);
+    const FVector Foot=Origin ? *Origin : FootOf(Caster);
     const FLDDemoContentSnapshot* Content=Catalog();
     FCollisionShape Capsule;
     if (bRegistered && (!Content || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))) { return false; }
@@ -180,6 +164,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     if (bFlight && !bLandingDelivery) { return true; }
     const auto* Releaser=ActorOf(Body);
     const FVector SelfFoot=Releaser ? FootOf(*Releaser) : FVector::ZeroVector;
+    // A ground point aims from the foot it was accepted at (a light windup may walk on): its point, fan, bags and zone all open
+    // from there, as its preview and its locked landings did.
+    const bool bGroundAim=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery;
+    const FVector AimFoot=bGroundAim && Action.AcceptFootCm.IsSet() ? *Action.AcceptFootCm : SelfFoot;
     FVector Aim=FVector(Action.Direction.X,Action.Direction.Y,0.).GetSafeNormal2D();
     if (Aim.IsNearlyZero() && Releaser) { Aim=Releaser->GetActorForwardVector().GetSafeNormal2D(); }
     const FVector Behind=SelfFoot-Aim*SelfBagBehindCm;
@@ -190,7 +178,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     if (!Releaser) { Error=TEXT("A ground skill lost its releasing body."); return false; }
     // The point a creation stands on: the requested point within reach, a locked target's feet, or where a flight stopped.
     const bool bLocked=Target.Mode==ELDDemoTargetMode::Unit;
-    FVector Point=SelfFoot + FVector(Action.TargetPoint.X-SelfFoot.X, Action.TargetPoint.Y-SelfFoot.Y, 0).GetClampedToMaxSize(GroundReachCm);
+    FVector Point=AimFoot + FVector(Action.TargetPoint.X-AimFoot.X, Action.TargetPoint.Y-AimFoot.Y, 0).GetClampedToMaxSize(GroundReachCm);
     Point.Z=Action.TargetPoint.Z;
     if (bLandingDelivery || bLocked) { Point=Action.TargetPoint; }
     // double_stall: every bag and trap also stands at its caster (a bag just behind it; in front of it for a self release).
@@ -201,6 +189,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     // projectile_fan on a ground release: three landings (GroundFanSpots).
     const FLDDemoEffectDefinition* GroundFan=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery
         ? Op(Values, ELDDemoEffectOp::ProjectileFan) : nullptr;
+    // C-12 / 天女散花: a previewed throw lands on the landings its windup locked and warned, the fanned ones included.
+    const bool bLockedFan=GroundFan && Action.Landing.IsSet() && Action.Landing->FanCentresCm.Num()==Action.Landing->FanKeys.Num();
     // P1-C: the impact and every creation land with the radii their preview and their public look showed (越杀越大 included):
     // the impact's own, a trap's trigger and blast and a bag's or wall's size grow by the same GrowScale (a wall still held
     // to its cap, GrownBagOf).
@@ -218,17 +208,18 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         if (!bDragged)
         {
             const FVector Throw=(Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery) || bLocked
-                ? FVector(Point.X-SelfFoot.X,Point.Y-SelfFoot.Y,0.).GetSafeNormal2D() : FVector::ZeroVector;
+                ? FVector(Point.X-AimFoot.X,Point.Y-AimFoot.Y,0.).GetSafeNormal2D() : FVector::ZeroVector;
             const FVector Facing=Throw.IsNearlyZero() ? Aim : Throw;
             Along=FVector(-Facing.Y,Facing.X,0.);
         }
         const FLDDemoEffectDefinition* Bounce=Op(Values, ELDDemoEffectOp::WallBounce);
         const FLDDemoEffectDefinition* Rebound=Op(Values, ELDDemoEffectOp::PushRebound);
-        // A ground fan lays one at each of its landings, each square to its own throw (a dragged line turns with it).
+        // A ground fan lays one at each of its landings, each square to its own throw (a dragged line turns with it), opened
+        // from the accepting foot as its preview was.
         TArray<FVector> Spots;
         TArray<double> Yaws;
-        GroundFanSpots(SelfFoot, Centre, GroundFan, Spots, &Yaws);
-        if (!LandFanSpots(*Releaser, Spots, &Yaws, Error)) { return false; }
+        GroundFanSpots(AimFoot, Centre, GroundFan, GroundReachCm, Spots, &Yaws);
+        if (!LandFanSpots(*Releaser, Spots, &Yaws, Error, bGroundAim ? &AimFoot : nullptr)) { return false; }
         if (bStall) { Spots.Add(bSelf ? Front : Behind); Yaws.Add(0.); }
         for (int32 SpotIndex=0; SpotIndex < Spots.Num(); ++SpotIndex)
         {
@@ -251,8 +242,24 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         if (!Impact && !Trap) { return true; }
     }
     TArray<FVector> GroundSpots;
-    GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
-    if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error)) { return false; }
+    if (bLockedFan)
+    {
+        GroundSpots.Add(Action.Landing->CentreCm);
+        GroundSpots.Append(Action.Landing->FanCentresCm);
+    }
+    else
+    {
+        GroundFanSpots(bSelf && !bLandingDelivery ? SelfFoot : AimFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundReachCm, GroundSpots);
+        if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error, bGroundAim ? &AimFoot : nullptr)) { return false; }
+    }
+    // Mechanics phase 2 (PO-approved 2026-12-20): a spring trap launches along its placement drag, else along the throw (the
+    // caster's foot to the trap), else the aim; a skill keeps COMBAT.CreationLiveCap armed traps per copy.
+    FVector TrapLaunch=Payload.CastLedger.IsValid() ? FVector(Payload.CastLedger->LineAlong.X,Payload.CastLedger->LineAlong.Y,0.).GetSafeNormal()
+        : FVector::ZeroVector;
+    if (TrapLaunch.IsNearlyZero()) { TrapLaunch=FVector(Point.X-SelfFoot.X,Point.Y-SelfFoot.Y,0.).GetSafeNormal2D(); }
+    if (TrapLaunch.IsNearlyZero()) { TrapLaunch=FVector(Aim.X,Aim.Y,0.).GetSafeNormal2D(); }
+    const FLDDemoContentSnapshot* TrapContent=Catalog();
+    const int32 TrapLiveCap=TrapContent ? FMath::Max(TrapContent->Get().Parameters.Grammar.CreationLiveCap,1) : 1;
     // Lays one ground effect of Shape (the throw's impact, or a trap) at each of Spots.
     const auto Lay=[&](const FLDDemoEffectDefinition& Shape, bool bAsTrap, TConstArrayView<FVector> Spots, int32 Allowed) -> bool
     {
@@ -267,6 +274,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
                 Ground.CentreCm=Action.Landing->CentreCm;
                 Ground.ObservedKey=Action.Landing->ObservedKey;
             }
+            else if (!bAsTrap && bLockedFan && Action.Landing->FanKeys.IsValidIndex(SpotIndex-1))
+            { Ground.ObservedKey=Action.Landing->FanKeys[SpotIndex-1]; }
             // Every other ground effect keeps its own observed key: a crafted release may leave a zone, a tape or a trap under
             // the same effect id, and a 再来一遍 repeat lays its impact without the first release's previewed landing.
             else { Ground.ObservedKey=FGuid::NewGuid(); }
@@ -279,32 +288,41 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             Ground.Origin=bAsTrap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
             if (bAsTrap)
             {
+                // A trap lies on the walkable floor under its spot, as a bag does (PlaceBag): an aimed point's height is the
+                // client's and only a hint, so the plate never sits under the floor or floats over it.
+                if (FVector Floor; GetWorld() && LDCreationGround::GroundNear(*GetWorld(), Ground.CentreCm, Floor)) { Ground.CentreCm.Z=Floor.Z; }
                 // S19 (spec §9): armed from its placement for its life; a trigger starts its own fuse (AdvanceSkillContent).
                 Ground.ReadyAtMs=NowMs;
                 Ground.FuseMs=Shape.DelayMs;
                 if (Ground.FuseMs < 0 || !LDMatchLifecycle::AddDurationMs(NowMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
-                // A newer trap replaces the oldest armed or fusing trap of the same skill by triggering it immediately;
-                // another skill's traps stay.
+                // A newer trap never sets the old ones off (Mechanics phase 2): past the skill's live cap (COMBAT.CreationLiveCap
+                // per copy) the oldest armed one runs out at once, quietly; another skill's traps stay.
                 TArray<int32> Owned;
                 for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
                 {
                     const FLDCombatGroundEffect& Held=GroundEffects[Index];
-                    if (Held.bTrap && Held.Payload.SourceEntity == Body.Victim.EntityId && Held.Payload.Source == Payload.Source) { Owned.Add(Index); }
+                    if (Held.bTrap && !Held.bTriggered && Held.ExpiresAtMs > NowMs && Held.Payload.SourceEntity == Body.Victim.EntityId
+                        && Held.Payload.Source == Payload.Source) { Owned.Add(Index); }
                 }
                 Owned.Sort([this](int32 Left, int32 Right) { return GroundEffects[Left].CreatedSerial < GroundEffects[Right].CreatedSerial; });
-                const int32 EvictCount=FMath::Max(0,Owned.Num()-Allowed+1);
+                const int32 EvictCount=FMath::Max(0,Owned.Num()-Allowed*TrapLiveCap+1);
                 for (int32 Drop=0; Drop<EvictCount; ++Drop)
                 {
                     if (!GroundEffects.IsValidIndex(Owned[Drop])) { continue; }
-                    FLDCombatGroundEffect& Evicted=GroundEffects[Owned[Drop]];
-                    Evicted.bTriggered=true;
-                    Evicted.ReadyAtMs=NowMs;
+                    GroundEffects[Owned[Drop]].ExpiresAtMs=NowMs;
                 }
+                Ground.LaunchDir=TrapLaunch;
                 Ground.CreatedSerial=++NextAreaSerial;
             }
             else if (!LDMatchLifecycle::AddDurationMs(NowMs, Shape.DelayMs, Ground.ReadyAtMs, Error)
                 || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
             NoteBlinkAnchor(Ground.Payload.SourceEntity,Ground.Payload.EffectId,Ground.ReadyAtMs);
+            if (bAsTrap)
+            {
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_PLACED t=%lld owner=%s at=%s trigger_cm=%.0f blast_cm=%.0f until=%lld launch=%s"),NowMs,
+                    *LDLog::Id(Ground.Payload.SourceEntity),*Ground.CentreCm.ToCompactString(),Ground.InnerRadiusCm,Ground.RadiusCm,Ground.ExpiresAtMs,
+                    *Ground.LaunchDir.ToCompactString());
+            }
             GroundEffects.Add(MoveTemp(Ground));
             bHandled=Target.Mode==ELDDemoTargetMode::GroundPoint;
         }
@@ -370,6 +388,8 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             if (NowMs >= Ground.ExpiresAtMs)
             {
                 // creation_burst: a trap that ran out still throws its release's shards.
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_EXPIRED t=%lld owner=%s at=%s"),NowMs,*LDLog::Id(Ground.Payload.SourceEntity),
+                    *Ground.CentreCm.ToCompactString());
                 if (!CreationEnded(Ground.Payload, Ground.CentreCm, Error)) { return false; }
                 GroundEffects.RemoveAt(Index);
                 continue;
@@ -379,8 +399,8 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             if (Targets.IsEmpty()) { continue; }
             Ground.bTriggered=true;
             if (!LDMatchLifecycle::AddDurationMs(NowMs, Ground.FuseMs, Ground.ReadyAtMs, Error)) { return false; }
-            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_TRIGGERED t=%lld owner=%s blast_at=%lld"),NowMs,
-                *LDLog::Id(Ground.Payload.SourceEntity),Ground.ReadyAtMs);
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_TRIGGERED t=%lld owner=%s blast_at=%lld at=%s by=%s"),NowMs,
+                *LDLog::Id(Ground.Payload.SourceEntity),Ground.ReadyAtMs,*Ground.CentreCm.ToCompactString(),*LDLog::Id(Targets[0].Victim.EntityId));
             if (Ground.ReadyAtMs > NowMs) { continue; }
         }
         // Settle from a row taken out of the list: its area may demolish other traps (DemolishInCircle) and shift the rows.
@@ -393,6 +413,13 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
                 +Fired.Payload.PackageScaleBp%10000*ScaleBp/10000;
         }
         if (!CollectAreaTargets(Fired.CentreCm, Fired.RadiusCm, Holder, Fired.Payload.SourceEntity, Targets, Error)) { return false; }
+        // Mechanics phase 2 弹簧陷阱 (PO-approved 2026-12-20): the plate snaps up and launches whom it catches along its set
+        // direction (COMBAT.TrapLaunchCm over COMBAT.TrapLaunchSec, or the package's own longer push): an ordinary push, so the
+        // displacement chain, a wall slam and a body crash all answer it; the skill's package lands on each.
+        const FLDDemoContentSnapshot* SpringContent=Fired.bTrap ? Catalog() : nullptr;
+        const FLDDemoGrammarParameters* Spring=SpringContent ? &SpringContent->Get().Parameters.Grammar : nullptr;
+        const double LaunchCm=Spring && Spring->TrapLaunchCm.Denominator>0
+            ? double(Spring->TrapLaunchCm.Numerator)/double(Spring->TrapLaunchCm.Denominator) : 0.;
         for (const auto& Ref : Targets)
         {
             ALDCharacter* Target=nullptr;
@@ -403,15 +430,31 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             // 手感火热 (Phase 2E) reads where the body stood in the blast.
             Hit.AreaCentreCm=Fired.CentreCm;
             Hit.AreaRadiusCm=Fired.RadiusCm;
+            const FVector Launch=Fired.LaunchDir.IsNearlyZero() ? FVector(FootOf(*Target)-Fired.CentreCm).GetSafeNormal2D() : Fired.LaunchDir;
+            if (Fired.bTrap && LaunchCm>0. && !Launch.IsNearlyZero())
+            {
+                if (Hit.bKnockbackPull || Hit.KnockbackCm<LaunchCm)
+                { Hit.KnockbackCm=LaunchCm; Hit.KnockbackMs=FMath::Max<int64>(Spring->TrapLaunchMs,1); }
+                Hit.bKnockbackPull=false;
+                Hit.KnockbackStopCm=0;
+                Hit.bKnockbackFromAnchor=true;
+                Hit.KnockbackAnchorCm=FootOf(*Target)-Launch*100.;
+                if (Hit.KnockbackSource.Kind==ELDCombatSourceKind::None) { Hit.KnockbackSource=Hit.Source; }
+            }
             // A blast pushes away from its own point; a centre pull (an anchored pull) gathers toward it.
-            if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
+            else if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
             { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Fired.CentreCm; }
             PendingHits.Add(MoveTemp(Hit));
         }
-        if (!HitBagsInCircle(Fired.CentreCm, Fired.RadiusCm, Fired.Payload, NowMs, Error, &Index)) { return false; }
-        LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload);
+        if (!Fired.bTrap)
+        {
+            if (!HitBagsInCircle(Fired.CentreCm, Fired.RadiusCm, Fired.Payload, NowMs, Error, &Index)) { return false; }
+            LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload);
+        }
         if (Fired.bTrap)
         {
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TRAP_SPRING t=%lld owner=%s at=%s targets=%d launch=%s cm=%.0f"),NowMs,
+                *LDLog::Id(Fired.Payload.SourceEntity),*Fired.CentreCm.ToCompactString(),Targets.Num(),*Fired.LaunchDir.ToCompactString(),LaunchCm);
             BurstCreation(Fired.ObservedKey.IsValid() ? Fired.ObservedKey : Fired.Payload.EffectId, Fired.Payload, Fired.CentreCm,
                 Fired.RadiusCm, NowMs);
         }
@@ -569,6 +612,40 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
         UE_LOG(LogLDCombat,Log,TEXT("LD_DASH_CONTACT t=%lld src=%s target=%s effect=%s native=%d phase=%d"),
             NowMs,*LDLog::Id(Body->Victim.EntityId),*LDLog::Id(Contact.Target.Victim.EntityId),
             *LDLog::Id(Dash.EffectId),bNativeHit,Dash.bPhase);
+    }
+    // Mechanics phase 2 (PO-approved 2026-12-20): a dash run into an enemy wall strikes it once for COMBAT.DashWallStrikeADRatio
+    // of the dasher's AD.
+    if (const FLDDemoContentSnapshot* WallContent=Catalog())
+    {
+        const int64 StrikeBp=WallContent->Get().Parameters.Grammar.DashWallStrikeADRatioBp;
+        for (const auto& Frame : ContactMotion)
+        {
+            if (!Frame.Dash.IsValid() || !Frame.Batch.IsValid() || StrikeBp<=0) { continue; }
+            ALDCharacter* Dasher=nullptr;
+            const FLDBodyCombatState* DashBody=FindBody(Frame.Dash->Body,&Dasher);
+            if (!DashBody || !Dasher || DashBody->bPendingDeath) { continue; }
+            const double DashReach=Dasher->GetCapsuleComponent()->GetScaledCapsuleRadius()+2.;
+            for (const auto& Record : Frame.Batch->Records)
+            {
+                if (Record.Kind!=ELDNativeMotionRecordKind::Movement) { continue; }
+                const int32 WallIndex=EnemyWallNear(DashBody->Victim.EntityId,Record.FromFootCm,Record.ToFootCm,DashReach);
+                if (WallIndex==INDEX_NONE || Bags[WallIndex].DashStruck.Contains(Frame.Dash->EffectId)) { continue; }
+                Bags[WallIndex].DashStruck.Add(Frame.Dash->EffectId);
+                FLDCombatHit Strike;
+                Strike.HitId=FGuid::NewGuid();
+                Strike.EffectId=Frame.Dash->EffectId;
+                Strike.SourceBody=Frame.Dash->Body;
+                Strike.SourceEntity=DashBody->Victim.EntityId;
+                Strike.CreditOwner=DashBody->Victim.Kind==ELDVictimKind::Contender ? DashBody->Victim.EntityId : FGuid();
+                Strike.HitClass=ELDCombatHitClass::Ability;
+                Strike.SourceADP2=DashBody->AttributeProjection.Final.ADP2;
+                Strike.ADRatioBp=StrikeBp;
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_WALL_STRUCK t=%lld by=%s wall=%s kind=dash"),NowMs,*LDLog::Id(DashBody->Victim.EntityId),
+                    *LDLog::Id(Bags[WallIndex].Payload.SourceEntity));
+                DamageBag(Bags[WallIndex],Strike,NowMs);
+                break;
+            }
+        }
     }
     for (const auto& Frame : ContactMotion)
     {

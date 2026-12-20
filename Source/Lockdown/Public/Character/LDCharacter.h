@@ -46,6 +46,8 @@ public:
     // proxies: pose Attack 1, Cast 2; markers root 16, camp_returning 32, shield 64, respawn_protection 128.
     static uint8 PresentationCue(ELDObservedActionCue Cue, const TArray<FLDObservedStatus>& Statuses);
     static bool PresentationKnockback(const TArray<FLDObservedStatus>& Statuses);
+    // A mechanic's camera kick on the own body (LDMechanicFeel: a push, a slam, a crash): Cm along Along, the nudge's shape.
+    void MechanicKick(const FVector& Along, float Cm);
     static bool PresentationOwnerView(const FLDCombatOwnerView& View, const FLDOwnerState& Owner, bool bHasClock);
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 protected:

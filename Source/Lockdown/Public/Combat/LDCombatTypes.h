@@ -501,6 +501,22 @@ struct FLDCombatEntryView
     // the tape's length, 0 when it lays none. Its HUD preview and drag (ALDPlayerController::LineAimLengthCm).
     UPROPERTY() int32 WallLengthCm=0;
     UPROPERTY() int32 TapeLengthCm=0;
+    // Mechanics phase 2 aim shapes, as the release would place them now: the wall's whole thickness; a spring trap's catch
+    // radius and launch distance (its drag sets the launch); a standing board's face width (its drag sets the face); a
+    // flight's wall bounces and whether it comes back; the push its hits carry (0 for a pull or none).
+    UPROPERTY() int32 WallThickCm=0;
+    UPROPERTY() int32 TrapRadiusCm=0;
+    UPROPERTY() int32 TrapLaunchCm=0;
+    UPROPERTY() int32 BoardWidthCm=0;
+    UPROPERTY() int32 BoardAheadCm=0;
+    UPROPERTY() uint8 FlightBounces=0;
+    UPROPERTY() bool bFlightReturns=false;
+    UPROPERTY() int32 KnockCm=0;
+    // A link_line stake (拉帮结派) as the release would place it now: its post's body radius (0 without one), and whether it
+    // stands at the caster's foot rather than on the aim point or the locked target's feet (LDCombatSourceRules::
+    // StakeAtCasterFoot). Its line runs to every other live creation of its owner, else back to the owner, at any length.
+    UPROPERTY() int32 StakeRadiusCm=0;
+    UPROPERTY() bool bStakeAtFeet=false;
     // P1-B 地面投掷超射程规则: a ground skill whose release places a standing creation the player sets on a spot (a wall, a
     // mine, a tape, a stake: LDSkillCraft::PrecisePlacement of its composed effects). Under the Smart overreach rule it walks
     // into range and lands on the clicked point; every other ground skill casts at once on its range's rim.
@@ -513,6 +529,10 @@ struct FLDCombatEntryView
     UPROPERTY() float AreaRadiusCm=0.f;
     UPROPERTY() float ZoneRadiusCm=0.f;
     UPROPERTY() float ProjectileRadiusCm=0.f;
+    // 天女散花 on a ground release: its landings (projectile_fan's count, 0 without a fan) and the fan's whole angle; the held
+    // aim previews each landing by the authority's own spread (LDGroundFan::Spots).
+    UPROPERTY() uint8 GroundFanCount=0;
+    UPROPERTY() float GroundFanAngleDegrees=0.f;
     UPROPERTY() int64 MomentumCostP2=0;
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).

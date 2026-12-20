@@ -5,6 +5,7 @@
 #include "Combat/LDSkillCraft.h"
 #include "Core/LDLog.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Engine/World.h"
@@ -94,24 +95,39 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
         }
     }
     Bag.HpP2 = FMath::Max<int64>(HpP2, 1);
+    Bag.MaxHpP2 = Bag.HpP2;
+    Bag.PlacedAtMs = NowMs;
     if (Bag.BodyRadiusCm <= 0 || Bag.BlastRadiusCm <= 0 || !LDMatchLifecycle::AddDurationMs(NowMs, Effect.DurationMs, Bag.ExpiresAtMs, Error))
     {
         if (Error.IsEmpty()) { Error = TEXT("A bag needs a body, a blast and a life."); }
         return false;
     }
-    // One skill keeps Count live bags (A: two), Y12 one more per copy; the oldest goes quietly. Walls are not counted: every
-    // wall stands for its own life, so a skill raises as many as its cooldown allows.
+    // One skill keeps Count live bags (A: two), Y12 one more per copy; the oldest goes quietly. Mechanics phase 2 (PO-approved
+    // 2026-12-20): a skill keeps COMBAT.CreationLiveCap live walls per copy as well, the oldest sinking when another rises.
+    const FLDDemoContentSnapshot* Content = Catalog();
+    if (!Content) { Error = TEXT("A bag needs the approved Demo content."); return false; }
+    const FLDDemoGrammarParameters& Grammar = Content->Get().Parameters.Grammar;
+    const bool bWall = Bag.HalfLengthCm > 0 && !bStake;
     int32 Allowed = FMath::Max(Effect.Count, 1);
     TArray<FLDPassiveEffectRef> Stalls;
     if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
     Allowed += Stalls.Num();
+    if (bWall) { Allowed *= FMath::Max(Grammar.CreationLiveCap, 1); }
     TArray<int32> Owned;
-    for (int32 Index = 0; Index < Bags.Num() && Bag.HalfLengthCm <= 0; ++Index)
+    for (int32 Index = 0; Index < Bags.Num(); ++Index)
     {
         if (Bags[Index].Payload.SourceEntity == Body.Victim.EntityId && Bags[Index].Payload.Source == Payload.Source
-            && Bags[Index].bStake == bStake && Bags[Index].HalfLengthCm <= 0) { Owned.Add(Index); }
+            && Bags[Index].bStake == bStake && (Bags[Index].HalfLengthCm > 0) == (Bag.HalfLengthCm > 0)) { Owned.Add(Index); }
     }
-    for (int32 Drop = Owned.Num() - Allowed; Drop >= 0; --Drop) { RemoveBag(Owned[Drop]); }
+    for (int32 Drop = Owned.Num() - Allowed; Drop >= 0; --Drop)
+    {
+        if (bWall)
+        {
+            UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_WALL_SINK t=%lld owner=%s via=%s cap=%d"), NowMs, *LDLog::Id(Body.Victim.EntityId),
+                *LDLog::Source(Payload.Source), Allowed);
+        }
+        RemoveBag(Owned[Drop]);
+    }
     // A wall stands on the walkable ground under its middle (the requested height may be the caster's, a clamped point's).
     if (Bag.HalfLengthCm > 0)
     {
@@ -126,6 +142,13 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     Bag.Blocker = Blocker;
     ShapeBagBlocker(Bag);
     GhostBodiesInBag(Bag);
+    // Mechanics phase 2: a wall rises for COMBAT.WallRiseSec (a warning shows its footprint; shots, blasts and strikes pass it
+    // meanwhile, and whoever stood on it is walked through), then stands and shoulders whoever is still on it out (RaiseWall).
+    if (bWall && Grammar.WallRiseMs > 0)
+    {
+        Bag.bRisen = false;
+        if (!LDMatchLifecycle::AddDurationMs(NowMs, Grammar.WallRiseMs, Bag.RiseUntilMs, Error)) { return false; }
+    }
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG t=%lld owner=%s via=%s centre=%s hp=%lld blast=%.0f until=%lld length=%.0f along=%s bouncy=%d"), NowMs,
         *LDLog::Id(Body.Victim.EntityId), *LDLog::Source(Payload.Source), *Centre.ToCompactString(), Bag.HpP2, Bag.BlastRadiusCm,
         Bag.ExpiresAtMs, Bag.HalfLengthCm * 2., *Bag.Along.ToCompactString(), Bag.bBouncy ? 1 : 0);
@@ -283,7 +306,7 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
         if (FVector::Dist2D(Near, From) > RadiusCm + Bag.BodyRadiusCm) { continue; }
         bool bSees = false;
         if (!AreaSees(From, Near, bSees, Error)) { return false; }
-        if (!bSees) { continue; }
+        if (!bSees || WallShields(From, Near, &Bag)) { continue; }
         if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
         if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
         TouchOwnBag(Bag, Payload, From, NowMs);
@@ -303,7 +326,8 @@ bool ALDCombatDirector::IsOwnCreationHit(const FLDCombatHit& Payload, const FGui
 
 void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, const FVector& From, int64 NowMs)
 {
-    if (Bag.bEscort || Bag.HpP2 <= 0) { return; }
+    // A link stake stands for its owner's line: the owner's own hits and pushes neither move nor set it off.
+    if (Bag.bEscort || Bag.bStake || Bag.HpP2 <= 0) { return; }
     if (Hit.KnockbackCm > 0)
     {
         // A push slides the bag away from where the hit came from, a pull toward it (stopping short as a body would); the
@@ -500,7 +524,7 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
         double T = 0;
         // A bouncy wall turns its owner's other flights instead (FirstBagOnSegment); the touch never reaches it first. A carrying
         // flight pushes it like any other wall.
-        if (Bag.HpP2 <= 0 || Bag.bEscort || (Bag.bBouncy && !Flight.bCarry) || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
+        if (Bag.HpP2 <= 0 || Bag.bEscort || Bag.bStake || (Bag.bBouncy && !Flight.bCarry) || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
             || !IsOwnCreationHit(Flight.Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId)
             || BagGapToSegment(Bag, From, To, T) > Flight.RadiusCm) { continue; }
         Met.Add({T, Index, INDEX_NONE});
@@ -563,7 +587,7 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
 }
 
 int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm,
-    double& OutFraction, const FGuid& EffectId, bool bCarried) const
+    double& OutFraction, const FGuid& EffectId, bool bCarried, const FGuid& PassBag) const
 {
     int32 First = INDEX_NONE;
     OutFraction = 1;
@@ -575,8 +599,16 @@ int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& F
         // every wall it reaches, bouncy or not, so only an enemy board (escort, reflecting) stops or turns it.
         const bool bOwnBouncy = !bCarried && EffectId.IsValid() && Bag.bBouncy && Bag.Payload.SourceEntity == Source
             && Bag.Payload.EffectId != EffectId;
+        // Mechanics phase 2: a standing wall stops (or turns) its owner's own flights too, all but the release that raised it;
+        // a rising one stops nothing yet.
+        const bool bOwnWall = !bCarried && EffectId.IsValid() && Bag.HalfLengthCm > 0 && !Bag.bStake && Bag.Payload.SourceEntity == Source
+            && Bag.Payload.EffectId != EffectId;
+        // Mechanics phase 2: a board turns its owner's own flights too (carrying ones as well), all but the release that set it;
+        // the board that just turned this flight is passed while the flight still touches it (PassBag, no reflection loop).
+        if (PassBag.IsValid() && Bag.ObservedKey == PassBag) { continue; }
+        const bool bOwnBoard = EffectId.IsValid() && Bag.bReflect && Bag.Payload.SourceEntity == Source && Bag.Payload.EffectId != EffectId;
         const bool bEnemy = BagIsEnemyOf(Bag, Source) && (!bCarried || Bag.bEscort || Bag.bReflect);
-        if (Bag.HpP2 <= 0 || (!bEnemy && !bOwnBouncy)) { continue; }
+        if (Bag.HpP2 <= 0 || (!bEnemy && !bOwnBouncy && !bOwnWall && !bOwnBoard) || (Bag.HalfLengthCm > 0 && !Bag.bRisen)) { continue; }
         const double Reach = RadiusCm + Bag.BodyRadiusCm;
         const auto GapAt = [&](double T) { return FVector::Dist2D(BagNearest(Bag, From + Way * T), From + Way * T); };
         double Entry = 0;
@@ -608,9 +640,73 @@ int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& F
     return First;
 }
 
+void ALDCombatDirector::RaiseWall(FLDCombatBag& Wall, int64 NowMs)
+{
+    if (Wall.bRisen || NowMs < Wall.RiseUntilMs) { return; }
+    Wall.bRisen = true;
+    GhostBodiesInBag(Wall);
+    // Never trapped: each body on the footprint is shouldered out to the face nearer its feet (its capsule clear of the wall),
+    // a short slide of its own that is no control (no window, no diminishing, no interruption).
+    const FVector Side(-Wall.Along.Y, Wall.Along.X, 0.);
+    int32 Shouldered = 0;
+    // COMBAT.WallShoulderSec: the shoulder's slide (not a control).
+    const FLDDemoContentSnapshot* ShoulderContent = Catalog();
+    const double ShoulderSeconds = ShoulderContent && ShoulderContent->Get().Parameters.Grammar.WallShoulderMs > 0
+        ? double(ShoulderContent->Get().Parameters.Grammar.WallShoulderMs) / 1000. : .12;
+    for (const TWeakObjectPtr<ALDCharacter>& Ghost : Wall.Ghosts)
+    {
+        ALDCharacter* Standing = Ghost.Get();
+        auto* Move = Standing ? Cast<ULDCharacterMovementComponent>(Standing->GetCharacterMovement()) : nullptr;
+        if (!Move) { continue; }
+        const FVector Foot = FootOf(*Standing);
+        const double Off = FVector::DotProduct(FVector(Foot.X - Wall.CentreCm.X, Foot.Y - Wall.CentreCm.Y, 0.), Side);
+        const FVector Out = Off >= 0. ? Side : -Side;
+        const double NeedCm = Wall.BodyRadiusCm + Standing->GetCapsuleComponent()->GetScaledCapsuleRadius() + 4. - FMath::Abs(Off);
+        if (NeedCm <= 0.) { continue; }
+        FString Why;
+        if (Move->StartDemoDash(Out, NeedCm, ShoulderSeconds, Why, true)) { ++Shouldered; }
+    }
+    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_WALL_RISEN t=%lld owner=%s centre=%s shouldered=%d"), NowMs, *LDLog::Id(Wall.Payload.SourceEntity),
+        *Wall.CentreCm.ToCompactString(), Shouldered);
+}
+
+bool ALDCombatDirector::WallShields(const FVector& From, const FVector& To, const FLDCombatBag* Except) const
+{
+    const FVector2D A(From.X, From.Y), B(To.X, To.Y);
+    for (const FLDCombatBag& Wall : Bags)
+    {
+        if (&Wall == Except || Wall.HpP2 <= 0 || Wall.HalfLengthCm <= 0 || !Wall.bRisen || Wall.bStake) { continue; }
+        const FVector2D Mid(Wall.CentreCm.X, Wall.CentreCm.Y), Run = FVector2D(Wall.Along.X, Wall.Along.Y).GetSafeNormal();
+        const FVector2D Side(-Run.Y, Run.X);
+        const double SideA = FVector2D::DotProduct(A - Mid, Side), SideB = FVector2D::DotProduct(B - Mid, Side);
+        // Behind it: the two ends lie on opposite faces and the crossing falls on the wall (its ends' half thickness included).
+        if (SideA * SideB >= 0.) { continue; }
+        const FVector2D Cross = A + (B - A) * (SideA / (SideA - SideB));
+        if (FMath::Abs(FVector2D::DotProduct(Cross - Mid, Run)) <= Wall.HalfLengthCm + Wall.BodyRadiusCm) { return true; }
+    }
+    return false;
+}
+
+int32 ALDCombatDirector::EnemyWallNear(const FGuid& Source, const FVector& From, const FVector& To, double ReachCm) const
+{
+    int32 First = INDEX_NONE;
+    double FirstAt = 2.;
+    for (int32 Index = 0; Index < Bags.Num(); ++Index)
+    {
+        const FLDCombatBag& Wall = Bags[Index];
+        if (Wall.HpP2 <= 0 || Wall.HalfLengthCm <= 0 || !Wall.bRisen || Wall.bStake || !BagIsEnemyOf(Wall, Source)) { continue; }
+        double Along = 0.;
+        if (BagGapToSegment(Wall, From, To, Along) > ReachCm || Along >= FirstAt) { continue; }
+        First = Index;
+        FirstAt = Along;
+    }
+    return First;
+}
+
 bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
 {
-    // A body a bag was placed on is held again once it stands clear.
+    // A rising wall stands once its rise ends; a body a bag was placed on is held again once it stands clear.
+    for (FLDCombatBag& Rising : Bags) { RaiseWall(Rising, NowMs); }
     for (FLDCombatBag& Standing : Bags) { ReleaseBagGhosts(Standing, false); }
     for (int32 Index = 0; Index < Bags.Num();)
     {
@@ -631,8 +727,14 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
             for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
             if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
         }
-        // Escort bags leave without a blast; every other creation, including a link stake, explodes.
-        if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // Escort bags leave without a blast, and so does a link stake (it carries no payload of its own: its line ends with
+        // it); every other creation explodes.
+        if (Blowing.bStake)
+        {
+            UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_STAKE_END t=%lld owner=%s at=%s broken=%d"), NowMs, *LDLog::Id(Blowing.Payload.SourceEntity),
+                *Blowing.CentreCm.ToCompactString(), Blowing.HpP2 <= 0 ? 1 : 0);
+        }
+        else if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
         // creation_burst: the ended bag throws its release's shards.
         if (!Blowing.bEscort && !CreationEnded(Blowing.Payload, Blowing.CentreCm, Error)) { return false; }
     }

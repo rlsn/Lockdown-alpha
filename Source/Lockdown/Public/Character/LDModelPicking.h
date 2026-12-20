@@ -101,4 +101,10 @@ namespace LDModelPicking
     // segment reaches are skinned and tested, nearest bounds first, until no closer surface remains possible.
     LOCKDOWN_API bool TraceSkinned(const FSkinnedModel& Model, FSkinnedPose& Pose, const FVector& Start, const FVector& End,
         TFunctionRef<bool(int32 Material)> Shown, double& OutFraction);
+    // Whether any shown surface of the posed model lies on the segment before End (a hit at a fraction below 1): exactly
+    // TraceSkinned's hit with OutFraction < 1, but it stops at the first such surface, in any leaf order, without sorting.
+    LOCKDOWN_API bool BlockedSkinned(const FSkinnedModel& Model, FSkinnedPose& Pose, const FVector& Start, const FVector& End,
+        TFunctionRef<bool(int32 Material)> Shown);
+    // Whether any triangle meets the segment before End (0 <= fraction < 1): Trace's hit with OutFraction < 1.
+    LOCKDOWN_API bool Blocked(TConstArrayView<FVector3f> Vertices, TConstArrayView<uint32> Indices, const FVector& Start, const FVector& End);
 }

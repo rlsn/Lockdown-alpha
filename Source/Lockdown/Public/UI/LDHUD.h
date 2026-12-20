@@ -8,6 +8,7 @@
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDFx.h"
+#include "UI/LDHudBeats.h"
 #include "UI/LDHUDNext.h"
 #include "AI/LDCampThreat.h"
 #include "UI/LDTween.h"
@@ -24,6 +25,8 @@ class UDataTable;
 class UImage;
 class UProgressBar;
 class ULDPaintLayer;
+class ALDAimDecalsActor;
+namespace LDAimDecal { struct FMark; }
 class USizeBox;
 class UOverlay;
 class ULDCommandButton;
@@ -40,6 +43,7 @@ class ULDDevTestPanel;
 struct FLDDevTestResult;
 class FLDDemoContentSnapshot;
 struct FLDDemoContentDefinitions;
+struct FLDCombatOwnerView;
 class UTexture2D;
 
 // One own status as painted over the own overhead bars (ULDWorldLabels): its tone rim, glyph (shown without an imported
@@ -108,9 +112,14 @@ struct FLDHUDActionSlot
     // The face's colour (ULDHUD::PaintSlotFace): the main element (0: the neutral ink), and a completed recipe's gold rim.
     uint8 FaceElement=0;
     bool bFaceRecipe=false;
-    // A charged skill's ready charges, a figure in the face's top right corner.
+    // A charged skill's ready charges: the figure chip is no longer shown; the segmented lip over the face says them
+    // (ULDHUD::PaintChargeLip, HUD motion 11): the charges and the track as last sent and the ready count's confirmed changes.
     UPROPERTY() TObjectPtr<UBorder> ChargeChip;
     UPROPERTY() TObjectPtr<UTextBlock> ChargeCount;
+    int32 LipCharges=0;
+    int64 LipReadyAtMs=0;
+    int64 LipChargeMs=0;
+    LDHudBeats::FChargeWatch ChargeWatch;
     UPROPERTY() TObjectPtr<UBorder> CostChip;
     UPROPERTY() TObjectPtr<UTextBlock> Cost;
     UPROPERTY() TObjectPtr<UBorder> ControlChip;
@@ -160,10 +169,6 @@ struct FLDHUDActionSlot
     double GapShakeAt=-1;
     // P1-B 预输入上膛: the press of this slot the server holds in its pre-input queue (a gold run turning round the face).
     LDHUD::FSlotPrime Prime;
-    // P1-B 拒收有声快闪: the two characters of the last refusal (LDHUD::RefusalFlashLabel), on a red capsule above the slot
-    // (LDHUD::FSlotFaceLayout::Refusal, outside the face) for LDHUD::RefusalFlashSeconds from RefusalFlashAt.
-    FString RefusalFlash;
-    double RefusalFlashAt=-1;
     // The slot's light (LDHUD.cpp HudPaintSlotLight): when its cooldown began (a cast), when it came back and when the
     // momentum bar last reached its cost again, in the bound skill's element ink (white without one).
     double CastAt=-1;
@@ -209,6 +214,12 @@ public:
     void SampleReadModel();
     // Always rebuilds (probes that change what the HUD shows and read it back at once).
     void RefreshReadModel();
+#if WITH_DEV_AUTOMATION_TESTS
+    // DEV captures: pins the scoreboard open as its button does, and reads back whether the combat presentation left the
+    // screen (no scoreboard or blur shade, no status row or status mark); Why names what stayed.
+    void DevPinScoreboard(bool bPinned);
+    bool DevCombatPresentationClear(FString& Why) const;
+#endif
     bool ToggleArtPerformance();
 #if WITH_DEV_AUTOMATION_TESTS
     TConstArrayView<LDHUD::FEventLine> VisibleEventFeed() const;
@@ -219,6 +230,34 @@ public:
     bool PointerOverUI(bool bAllowMinimapHover=false) const;
     // Called by the hit-test-invisible world layer, below the HUD's panels.
     void PaintWorldPreviews(const FGeometry& Geometry,FSlateWindowElementList& Elements,int32 Layer) const;
+    // This frame's aim decals (the same preview geometry the screen lines take), for ALDAimDecalsActor's tick before the scene draws.
+    void CollectAimMarks(TArray<LDAimDecal::FMark>& Out) const;
+    // The aim decals are laid and render: the ground passes leave their marks to them.
+    bool AimDecalsLive() const;
+    // The element (0..5) an own Q/W/E casts with (LDHUD::OwnSkillElement): its one colour everywhere (LDHudNext::OwnSkillInk).
+    uint8 OwnEntryElement(ELDCombatEntry Entry) const;
+    // The element of the own skill cast last (its ActionEntry while it ran): an own landing or flight whose public view carries
+    // no elements takes it, so a skill keeps its colour from its aim to its landing.
+    uint8 RecentOwnCastElement() const;
+    mutable uint8 LastOwnCastElement=0;
+    // The unit the own targeted skill's reticle stands on this frame (the aim decals live): the ground ink's older red hover
+    // and attack clasps and the corner brackets round its body give way to the reticle (one lock language); its body outline stays.
+    bool ShowsOwnLockOn(const FGuid& Handle) const;
+    mutable FGuid OwnLockHandle;
+    mutable uint64 OwnLockFrame=0;
+    // A self skill fired on its press keeps its area up through its own windup and SelfAreaFadeSeconds after (the local
+    // seconds of the press it belongs to, and when its windup was last seen running).
+    static constexpr double SelfAreaFadeSeconds=.3;
+    mutable double SelfAreaPressAt=-1.;
+    mutable double SelfAreaWindupAt=-1.;
+#if WITH_DEV_AUTOMATION_TESTS
+    // Review captures: marks laid with this frame's (a monster's cone warning shown on demand).
+    TArray<LDAimDecal::FMark> DevAimMarks;
+    // Review captures: only DevAimMarks are laid (the enemy-view sequences replay the real marks on the prototype's timeline).
+    bool bDevAimMarksOnly=false;
+    // Review captures: no personal-lane notice is shown (a DEV request's "测试模式" line would land in some stills only).
+    bool bDevQuietLane=false;
+#endif
     TArray<FSlateRect> WorldLabelReservedAreas(const FGeometry& PaintGeometry) const;
     // The own status marks over the own overhead bars, empty while the band is hidden. Brush(Index) is the mark's picture,
     // null without an imported icon (the glyph stands in). The world layer reports the absolute rects it painted them at.
@@ -281,6 +320,17 @@ private:
     // #225 DEV probe reads the rendered HUD rows.
     friend class FLDDemoOpponentProbe;
     bool bFrozenForTeardown=false;
+    // The aim preview's ground decals: a local carrier actor of their own (a controller is hidden, so its decals never render),
+    // spawned by NativeTick and stamped in its own tick from CollectAimMarks.
+    TWeakObjectPtr<ALDAimDecalsActor> AimDecals;
+    void ReleaseAimDecals();
+    // The world preview pass: with Elements it paints the screen lines (and, while the decals do not render, their marks as
+    // lines); with Marks it only collects the decal marks. Both take the same geometry from the same state.
+    void WorldPreviews(const FGeometry* Geometry,FSlateWindowElementList* Elements,int32 Layer,TArray<LDAimDecal::FMark>* Marks) const;
+    // The combat presentation leaves the screen with play (Results, Lobby, a closed band): the scoreboard and its blur shade, the
+    // status row over the band and its siblings, and every list they paint from.
+    void LeaveCombatPresentation();
+    friend class FLDHUDLeaveCombatPresentationTest;
     UPROPERTY() TObjectPtr<UBorder> NetSpikePanel;
     UPROPERTY() TObjectPtr<UTextBlock> NetSpikeText;
     double NetSpikeTickAt=-1., NetSpikeBadSince=-1., NetSpikeGoodSince=-1.;
@@ -691,6 +741,9 @@ private:
     {
         int32 Streak=1;
         LDHudNext::FKillPay Pay;
+        // HUD motion 12: an own assist waiting in the same centre queue (its notice's serial, LDHudBeats::FAssistWatch).
+        bool bAssist=false;
+        uint64 AssistSerial=0;
     };
     FKillShow KillMomentShow;
     LDHudNext::FKillStreak KillStreak;
@@ -715,7 +768,7 @@ private:
     // The final field's top-centre broadcast spine (LDHUD::TurfBar, P3-A: one 36 px line), painted by PaintMoments; the live
     // hotspot's name and countdown to its next trigger at its right end (empty without one).
     LDHUD::FTurfBarView TurfBarView;
-    // The field's one goal on the same spine and ground arrow (RefreshFieldGuide): the nearest open contest point, else the
+    // The field's one goal on the same spine (RefreshFieldGuide): the nearest open contest point, else the
     // nearest camp the own build beats. Shown only in a field segment with the field guide on.
     LDHUD::FTurfBarView GuideBarView;
     const LDHUD::FTurfBarView& SpineView() const {return TurfBarView.bShown?TurfBarView:GuideBarView;}
@@ -858,9 +911,15 @@ private:
     {
         FVector Foot=FVector::ZeroVector,Aim=FVector::ZeroVector,At=FVector::ZeroVector;
         double ReachCm=-1.;
+        // The registered map holds no standable ground back along this cast: a fanned landing the authority drops (LandFanSpots).
+        bool bNoGround=false;
     };
     mutable FLandingMemo AimLanding,LineLanding,TapLanding;
+    // 天女散花: the fanned landings after the aimed one, for the held aim and the quick tap's mark.
+    mutable TArray<FLandingMemo,TInlineAllocator<4>> FanAimLandings,FanTapLandings;
     FVector LegalLandingOf(FLandingMemo& Memo,const class ALDCharacter& Self,const FVector& Foot,const FVector& Aim,double ReachCm) const;
+    void FanLandingsOf(TArray<FLandingMemo,TInlineAllocator<4>>& Memos,const class ALDCharacter& Self,const FVector& Foot,const FVector& Landing,
+        const struct FLDCombatEntryView& Source,TArray<FVector,TInlineAllocator<4>>& Out) const;
     TWeakObjectPtr<class UAudioComponent> RimLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
@@ -891,7 +950,75 @@ public:
     double MomentStageAt() const {return StageWipeAt;}
     bool HasStageCount() const {return !StageCount.IsEmpty();}
     bool HasMomentLevelUp() const {return LevelFlipAt>=0.;}
+    // 进场片花 (LDUIRoot, HUD motion batch 3): the field shows; the HUD's blocks enter one after another and each seat plate of
+    // the bumper (its absolute box, by seat) flies into its place on the score bug's seat strip.
+    void PlayEntrance(TArray<TPair<int32,FBox2D>> PlatesFrom);
 private:
+    // ---- HUD motion batch 3 (LDHudBeats; PO 2026-12-19, every item at the bold tier) ----
+    // 01: the seats on the score bug ordered by delivered emblems (the final field's public scores), and their tags.
+    LDHudBeats::FScoreRace ScoreRace;
+    TArray<LDHudBeats::FSeatScore> ShownScores;
+    bool bScoreTags=false;
+    // 02: the emblem changing hands (only a carrier change under the same serial), the seats it left and reached, and the
+    // spine's carrier plate as last painted (where the old plate breaks).
+    LDHudBeats::FEmblemWatch EmblemWatch;
+    int32 HandoffFromSeat=INDEX_NONE,HandoffToSeat=INDEX_NONE;
+    mutable FBox2D SpinePlateBox=FBox2D(ForceInit);
+    mutable int32 SpinePlateSeat=INDEX_NONE;
+    FBox2D HandoffBreakBox=FBox2D(ForceInit);
+    mutable FString SpineHeadShown;
+    mutable LDHudFx::FRollingText SpineHeadRoll;
+    // 03: a camp reward's motes: when it was paid, the camp it came from (its feet), how many, the level bar's share before
+    // it, whether momentum came with it, and the camp members of the last frame (feet and health) the source is found among.
+    double CampRewardAt=-1.;
+    FVector CampRewardFromCm=FVector::ZeroVector;
+    int32 CampRewardMotes=0;
+    float CampRewardFromFraction=0.f;
+    bool bCampRewardMomentum=false,bCampRewardPopped=false,bCampRewardLevelUp=false;
+    TMap<FGuid,TPair<FVector,int64>> CampMembersSeen;
+    // 04: the own spray frozen and thawed, and the floor it crossed last.
+    mutable LDHudBeats::FFreezeWatch SprayFreeze;
+    mutable float TurfFloorCrossed=-1.f;
+    // 05: the vote closed: when, which card won, and whether the band still holds for the stamp.
+    double DailyRevealAt=-1.;
+    int32 DailyRevealWinner=INDEX_NONE;
+    bool bDailyRevealing=false;
+    // 07: the segment clock's flips and beats, the delivery's beat changes and the own delivery landing.
+    UPROPERTY() TObjectPtr<UWidget> ScoreClockSlab;
+    mutable LDHudBeats::FClockFlip ClockFlip;
+    mutable int32 ClockFlipLeft=-1;
+    double DeliverBeatAt=-1.,DeliverDoneAt=-1.;
+    int64 ShownDeliverMs=0;
+    int32 OwnTurfScoreSeen=-1;
+    // 09: a stat point earned at the maximum level.
+    LDHudBeats::FOverflowWatch Overflow;
+    // 06: the HUD's entrance after the bumper and the bumper's plates on their way to the seat strip.
+    double EntranceAt=-1.;
+    TArray<TPair<int32,FBox2D>> EntrancePlates;
+    UPROPERTY() TObjectPtr<UWidget> BandBlock;
+    // The own feet on this layer (false without a body or projection).
+    bool OwnFeetOn(const LDUIPaint::FContext& P,const FVector2D& Size,FVector2D& Out) const;
+    void PaintBeats(const LDUIPaint::FContext& P,const FVector2D& Size,double Now) const;
+    // ---- HUD motion 11/12 (PO 2026-12-19, bold tier) ----
+    // 11: the lip over slot Index (the cancel capsule's band above its face; the capsule wins while it shows) and the face's
+    // spend and return answers, UiNow in world real seconds.
+    void PaintChargeLip(const LDUIPaint::FContext& P,int32 Index,const FBox2D& Capsule,double UiNow) const;
+    // 12: the own assists (public notices naming the own contender) and the growth each really paid; the assist plate in the
+    // centre queue: when it began, its victim and its notice; the orange motes that have knocked the points chip.
+    LDHudBeats::FAssistWatch AssistWatch;
+    double AssistMomentAt=-1.;
+    int32 AssistMomentVictimSeat=INDEX_NONE;
+    FString AssistMomentVictimName;
+    uint64 AssistMomentSerial=0;
+    int32 AssistPointsKnocked=0;
+    // A plain assist's REWARD.AssistPoints, only to tell a bounty share from it in the real pay (never shown as a figure).
+    int64 AssistPlainPoints=0;
+    const LDHudBeats::FAssistWatch::FPay* AssistMomentPay() const {return AssistMomentSerial!=0?AssistWatch.Find(AssistMomentSerial):nullptr;}
+    // The pay known this many plate seconds in (<=0: before it opened); a large figure while it is not known.
+    double AssistPaidAge() const;
+    void PaintAssistMoment(const LDUIPaint::FContext& P,const FVector2D& Size,double Age) const;
+    // 设置 · 减少战斗特效: the splinters, trails, dips and presses stay off.
+    bool ReducedFx() const;
     // Spec §12: the own life line (protection, death) above the seat block; plain alive shows none.
     UPROPERTY() TObjectPtr<UTextBlock> LifeText;
     // The own statuses (LDHUD::SelfIcons) are painted by ULDWorldLabels above the own overhead bars, as LoL-style icons
@@ -957,10 +1084,6 @@ private:
     FBox2D ExplainBox=FBox2D(ForceInit);
     // The TurfBar as last painted (absolute), so world labels keep off it; cleared whenever the bar is not shown.
     mutable FBox2D TurfBarAbsolute=FBox2D(ForceInit);
-    // The basic attack's range ring shows only while an attackable unit is within 1.2x the range (combat HUD review §8); it
-    // fades over RangeRingFade from when that last changed (local real time).
-    mutable bool bRangeRingNear=false;
-    mutable double RangeRingChangedAt=-1.;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
     // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
@@ -1124,6 +1247,37 @@ private:
     void PlayAudioCues(const TArray<ELDAudioCue>& Cues);
     // ---- Read model gate (SampleReadModel) ----
     void RebuildReadModel(class ALDPlayerController& PC,const class ALDGameState& GS);
+    void RebuildReadModelSections(class ALDPlayerController& PC,const class ALDGameState& GS);
+    // The action slots' pass of a build (their cooldowns, flashes, presses, shakes and charges, the combo pips and the own
+    // body's knocks): the part of the HUD that moves with time on most samples. It runs in every full build and alone on a
+    // sample whose only reason to rebuild is that this pass was live (SampleReadModel).
+    struct FSlotPassScope
+    {
+        const FLDOwnerState* Owner=nullptr;
+        const FLDCombatOwnerView* OwnCombat=nullptr;
+        const FLDProgressionView* Progression=nullptr;
+        const FLDDemoContentDefinitions* Content=nullptr;
+        bool bOwnMatch=false,bPlaying=false,bAlive=false,bClock=false,bInputSuppressed=false,bDetailsHeld=false,bOwnHit=false;
+        int64 NowMs=0;
+        double UiNow=0.;
+    };
+    // What the full build's hover popup reads of the pass: the hovered slot and its live tooltip.
+    struct FSlotPassOut
+    {
+        FVector2D Pointer=FVector2D(-1,-1);
+        bool bExpandFormula=false;
+        int32 DetailIndex=INDEX_NONE;
+        LDHUD::FActionDetailView DetailView;
+        LDHUD::FLiveSkillTooltip LiveSkillDetail;
+        bool bHasLiveSkillDetail=false;
+    };
+    FSlotPassScope SlotPassScopeOf(class ALDPlayerController& PC,const class ALDGameState& GS,bool bOwnHit) const;
+    void PresentActionSlots(class ALDPlayerController& PC,const FSlotPassScope& Scope,FSlotPassOut& Out);
+    // The last full build's split of its live mark: the slot pass's own, everything else's, and whether a slot was hovered
+    // (its popup is built by the full build only).
+    bool bReadModelSlotsLive=false;
+    bool bReadModelOtherLive=false;
+    bool bReadModelSlotHovered=false;
     // UI-01 (mock B3): after each build, the in-match menu card lets the centre layers step aside (LDHUD::MenuCover).
     void ApplyMenuCover(const class ALDPlayerController& PC);
     // Set while the in-match menu card covers the centre layers; the painted centre moments read it.
@@ -1141,6 +1295,16 @@ private:
     // The projections the read model consumes, as last seen; any difference advances ReadModelViews. Those without a
     // revision every writer advances (the Listen Host writes them in place) are kept and compared by value.
     uint64 ReadModelViews=0;
+    // Dev builds with ld.HUD.RebuildCauses 1: why the read model rebuilt, logged as LD_HUD_REBUILD_CAUSES every 5 s (each
+    // compared projection that changed, down to the struct field; each key input; the gate's live, settle and clock reasons;
+    // the source line of each live mark of a build). Off, and in Shipping, nothing is counted.
+    TMap<FString,int32> DevRebuildCauses;
+    int32 DevSamples=0,DevFullBuilds=0,DevSlotPasses=0;
+    double DevCausesSince=-1.;
+    bool DevCausesOn() const;
+    void DevNoteCause(const FString& Cause);
+    void DevNoteRebuild(const LDHUD::FReadModelKey& Key,bool bSlotPassOnly);
+    bool DevLive(int32 Line,bool bLive);
     struct FReadModelSeen
     {
         FLDOwnerState Owner;

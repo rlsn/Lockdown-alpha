@@ -1,11 +1,13 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Combat/LDCombatTypes.h"
 #include "UI/LDUIPaint.h"
 
 class UTexture2D;
 struct FLDDemoContentParameters;
 struct FLDDemoEffectDefinition;
+struct FLDObservedCastView;
 enum class ELDDemoElement : uint8;
 
 // The combat HUD's second set of answers (ui-next-20): the own control's big mark, the incoming heavy cast at the screen's
@@ -63,7 +65,7 @@ namespace LDHudNext
     private:
         uint32 Match=0,Life=0;
     };
-    inline constexpr double ControlShatterSeconds=.36;
+    inline constexpr double ControlShatterSeconds=LDMotionTokens::Burst;
     // The mark's reach round its centre: up to the disc's rim, down to the foot of its words.
     inline constexpr float ControlUp=74.f,ControlDown=122.f;
     // Where it stands: the lower centre (the screen's 66%), raised so that its words end above Floor (the top of the notices
@@ -91,7 +93,7 @@ namespace LDHudNext
     };
     inline const FVector2D IncomingChip(74.,80.);
     LOCKDOWN_API void PaintIncoming(const LDUIPaint::FContext& P,int32 Layer,const FVector2D& Size,const FIncoming& Cast,double Now,double Age);
-    inline constexpr double EdgeHitSeconds=.52;
+    inline constexpr double EdgeHitSeconds=LDMotionTokens::Glide;
     LOCKDOWN_API void PaintEdgeHit(const LDUIPaint::FContext& P,int32 Layer,const FVector2D& Size,EEdge Edge,double Age);
 
     // ---- The field's one goal ----
@@ -120,7 +122,7 @@ namespace LDHudNext
         float Last=-1.f;
         int64 LastMs=0;
     };
-    inline constexpr double JumpGlowSeconds=.9,JumpWordsSeconds=1.3;
+    inline constexpr double JumpGlowSeconds=LDMotionTokens::Hold,JumpWordsSeconds=1.3;
 
     // ---- A windup cancelled by the dash ----
     // Reads it off two consecutive own combat views: the own Q/W/E windup is gone before its release and the dash was spent.
@@ -135,8 +137,9 @@ namespace LDHudNext
         float Share=0.f;
         // True in the view that shows it.
         bool Observe(const FLDCombatOwnerView& View,double Seconds);
-        // The running own skill windup's share at NowMs; negative without one or for one too short to read.
-        static constexpr int64 MinShownMs=200;
+        // The running own skill windup's share at NowMs; negative without one or for one too short to read (a 127 ms self Q
+        // still shows).
+        static constexpr int64 MinShownMs=110;
         float Windup(int64 NowMs) const;
     private:
         struct FSeen
@@ -148,9 +151,26 @@ namespace LDHudNext
             bool bKnown=false;
         } Last;
     };
-    inline constexpr double CancelWordSeconds=1.,CancelFlashSeconds=.32,CastSnapSeconds=.42;
-    // A head cast bar broken in two: its halves redden, fall apart and turn as they fade.
+    inline constexpr double CancelWordSeconds=1.,CancelFlashSeconds=.32,CastSnapSeconds=.42,CastReleaseSeconds=.24;
+    // A head cast bar broken in two along a slanted seam: its halves redden, fall apart and turn as they fade, sparks
+    // leaving the seam.
     LOCKDOWN_API void PaintCastSnap(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,double Age);
+    // A head cast bar in its windup (Share 0..1), hand-built like the broadcast plates (VFX.md §1): a chamfered two-tone
+    // metal frame with lit corner clips, engraved quarter notches, a fill graded from a dark to a lit Ink, a slanted sheen
+    // sweeping it, a glass top edge and a breathing blade front. bHeavy (a Commit windup) breathes faster and brighter.
+    // Everything stays within 2px of Bar.
+    LOCKDOWN_API void PaintCastBar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,float Share,const FLinearColor& Ink,double Now,bool bHeavy);
+    // The full bar's release: a white flash fading out of the frame over CastReleaseSeconds.
+    LOCKDOWN_API void PaintCastRelease(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Bar,double Age,const FLinearColor& Ink);
+    // A cast's bar ink from its public composition: its main element's broadcast tint softened toward the cast read.
+    LOCKDOWN_API FLinearColor CastBarInk(const FLDObservedCastView& Cast);
+    // The own skill's one colour (PO 2026-12-19 "基础技能需要consistency"): every stage of the local player's own skill takes it,
+    // the held aim (rings, arcs, walls), a tap or self imprint, the windup's ground warning, the own flight's landing, the own
+    // cast bar and the hands' and feet's Cobalt effects. Element 0..5 (ELDDemoElement / ELDDemoSkillElement: none, fire, water,
+    // electric, chill, rot): its element's aim ink, else the plain aim cyan; never the faction green. Opaque (callers fade it).
+    LOCKDOWN_API FLinearColor OwnSkillInk(uint8 Element);
+    // The same from a public elements byte (LDObservation::MainElementOf packing: a cast's or a flight's Elements).
+    LOCKDOWN_API FLinearColor OwnSkillInkOfPacked(uint8 Packed);
 
     // ---- The heart ----
     // Which beat of LDFx::Heartbeat runs at Now: a new number is the moment the double thump sounds.
@@ -181,12 +201,16 @@ namespace LDHudNext
         int32 DashReady=0;
         float DashRefill=0.f;
         float BlinkLeft=0.f;
+        // HUD motion 11: the dash charge that just came back (its piece, counted like DashReady) flashes white to cyan from
+        // FlashAt (world real seconds).
+        int32 FlashPiece=INDEX_NONE;
+        double FlashAt=-1.;
         bool IsEmpty() const {return DashCharges<=0&&BlinkLeft<=0.f;}
     };
     // The dash track (its ready time, charges and issued cooldown) and a blink window (its end and the span it was first
     // seen with) at NowMs, with the same charge rule as the action bar (LDCombatSourceRules::ChargesReady).
     LOCKDOWN_API FPointerArcs PointerArcsOf(int64 DashReadyAtMs,int32 Charges,int64 CooldownMs,int64 BlinkUntilMs,int64 BlinkSpanMs,int64 NowMs);
-    LOCKDOWN_API void PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FPointerArcs& Arcs);
+    LOCKDOWN_API void PaintPointerArcs(const LDUIPaint::FContext& P,int32 Layer,FVector2D Pointer,const FPointerArcs& Arcs,double Now=-1.);
 
     // ---- S6: the closing caliper of a heavy windup and the perfect dodge ----
     // A danger frame whose windup lasts at least CaliperMinSeconds gets a bright line closing on its outer frame with the
@@ -218,7 +242,7 @@ namespace LDHudNext
         };
         TMap<FGuid,FSeen> Tells;
     };
-    inline constexpr double PerfectDodgeSeconds=.9;
+    inline constexpr double PerfectDodgeSeconds=LDMotionTokens::Hold;
     LOCKDOWN_API void PaintPerfectDodge(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,double Age,float TextScale);
 
     // ---- S3: a recipe's debut ----
@@ -233,7 +257,7 @@ namespace LDHudNext
         uint32 SeenMatch=0;
         TSet<FString> Seen;
     };
-    inline constexpr double RecipeDebutSeconds=.7;
+    inline constexpr double RecipeDebutSeconds=LDMotionTokens::Moment;
     LOCKDOWN_API void PaintRecipeDebut(const LDUIPaint::FContext& P,int32 Layer,FVector2D Above,const FString& Name,double Age,float TextScale);
 
     // ---- S4: the chain badge ----
@@ -273,7 +297,7 @@ namespace LDHudNext
         bool bSeeded=false;
         TMap<int32,int32> Seen;
     };
-    inline constexpr double SlotFlightSeconds=.24;
+    inline constexpr double SlotFlightSeconds=LDMotionTokens::Flip;
     inline constexpr double SlotLandSheenSeconds=.5;
     // The orb leaves the picked card's place: Index of Options laid left to right PickCardPitch apart about Centre (the
     // panel's middle); an unknown pick leaves from Centre. Picks older than PickFlightMemorySeconds are not the install's.
@@ -287,14 +311,14 @@ namespace LDHudNext
     // ---- A6: a stat tier opened ----
     // One bit per stat (ELDMilestoneStat order) whose tier went up between two samples.
     LOCKDOWN_API uint8 RisenTiers(TConstArrayView<uint8> Before,TConstArrayView<uint8> After);
-    inline constexpr double TierRiseSeconds=.9;
+    inline constexpr double TierRiseSeconds=LDMotionTokens::Hold;
     // The halo round the chest and the cell's rim burst.
     LOCKDOWN_API void PaintTierHalo(const LDUIPaint::FContext& P,int32 Layer,FVector2D Chest,const FLinearColor& Ink,double Age);
 
     // ---- B2: a sonar pulse's wavefront ----
     // A thin gold arc round the own body, centred on the heading to the pulse's place (Heading in screen radians), sweeping
     // in towards the body over SonarWaveSeconds.
-    inline constexpr double SonarWaveSeconds=.45;
+    inline constexpr double SonarWaveSeconds=LDMotionTokens::Wave;
     LOCKDOWN_API void PaintSonarWave(const LDUIPaint::FContext& P,int32 Layer,FVector2D Body,float Heading,double Age);
 
     // ---- S0: where a held self skill moves its caster ----

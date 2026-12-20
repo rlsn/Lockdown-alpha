@@ -11,14 +11,6 @@
 namespace LDHitVfxDetail
 {
     using namespace LDHitVfx;
-    // Linear colours. Glow stays under ~4 so bloom keeps the hue on bright floors; Ink carries the saturated body colour.
-    const FLinearColor WarmGlow(3.2f, 2.2f, 1.1f), WarmInk(.5f, .3f, .1f);
-    const FLinearColor GoldGlow(3.6f, 1.7f, .25f), GoldInk(.7f, .35f, .03f);
-    const FLinearColor CyanGlow(.2f, 1.8f, 3.5f), CyanInk(0.f, .35f, .7f);
-    const FLinearColor FireGlow(2.2f, .38f, .04f), BurnInk(.85f, .1f, .01f);
-    const FLinearColor WaterGlow(.25f, 1.4f, 3.5f), WaterInk(.02f, .3f, .75f);
-    const FLinearColor BoltGlow(3.f, 3.f, 1.2f), BoltInk(.6f, .6f, .15f);
-    const FLinearColor MagicGlow(2.2f, .6f, 3.8f), MagicInk(.6f, .1f, 1.f);
 
     FLayer Make(EMask Mask, EPlace Place, float SizeCm, float Seconds, const FLinearColor& Glow, const FLinearColor& Ink,
         float FromScale = 1.f, float ToScale = 1.f, float PeakAt = .2f)
@@ -34,18 +26,6 @@ namespace LDHitVfxDetail
         Layer.ToScale = ToScale;
         Layer.PeakAt = PeakAt;
         return Layer;
-    }
-
-    FLinearColor LookGlow(ELDObservedHitLook Look)
-    {
-        switch (Look)
-        {
-        case ELDObservedHitLook::Magic: return MagicGlow;
-        case ELDObservedHitLook::Fire: return FireGlow;
-        case ELDObservedHitLook::Water: return WaterGlow;
-        case ELDObservedHitLook::Electric: return BoltGlow;
-        default: return WarmGlow;
-        }
     }
 
     // Live and saved tuning: sizes, durations (with their delays) and glow scale together; no size or time shows nothing.
@@ -177,11 +157,6 @@ namespace LDSliceVfxDetail
     const FLinearColor InkEdge = LDBroadcast::Ink;
     FLinearColor BodyGlow(const FLook& Look) { return Look.bOwn ? Hdr(LDBroadcast::Orange, 2.f * Look.Glow) : Hdr(LDBroadcast::White, 1.25f * Look.Glow); }
     FLinearColor CoreGlow(const FLook& Look) { return Hdr(LDBroadcast::White, (Look.bOwn ? 3.f : 2.2f) * Look.Glow); }
-
-    EMesh SlashOf(uint8 Step) { return Step >= 3 ? EMesh::Slash3 : Step == 2 ? EMesh::Slash2 : EMesh::Slash1; }
-    // The finisher's crescent is far wider than the first two cuts: drawn at three quarters of their scale so the struck
-    // body stays visible behind its impact star.
-    float SlashScale(uint8 Step) { return Step >= 3 ? 105.f : 140.f; }
 
     FVector Planar(const FVector& Dir)
     {
@@ -1196,7 +1171,7 @@ LDSliceVfx::FRecipe LDHitVfx::RefreshCrossOf(const FVector& Feet, const FCardFxL
     return Recipe;
 }
 
-LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag)
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint16 Flag)
 {
     FCardAuraLook Out;
     switch (Flag)
@@ -1205,12 +1180,15 @@ LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag)
     case LDObservation::MendAura: Out = {LDSliceVfx::ESystem::RingBand, FLinearColor(.25f, .95f, .55f), 70.f, 2.f}; break;
     // 补一脚: a bright orange dashed chase ring under the lifted body while a follow-up can still land.
     case LDObservation::ChaseRing: Out = {LDSliceVfx::ESystem::RingNext, FLinearColor(1.f, .5f, .05f), 60.f, 2.2f}; break;
+    // 打回去 / reflect_stance: the parry's cold-white guard band (CardParry's tint) held round the body while flights turn back,
+    // wider than the jade mend band so the two never read alike.
+    case LDObservation::ReflectWindow: Out = {LDSliceVfx::ESystem::RingBand, FLinearColor(.82f, .93f, 1.f), 85.f, 2.4f}; break;
     default: break;
     }
     return Out;
 }
 
-LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint8 Flag, bool bOwnBody)
+LDHitVfx::FCardAuraLook LDHitVfx::CardAuraLookOf(uint16 Flag, bool bOwnBody)
 {
     if (Flag != LDObservation::MendAura) { return CardAuraLookOf(Flag); }
     const FLinearColor Jade(.25f, .95f, .55f);

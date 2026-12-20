@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDMatchLifecycleTypes.h"
 #include "Framework/LDVFXTestGameMode.h"
 #include "Core/LDLog.h"
 #include "Framework/LDDemoEntry.h"
@@ -39,7 +40,7 @@ namespace
         case ELDSessionReject::ReceiptExpired: return TEXT("这个请求早于已保留的回执，不会再次执行。");
         case ELDSessionReject::MatchClosed: return TEXT("本局结果已锁定。");
         case ELDSessionReject::SpawnBlocked: return TEXT("开局出生位置无法放置，已回到房间。");
-        case ELDSessionReject::MissingDemoDefinition: return TEXT("当前版本无法开始 Demo 对局，已回到房间。");
+        case ELDSessionReject::MissingDemoDefinition: return TEXT("当前版本无法开始对局，已回到房间。");
         case ELDSessionReject::AuthorityFault: return TEXT("房间因权威错误已停止，请离开房间并返回主菜单。");
         case ELDSessionReject::None: return TEXT("");
         default: return TEXT("无效的房间命令。");
@@ -589,11 +590,12 @@ FLDLobbyView ALDGameMode::ReadLobby() const
             View.Members.Add(MoveTemp(Member));
         }
     }
+    const TArray<FString> AINames = OpponentAINames(LobbyAISlots);
     for (int32 Index = 0; Index < LobbyAISlots.Num(); ++Index)
     {
         FLDLobbyMember Member;
         Member.ContenderId = LobbyAISlots[Index];
-        Member.Name = FString::Printf(TEXT("%s %d"), IsVFXTestMode() ? TEXT("假人") : TEXT("AI 对手"), Index + 1);
+        Member.Name = AINames[Index];
         Member.Kind = ELDContenderKind::OpponentAI;
         if (MatchPhase == ELDMatchPhase::Lobby)
         {
@@ -1022,4 +1024,14 @@ bool ALDGameMode::SoloPlay(ELDMatchPhase Phase, TConstArrayView<FLDContenderReco
     int32 Humans = 0;
     for (const FLDContenderRecord& Record : Records) { if (Record.Kind == ELDContenderKind::Human && !Record.bLeft) { ++Humans; } }
     return Humans == 1;
+}
+
+TArray<FString> ALDGameMode::OpponentAINames(TConstArrayView<FGuid> Slots) const
+{
+    TArray<FString> Humans;
+    for (const auto& Pair : Contenders)
+    {
+        if (Pair.Value.Kind == ELDContenderKind::Human) { Humans.AddUnique(Pair.Value.Name); }
+    }
+    return LDMatchLifecycle::ResolveOpponentAINames(Slots, Humans, IsVFXTestMode());
 }

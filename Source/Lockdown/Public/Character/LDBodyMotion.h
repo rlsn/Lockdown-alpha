@@ -40,8 +40,14 @@ namespace LDBodyMotion
     // The confirmation spark at the striking hand, 0..1, over ConfirmSparkSeconds.
     constexpr float ConfirmSparkSeconds = .16f;
     LOCKDOWN_API float ConfirmSpark(float ConfirmAgeSeconds);
-    // Presentation-only tilt opposite the actual horizontal push, in the body's local space.
+    // Presentation-only tilt opposite the actual horizontal push, in the body's local space: it grows with the push's speed
+    // toward KnockbackLeanMaxDeg (a walk-speed nudge barely tips, a hard launch throws the body back), never past it.
+    constexpr double KnockbackLeanMaxDeg = 32.0, KnockbackLeanSpeedCm = 1500.0;
     LOCKDOWN_API FRotator KnockbackLean(const FVector& LocalVelocity);
+    // Presentation-only lift of a pushed body over its own speed along the ground (cm/s): a short shove is a stagger step,
+    // a hard launch leaves the ground, never higher than LaunchLiftMaxCm. The capsule and every rule stay on the ground.
+    constexpr float LaunchLiftMaxCm = 110.f, LaunchLiftFromCmPerSec = 500.f;
+    LOCKDOWN_API float LaunchLiftCm(float PlanarSpeed);
     // S2: a dashing body (an active D or a BlinkBack) leans DashPitchDeg into the run and banks up to DashRollDeg into a
     // turn or a wall slide (LateralAccel in cm/s^2, positive to its right); presentation only. Zero when not dashing.
     constexpr float DashPitchDeg = 18.f, DashRollDeg = 14.f;

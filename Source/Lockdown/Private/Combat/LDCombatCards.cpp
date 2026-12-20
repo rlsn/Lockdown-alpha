@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Character/LDMechanicFeel.h"
 #include "Framework/LDGameMode.h"
 #include "Combat/LDSkillCraft.h"
 #include "Framework/LDPacingTypes.h"
@@ -63,23 +64,27 @@ namespace LDCombatCardsDetail
     // One skill-class hit of a body's card with the body's current AD/AP as its source values.
     FLDCombatHit MakeHit(const FLDBodyCombatState& Source, const FLDCombatSourceRef& Ref, const FLDCombatBodyRef& Target,
         const FGuid& EffectId)
-    {
-        FLDCombatHit Hit;
-        Hit.HitId=FGuid::NewGuid();
-        Hit.EffectId=EffectId.IsValid() ? EffectId : FGuid::NewGuid();
-        Hit.Target=Target;
-        Hit.SourceBody={Source.Victim,Source.Identity};
-        Hit.SourceEntity=Source.Victim.EntityId;
-        Hit.CreditOwner=Source.Victim.Kind==ELDVictimKind::Contender ? Source.Victim.EntityId : FGuid();
-        Hit.Source=Ref;
-        Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.SourceADP2=Source.AttributeProjection.Final.ADP2;
-        Hit.SourceAPP2=Source.AttributeProjection.Final.APP2;
-        return Hit;
-    }
+    { return LDCombatSourceRules::AbilityHitOf(Source,Ref,Target,EffectId.IsValid() ? EffectId : FGuid::NewGuid()); }
 
     ELDCombatElement CombatElement(ELDDemoElement Element) { return LDCombatElements::FromDemo(Element); }
 
+}
+
+FLDCombatHit LDCombatSourceRules::AbilityHitOf(const FLDBodyCombatState& Source, const FLDCombatSourceRef& Ref,
+    const FLDCombatBodyRef& Target, const FGuid& EffectId)
+{
+    FLDCombatHit Hit;
+    Hit.HitId=FGuid::NewGuid();
+    Hit.EffectId=EffectId;
+    Hit.Target=Target;
+    Hit.SourceBody={Source.Victim,Source.Identity};
+    Hit.SourceEntity=Source.Victim.EntityId;
+    Hit.CreditOwner=Source.Victim.Kind==ELDVictimKind::Contender ? Source.Victim.EntityId : FGuid();
+    Hit.Source=Ref;
+    Hit.HitClass=ELDCombatHitClass::Ability;
+    Hit.SourceADP2=Source.AttributeProjection.Final.ADP2;
+    Hit.SourceAPP2=Source.AttributeProjection.Final.APP2;
+    return Hit;
 }
 
 // ---------------------------------------------------------------- resolution
@@ -254,6 +259,7 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             Ref.TargetKind=Term.TargetKind;
             Ref.Active=Term.Active;
             Ref.Element=Term.Element;
+            Ref.Level=Term.Level;
             if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Ref.Effect))
             {
                 Out.Reset();
@@ -299,6 +305,7 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
                 Ref.Source.DefinitionId=Ref.Key;
                 Ref.TargetKind=ELDCardTargetKind::Skill;
                 Ref.Active=Active;
+                Ref.Level=Level;
                 Ref.Effect=Row;
             }
         }
@@ -321,6 +328,7 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
                 Ref.Source.Kind=ELDCombatSourceKind::Card;
                 Ref.Source.DefinitionId=Ref.Key;
                 Ref.TargetKind=ELDCardTargetKind::Body;
+                Ref.Level=BodyLevel;
                 Ref.Effect=Row;
             }
         }
@@ -457,6 +465,16 @@ FLDReleaseGeometry LDCombatSourceRules::ReleaseGeometryOf(const FLDDemoTargetDef
     return Out;
 }
 
+bool LDCombatSourceRules::StakeAtCasterFoot(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Values)
+{
+    const bool bBeside=Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+    {
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        return Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::Tape;
+    });
+    return bBeside || (Mode!=ELDDemoTargetMode::GroundPoint && Mode!=ELDDemoTargetMode::Unit);
+}
+
 FLDDemoRational LDCombatSourceRules::WallLengthCap(const FLDDemoAbilityValues& Values, int64 CapBp)
 {
     using namespace LDCombatCardsDetail;
@@ -518,7 +536,9 @@ void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
     LDSkillCraft::ApplyPassives(Grow,Terms.Target,Terms.Values,Terms.PullTerms);
     Terms.PushScaleBp=LDCombatCardsDetail::Share(Terms.PushScaleBp,10000+Turf->RatioBp);
     Terms.PushAddCm*=double(10000+Turf->RatioBp)/10000.;
-    ScaleReleaseArea(Terms,10000+Turf->RatioBp);
+    // Its "range +N%" is area: a circle's radius grows by the square root (PO ruling 2026-12-20), a band's width linearly
+    // (LDSkillCraft::RadiusDeltaBp, the passive surface path).
+    ScaleReleaseArea(Terms,10000+LDSkillCraft::RadiusDeltaBp(Turf->RatioBp),10000+Turf->RatioBp);
 }
 
 namespace LDCombatCardsDetail
@@ -1279,7 +1299,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
     const FLDAttributeProjection& Projection=Body.AttributeProjection;
     const FLDCombatSourceRef Basic{ELDCombatSourceKind::Basic,NAME_None};
     const bool bThird=Primary.ComboStep==3;
-    // A04: the third step pushes its primary target away from the holder (a knockback of the basic; Y08 reads it).
+    // A04: the third step pushes its primary target away from the holder (a knockback of the basic).
     if (bThird)
     {
         TArray<FLDPassiveEffectRef> Pushes;
@@ -1867,7 +1887,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             Applier.SourceBody=TargetRef;
             Applier.CreditOwner=Target.Victim.Kind==ELDVictimKind::Contender ? Target.Victim.EntityId : FGuid();
             Applier.Source=Aura.Source;
-            Applier.Level=GrowthLevelOf(Target);
+            // A camp member has no growth level (GrowthLevelOf reads 1): its card's element settles at the card's own level.
+            Applier.Level=Target.Victim.Kind==ELDVictimKind::CampMember ? FMath::Max<int32>(Aura.Level,1) : GrowthLevelOf(Target);
             Applier.SourceAPP2=FMath::Max<int64>(Target.AttributeProjection.Final.APP2,0);
             if (!ApplyElement(*AttackerState,Kind,Applier,Kind==ELDCombatElement::Fire ? 1 : 0,FGuid::NewGuid(),NowMs,Error)) { return false; }
             LedgerCardTriggered(Target,Aura.Key);
@@ -2807,32 +2828,6 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
     FString& Error)
 {
     using namespace LDCombatCardsDetail;
-    // #345 card_runaway_train: all dash contacts add MoveSpeed * speed_ratio + DashDistance * distance_ratio damage.
-    {
-        TArray<FLDPassiveEffectRef> Trains;
-        if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error)) { return false; }
-        if (!Trains.IsEmpty())
-        {
-            const double MoveSpeed=Cm(Body.AttributeProjection.Final.MoveSpeedCmPerSec);
-            double DashDist=Dash.NativeHit.IsSet() ? Dash.NativeHit->SourceDashDistanceCm : 0.;
-            if (DashDist<=0. && Catalog())
-            {
-                DashDist=Cm(Catalog()->Get().Character.Dash.Values.Effects.IsEmpty()
-                    ? FLDDemoRational{450,1} : Catalog()->Get().Character.Dash.Values.Effects[0].DistanceCm);
-            }
-            int64 SpeedBp=0, DistBp=0;
-            for (const FLDPassiveEffectRef& Ref : Trains) { SpeedBp+=Ref.Effect.RatioBp; DistBp+=Ref.Effect.SecondaryRatioBp; }
-            const int64 TrainP2=FMath::RoundToInt64((MoveSpeed*double(SpeedBp)/10000.+DashDist*double(DistBp)/10000.)*100.);
-            if (TrainP2>0)
-            {
-                FLDCombatHit TrainHit=MakeHit(Body,Trains[0].Source,Target,Dash.EffectId);
-                TrainHit.BaseP2=TrainP2;
-                TrainHit.bAddedDamage=true;
-                PendingHits.Add(MoveTemp(TrainHit));
-                LedgerCardTriggered(Body,Trains[0].Key);
-            }
-        }
-    }
     if (Dash.Source.Kind!=ELDCombatSourceKind::Innate && Dash.Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
     TArray<FLDPassiveEffectRef> Rams;
     if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Dash.Source,Rams,Error,true)) { return false; }
@@ -2921,7 +2916,7 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     return LDMatchLifecycle::AddDurationMs(NowMs,CardTerms.FistSkillCooldownMs,Body.FistSkillReadyAtMs,Error);
 }
 
-// ---------------------------------------------------------------- Y08 and timed card work
+// ---------------------------------------------------------------- Knockback watches and timed card work
 
 void ALDCombatDirector::MergePinball(FLDCombatHit& Push, int64 ReboundBp, int32 Rebounds, int64 TransferBp)
 {
@@ -2954,10 +2949,7 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     const bool bHolder=Holder && !Holder->bPendingDeath && Hit.KnockbackSource.Kind!=ELDCombatSourceKind::None;
     if (!Movement || (!bHolder && !Hit.bPinball)) { return true; }
     if (bHolder && !TakeBodyRebound(*Holder,Body,Hit,Error)) { return false; }
-    // Y08 answers every knockback its holder causes.
-    TArray<FLDPassiveEffectRef> Impacts;
-    if (bHolder && !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)) { return false; }
-    // Every push is watched: card_runaway_train, a branch wall stun, the library push answers and a bouncy wall (including one raised
+    // Every push is watched: a branch wall stun, the library push answers and a bouncy wall (including one raised
     // while the body is already flying) all read its first real block; a block with nothing to answer ends the watch and changes nothing.
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
@@ -2965,8 +2957,6 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     Impact.EffectId=Hit.EffectId;
     Impact.Holder=Hit.SourceBody;
     Impact.CreditOwner=Hit.CreditOwner;
-    Impact.bCardImpact=!Impacts.IsEmpty();
-    if (Impact.bCardImpact) { Impact.Impact=Impacts[0]; }
     Impact.Direction=Direction;
     Impact.PushSource=Hit.KnockbackSource;
     Impact.HolderADP2=bHolder ? Holder->AttributeProjection.Final.ADP2 : 0;
@@ -2978,51 +2968,6 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     Impact.Push=MakeShared<const FLDCombatHit>(Hit);
     if (!LDMatchLifecycle::AddDurationMs(NowMs,Hit.KnockbackMs,Impact.EndMs,Error)) { return false; }
     Movement->WatchKnockbackBlock();
-    return true;
-}
-
-bool ALDCombatDirector::ResolveKnockbackImpact(FLDBodyCombatState& Body, const FLDCombatKnockbackImpact& Impact, bool bBody,
-    const ALDCharacter* BlockerActor, int64 NowMs, FString& Error)
-{
-    const ILDLifeAuthority* Mode=Authority();
-    if (!Mode) { Error=TEXT("A knockback impact needs the current core."); return false; }
-    const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
-    const auto Package=[&](const FLDCombatBodyRef& To, bool bStun)
-    {
-        FLDCombatHit Hit;
-        Hit.HitId=FGuid::NewGuid();
-        Hit.EffectId=Impact.EffectId;
-        Hit.Target=To;
-        Hit.SourceBody=Impact.Holder;
-        Hit.SourceEntity=Impact.Holder.Victim.EntityId;
-        Hit.CreditOwner=Impact.CreditOwner;
-        Hit.Source=Impact.Impact.Source;
-        Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.BaseP2=Impact.Impact.Effect.BaseP2;
-        Hit.ADRatioBp=Impact.Impact.Effect.ADRatioBp;
-        Hit.APRatioBp=Impact.Impact.Effect.APRatioBp;
-        Hit.SourceADP2=Impact.HolderADP2;
-        Hit.SourceAPP2=Impact.HolderAPP2;
-        Hit.StunDurationMs=bStun ? Impact.Impact.Effect.SecondaryDurationMs : 0;
-        Hit.bAddedDamage=true;
-        PendingHits.Add(MoveTemp(Hit));
-    };
-    const FLDBodyCombatState* Other=bBody && BlockerActor ? StateFor(BlockerActor) : nullptr;
-    const bool bLegalBody=Other && !Other->bPendingDeath && Other!=&Body && !IsIsolated(Impact.Holder.Victim.EntityId,*Other)
-        && Other->Victim.EntityId!=Impact.Holder.Victim.EntityId
-        && !(Other->Victim.Kind==ELDVictimKind::Contender && Mode->IsContenderProtected(Other->Victim.EntityId));
-    if (!bBody) { Package(SelfRef,true); }
-    else if (bLegalBody)
-    {
-        Package(SelfRef,false);
-        Package({Other->Victim,Other->Identity},false);
-    }
-    if (!bBody || bLegalBody)
-    {
-        if (const FLDBodyCombatState* Holder=FindBody(Impact.Holder)) { LedgerCardTriggered(*Holder,Impact.Impact.Key); }
-    }
-    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_KNOCKBACK_IMPACT t=%lld victim=%s holder=%s kind=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),
-        *LDLog::Id(Impact.Holder.Victim.EntityId),!bBody ? TEXT("wall") : bLegalBody ? TEXT("body") : TEXT("blocked_no_answer"));
     return true;
 }
 
@@ -3222,7 +3167,7 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
             }
             else if (NowMs>Body.ChaseUntilMs && !EndChase(Body,NowMs,Error)) { return false; }
         }
-        // Y08 (and a branch wall stun, the final bowling): the push's first real block answers once.
+        // A watched push (a branch wall stun, the final bowling): its first real block answers once.
         if (Body.PendingImpact.IsSet())
         {
             auto* Movement=Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement());
@@ -3268,40 +3213,10 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                             *LDLog::Id(Body.Victim.EntityId));
                     }
                 }
-                if (Impact.bCardImpact && !ResolveKnockbackImpact(Body,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
                 const FLDCombatBag* WallBag=Block->bBody ? nullptr : Bags.FindByPredicate([&Block](const FLDCombatBag& Bag)
                     { return Bag.HpP2>0 && Bag.Blocker.IsValid() && Bag.Blocker==Block->Blocker; });
-                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error,WallBag)) { return false; }
+                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error,WallBag,Block->RemainingCm)) { return false; }
                 if (Impact.bLibrary && !QueueFlightCrash(Impact,SelfRef,FlownCm,Error)) { return false; }
-                if (!Block->bBody)
-                {
-                    if (FLDBodyCombatState* Holder=FindBody(Impact.Holder); Holder && !Holder->bPendingDeath)
-                    {
-                        // card_runaway_train: pushing an enemy into a wall refunds wall_refund of innate dash cooldown.
-                        TArray<FLDPassiveEffectRef> Trains;
-                        if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error)) { return false; }
-                        if (!Trains.IsEmpty())
-                        {
-                            int64 RefundBp=0;
-                            for (const FLDPassiveEffectRef& Ref : Trains) { RefundBp+=Ref.Effect.CostRatioBp; }
-                            RefundBp=FMath::Min<int64>(RefundBp,9500);
-                            if (FLDCombatEntityRecord* HolderRec=FindRecord(Holder->Victim.EntityId))
-                            {
-                                const FName InnateId=LDCombatSourceRules::InnateDashId();
-                                for (FLDCombatTrack& Track : HolderRec->Tracks)
-                                {
-                                    if (Track.Kind==ELDCombatSourceKind::Innate && Track.DefinitionId==InnateId && Track.ReadyAtMs>NowMs)
-                                    {
-                                        const int64 Rem=Track.ReadyAtMs-NowMs;
-                                        Track.CutReadyAt(NowMs,LDCombatCardsDetail::Share(Rem,RefundBp));
-                                    }
-                                }
-                                MarkViewChanged(Holder->Victim.EntityId);
-                                LedgerCardTriggered(*Holder,Trains[0].Key);
-                            }
-                        }
-                    }
-                }
                 // stat_scale impact_damage: a wall or a body that stops the push hurts the pushed body once.
                 if (Impact.ImpactP2>0)
                 {
@@ -3322,7 +3237,21 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                 }
                 // Phase 2C 重推钉墙壁咚 (LDCombatSourceRules::WallImpactOutcome): a push a wall stops with enough of it left pins
                 // the body (its push window held longer, not a Stun) and hurts it, or with an upgrade stuns it outright.
-                if (!Block->bBody && !PinOnWall(Body,*Actor,Impact,Block->RemainingCm,Block->Surface,NowMs,Error)) { return false; }
+                bool bPinned=false;
+                if (!Block->bBody && !PinOnWall(Body,*Actor,Impact,Block->RemainingCm,Block->Surface,NowMs,Error,&bPinned)) { return false; }
+                // Presentation: the slam (or a light bump below the pin) or the body crash at the contact point, with what the
+                // push had left; the pusher's player is told it pushed.
+                const double LeftCm=FMath::Max(0.,Block->RemainingCm);
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_BLOCK t=%lld body=%s by=%s kind=%s at=%s left_cm=%.0f pinned=%d"),NowMs,
+                    *LDLog::Id(Body.Victim.EntityId),*LDLog::Id(Impact.Holder.Victim.EntityId),Block->bBody ? TEXT("body") : TEXT("wall"),
+                    *Block->Contact.ToCompactString(),LeftCm,bPinned ? 1 : 0);
+                if (ALDGameMode* FxMode=Core())
+                {
+                    const uint8 Strength=uint8(FMath::Clamp(FMath::RoundToInt(LeftCm/4.),1,255));
+                    const ELDMechanicFx Kind=Block->bBody ? ELDMechanicFx::BodyCrash : bPinned ? ELDMechanicFx::WallSlam : ELDMechanicFx::WallBump;
+                    FxMode->ShowBodyMechanicFx(SelfRef,*Actor,Kind,Block->Contact,Block->Direction,Block->bBody ? 0 : uint8(Block->Surface),Strength,
+                        Impact.Holder.Victim.EntityId);
+                }
             }
         }
     }
@@ -3330,16 +3259,19 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
 }
 
 bool ALDCombatDirector::PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact,
-    double RemainingCm, ELDWallSurface Surface, int64 NowMs, FString& Error)
+    double RemainingCm, ELDWallSurface Surface, int64 NowMs, FString& Error, bool* bOutPinned)
 {
+    if (bOutPinned) { *bOutPinned=false; }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { Error=TEXT("A wall pin requires the approved Demo content."); return false; }
-    // A pull, or a body's own move, never pins it.
+    // A body's own move never pins it; a pull only through a wall stun its card promises (漩涡: the pulled body flung on into a
+    // wall is stunned), never the plain pin.
     const bool bOwnMove=Impact.Holder.Victim.EntityId.IsValid() && Impact.Holder.Victim.EntityId==Body.Victim.EntityId;
-    if (bOwnMove || (Impact.Push && Impact.Push->bKnockbackPull)) { return true; }
+    if (bOwnMove || (Impact.Push && Impact.Push->bKnockbackPull && Impact.WallStunMs<=0)) { return true; }
     const FLDDemoGrammarParameters& Grammar=Content->Get().Parameters.Grammar;
     const LDCombatSourceRules::FLDWallImpactOutcome Outcome=LDCombatSourceRules::WallImpactOutcome(Grammar,RemainingCm,Impact.WallStunMs);
     if (!Outcome.bPinned) { return true; }
+    if (bOutPinned) { *bOutPinned=true; }
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
     const FLDBodyCombatState* Holder=FindBody(Impact.Holder);
     const bool bHolder=Holder && !Holder->bPendingDeath;
@@ -3404,7 +3336,8 @@ bool ALDCombatDirector::PinOnWall(FLDBodyCombatState& Body, const ALDCharacter& 
         Held.Source=Impact.PushSource;
         RecapControlCommitted(Body,Held,Outcome.PinMs,NowMs);
     }
-    if (ALDGameMode* GameMode=Core())
+    // The old body-centre pin effect only under ld.Feel.Legacy; the slam at the contact point is sent by AdvanceCards.
+    if (ALDGameMode* GameMode=Core(); GameMode && LDMechanicFeel::Legacy())
     {
         const ELDObservedBodyHitFx Fx=Surface==ELDWallSurface::Rail ? ELDObservedBodyHitFx::WallPinRail
             : Surface==ELDWallSurface::Creation ? ELDObservedBodyHitFx::WallPinCreation : ELDObservedBodyHitFx::WallPinConcrete;

@@ -77,23 +77,13 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     }
     CaptureTracks.Reset();
     TurfRush.Reset();
-    TurfLastFoot.Reset();
-    TurfLastDelivery.Reset();
-    TurfMarkerCm.Reset();
-    PendingEmblemKnocks.Reset();
-    PendingDeliveryAdvances.Reset();
-    TurfShoves.Reset();
-    TurfPrevBodies.Reset();
-    TurfPrevStepAtMs = -1;
-    PendingMintRewards.Reset();
-    CarrierTrails.Reset();
+    ResetTurfTransients();
     Chase = {};
     EscortPathSampledAtMs = 0;
     bEscortPathBlind = false;
     ZoneContestMasks.Reset();
     OwnArenas.Reset();
     LockerOpeners.Reset();
-    TurfMarkerAtMs = 0;
     Showdown = {};
     bShowdownClosePending = false;
     PendingCapture.Reset();

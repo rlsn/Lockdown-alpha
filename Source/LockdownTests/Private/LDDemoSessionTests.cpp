@@ -1,4 +1,6 @@
 #include "Framework/LDDemoEntry.h"
+#include "UI/LDControlSettings.h"
+#include "Framework/LDMatchLifecycleTypes.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDPlayerController.h"
@@ -56,19 +58,21 @@ bool FLDDemoEntryTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Address cannot inject travel options or an invalid port"), LDDemoEntry::ValidateAddress(Address, Error));
     }
     // A Host's PreLogin refusal travels as "<Code>: <English detail>"; only a known code becomes the shown reason.
-    const TPair<const TCHAR*, const TCHAR*> Refusals[] = {
+    const struct { const TCHAR* Code; const TCHAR* Reason; bool bSuggestMatchingVersion = false; } Refusals[] = {
         {LDDemoEntry::JoinRefusal::MatchAlreadyStarted, TEXT("对局已开始")}, {LDDemoEntry::JoinRefusal::RoomFull, TEXT("房间已满")},
-        {LDDemoEntry::JoinRefusal::ProtocolMismatch, TEXT("网络协议不同")}, {LDDemoEntry::JoinRefusal::ProductMismatch, TEXT("产品版本不同")},
-        {LDDemoEntry::JoinRefusal::ContentMismatch, TEXT("内容数据不同")}, {LDDemoEntry::JoinRefusal::RoomNotReady, TEXT("尚未就绪")},
+        {LDDemoEntry::JoinRefusal::ProtocolMismatch, TEXT("网络协议不同"), true}, {LDDemoEntry::JoinRefusal::ProductMismatch, TEXT("产品版本不同"), true},
+        {LDDemoEntry::JoinRefusal::ContentMismatch, TEXT("内容数据不同"), true}, {LDDemoEntry::JoinRefusal::RoomNotReady, TEXT("尚未就绪")},
         {LDDemoEntry::JoinRefusal::InvalidName, TEXT("玩家名称")}};
     TSet<FString> RefusalReasons;
-    for (const TPair<const TCHAR*, const TCHAR*>& Refusal : Refusals)
+    for (const auto& Refusal : Refusals)
     {
         FString Reason;
         TestTrue(TEXT("A coded refusal maps to its own reason, naming the code but not the English detail"),
-            LDDemoEntry::DescribeJoinRefusal(LDDemoEntry::MakeJoinRefusal(Refusal.Key, TEXT("English detail")), Reason)
-            && Reason.Contains(Refusal.Value) && Reason.Contains(FString::Printf(TEXT("（%s）"), Refusal.Key))
+            LDDemoEntry::DescribeJoinRefusal(LDDemoEntry::MakeJoinRefusal(Refusal.Code, TEXT("English detail")), Reason)
+            && Reason.Contains(Refusal.Reason) && Reason.Contains(FString::Printf(TEXT("（%s）"), Refusal.Code))
             && !Reason.Contains(TEXT("English detail")));
+        TestEqual(TEXT("Only compatibility refusals ask the player to match the host's game version"),
+            Reason.EndsWith(TEXT("请使用与房主相同的游戏版本。")), Refusal.bSuggestMatchingVersion);
         RefusalReasons.Add(Reason);
     }
     TestEqual(TEXT("Every refusal code has a distinct reason"), RefusalReasons.Num(), int32(UE_ARRAY_COUNT(Refusals)));
@@ -958,6 +962,40 @@ bool FLDPartyParkTest::RunTest(const FString& Parameters)
         && (Cues() & LDObservation::Reconnecting) == 0);
     TestEqual(TEXT("Cooldowns are absolute instants: they kept running through the park"),
         Driver->Records.FindChecked(Id).Tracks[0].ReadyAtMs, int64(9000));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOpponentAINamesTest,"Lockdown.Rules.DemoSession.OpponentAINames",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDOpponentAINamesTest::RunTest(const FString&)
+{
+    // PO 2026-12-19 (ai_only, 贴吧整活): one name per AI slot from the pool, the lobby's and the match's alike.
+    const TConstArrayView<const TCHAR*> Pool=LDMatchLifecycle::OpponentAINamePool();
+    TestEqual(TEXT("The pool holds 48 names"),Pool.Num(),48);
+    TSet<FString> Seen;
+    for(const TCHAR* Name:Pool)
+    {
+        FString Error;
+        const FString Each(Name);
+        TestTrue(FString::Printf(TEXT("%s passes the name rule and fits the strip's 6 characters"),Name),
+            ULDControlSettings::ValidatePlayerName(Each,Error)&&Each.Len()<=6);
+        TestFalse(FString::Printf(TEXT("%s is listed once"),Name),Seen.Contains(Each));
+        Seen.Add(Each);
+    }
+    TArray<FGuid> Slots;
+    for(int32 Index=0;Index<7;++Index){Slots.Add(FGuid(1u+Index,2u,3u,4u));}
+    const TArray<FString> Humans={FString(Pool[0]),FString(Pool[GetTypeHash(Slots[0])%uint32(Pool.Num())]),TEXT("玩家")};
+    const TArray<FString> Lobby=LDMatchLifecycle::ResolveOpponentAINames(Slots,Humans,false);
+    TSet<FString> Unique(Lobby);
+    TestTrue(TEXT("Seven AIs: seven names, none a human's"),Lobby.Num()==7&&Unique.Num()==7
+        &&!Lobby.ContainsByPredicate([&Humans](const FString& Name){return Humans.Contains(Name);}));
+    TestTrue(TEXT("The match the lobby starts (the same ids) names them alike"),LDMatchLifecycle::ResolveOpponentAINames(Slots,Humans,false)==Lobby);
+    TArray<FGuid> Fewer=Slots;Fewer.SetNum(3);
+    const TArray<FString> Three=LDMatchLifecycle::ResolveOpponentAINames(Fewer,Humans,false);
+    TestTrue(TEXT("Removing AIs leaves the others' names"),Three.Num()==3&&Three[0]==Lobby[0]&&Three[1]==Lobby[1]&&Three[2]==Lobby[2]);
+    TArray<FGuid> Fresh;
+    for(int32 Index=0;Index<7;++Index){Fresh.Add(FGuid(101u+Index*7919u,5u,6u,7u));}
+    TestTrue(TEXT("The next lobby's fresh ids draw another set"),LDMatchLifecycle::ResolveOpponentAINames(Fresh,Humans,false)!=Lobby);
+    const TArray<FString> Dummies=LDMatchLifecycle::ResolveOpponentAINames(Fewer,Humans,true);
+    TestTrue(TEXT("The VFX test room keeps its dummies"),Dummies==TArray<FString>({TEXT("假人 1"),TEXT("假人 2"),TEXT("假人 3")}));
     return true;
 }
 #endif

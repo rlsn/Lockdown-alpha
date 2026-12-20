@@ -1124,6 +1124,8 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
     }
     Candidate.StartProjectionCm = Candidate.Points[0] - CurrentFrom.SurfaceCm;
     Candidate.EndProjectionCm = Candidate.Points.Last() - CurrentTo.SurfaceCm;
+    // The native query's ignore list (shared per world, LDNativeGround::SharedQuery); both endpoints copy it only once an approach is checked.
+    TOptional<FCollisionQueryParams> ApproachQueryMemo;
     const auto ConnectEndpoint=[&](const FLDLegalGround& Ground,const FVector& NavPoint)
     {
         // Recast voxelizes its border. A physically clear short approach is ordinary CMC movement, not a teleport.
@@ -1132,7 +1134,8 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
             || FMath::Abs(NavPoint.Z-Ground.SurfaceCm.Z)>GetDefault<ALDCharacter>()->GetCharacterMovement()->MaxStepHeight) { return false; }
         FLDLegalGround Bridge=Ground;
         const auto* Movement=GetDefault<ALDCharacter>()->GetCharacterMovement();
-        const FCollisionQueryParams ApproachQuery=LDNativeGround::Query(*GetWorld());
+        if (!ApproachQueryMemo) { ApproachQueryMemo.Emplace(LDNativeGround::SharedQuery(*GetWorld())); }
+        const FCollisionQueryParams& ApproachQuery=*ApproachQueryMemo;
         const int32 Samples=FMath::Max(1,FMath::CeilToInt(Distance/(Capsule.GetCapsuleRadius()*.25)));
         for (int32 I=1; I<=Samples; ++I)
         {
@@ -1149,7 +1152,7 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
         }
         FHitResult Hit;
         const bool bClear=!LDNativeGround::Sweep(*GetWorld(),Hit,LDSpawnPlacement::StandingOrigin(Ground),
-            LDSpawnPlacement::StandingOrigin(Bridge),Capsule,LDNativeGround::Query(*GetWorld()));
+            LDSpawnPlacement::StandingOrigin(Bridge),Capsule,ApproachQuery);
         if (!bClear)
         { Error=FString::Printf(TEXT("native approach sweep: actor=%s normal=%s penetrating=%d"),
             *GetNameSafe(Hit.GetActor()),*Hit.ImpactNormal.ToString(),Hit.bStartPenetrating); }

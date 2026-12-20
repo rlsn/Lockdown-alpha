@@ -71,7 +71,8 @@ foreach($run in $runs){
         # Match the native WantsOnlyResults plan: final and results pages start directly with AI, without a guest.
         $solo=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*' -and $_ -notlike 'Match_Final*'}).Count -eq 0) -or
             ($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Tether*'}).Count -eq 0) -or
-            ($Pages -and $Pages.Count -eq 1 -and $Pages[0] -eq 'Match_RestArtPerformance')
+            ($Pages -and $Pages.Count -eq 1 -and $Pages[0] -eq 'Match_RestArtPerformance') -or
+            ($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Fault*'}).Count -eq 0)
         if($run.Name -eq 'Match' -and -not $solo){
             # A real guest joins the host's room over localhost for the guest views and the host's not-ready / ready states.
             Start-Sleep -Seconds 25
@@ -86,7 +87,9 @@ foreach($run in $runs){
         $deadline=[DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
         while(-not $process.WaitForExit(2000)){
             if([DateTime]::UtcNow -gt $deadline){throw "UI coverage capture ($($run.Name)) timed out: $output"}
-            $fatal=if(Test-Path -LiteralPath $log){Select-String -LiteralPath $log -Pattern 'LD_DEMO_BROWSE_REJECTED|Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT' | Select-Object -First 1}
+            # The Match_Fault pages stop the room on purpose; their fault line carries LD_UI_COVERAGE_FORCED_FAULT.
+            $fatal=if(Test-Path -LiteralPath $log){Select-String -LiteralPath $log -Pattern 'LD_DEMO_BROWSE_REJECTED|Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT' |
+                Where-Object {$_.Line -notmatch 'LD_UI_COVERAGE_FORCED_FAULT'} | Select-Object -First 1}
             if($fatal){throw "UI coverage capture ($($run.Name)) stopped on: $($fatal.Line.Trim()) Evidence: $output"}
         }
         if($client -and -not $client.HasExited){Stop-Process -Id $client.Id}
@@ -107,7 +110,7 @@ foreach($run in $runs){
             if(-not $guest.passed -or @($guest.missed).Count){$failed+="Research guest: $($guest.error); missed: $(@($guest.missed) -join ', ')"}
         }
     }
-    $errors=@(Select-String -LiteralPath $log -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT')
+    $errors=@(Select-String -LiteralPath $log -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT' | Where-Object {$_.Line -notmatch 'LD_UI_COVERAGE_FORCED_FAULT'})
     if($errors.Count){$failed+="$($run.Name): $($errors[0].Line)"}
     Write-Host "$($run.Name): $(@($r.screenshots).Count) shots; missed: $(@($r.missed) -join ', ')"
 }

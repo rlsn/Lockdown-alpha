@@ -12,6 +12,7 @@
 #include "Character/LDCameraSettings.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Character/LDImpactFx.h"
 #include "Components/CapsuleComponent.h"
 #include "Containers/Ticker.h"
 #include "Development/LDDemoContentIds.h"
@@ -537,6 +538,9 @@ namespace
             if (Stage == 0)
             {
                 if (Now - StartedAt < 3.) { return true; }
+                // The windows measure the steady frame: the world's effects finish loading and warming first (the background
+                // load would otherwise share the measured frames).
+                if (ULDImpactFxSubsystem* Effects = Target.GetSubsystem<ULDImpactFxSubsystem>()) { Effects->FinishLoadingNow(TEXT("perf_budget")); }
                 if (bMatch && !JoinMatch(Target, Now)) { return !Failed; }
                 if (bPacing)
                 {

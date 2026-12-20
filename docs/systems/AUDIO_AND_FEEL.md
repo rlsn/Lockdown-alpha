@@ -38,7 +38,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 钉墙闷响（Phase 2C） | 被钉墙的身体（`ELDObservedBodyHitFx::WallPin*`，只发给看得见它的观察者）：降调的 `HitFinisher` 闷响（×0.62）叠材质点缀（`LDAudioFeel::WallPinVoiceOf`：水泥墙降调 `PropBreak`、栏杆 `PropSparks` 火花、筑墙降调 `BagLand`）。复用现有录音，只改音高；未实机试听 |
 | 免控钝铁弹开（P1-D） | 可见身体的 `EventResisted`（硬控 / 推动被免控期、递减、站稳或扎马步挡下或缩短）与 `EventImmune`（敌对命中被复活保护抵消）：厚重实心的钝铁「铛」——降调的 `SelfParry` 金属环（×0.72，增益 1）叠降调的 `HitFinisher` 闷底（×0.8，增益 0.55）（`LDAudioFeel::BodyEventVoiceOf`，`BodyEvent`），与胸口金色火花同帧；本人 2D，他人在身体处按危险级 `OtherDangerGain`。事件有来源时只发给就是来源或也看得见来源的观察者（[视野与界面手册](VISION_AND_UI.md)），被控者本人从自己的回执听到。复用现有录音，只改音高与增益；未实机试听 |
 | 界外磁吸贴边（P1-A） | 本人右键或攻击移动的点击被路线钳制到岸边或墙根（计划终点离点击点超过 `ALDPointerFeedback::SnapMinCm`）时，与翡翠绿卡扣环同帧播放降调降音量的 `UIClick`（`LDAudioFeel::ShoreSnap`：×0.62，增益 0.35，2D，仅本人）。复用现有录音，只改音高与增益；未实机试听 |
-| 操控零盲区（P1-B） | 按住 Q/W/E 时右键取消：升调降音量的 `UIClick`（`LDAudioFeel::AimCancel`：×1.3，增益 0.45），技能格同时红闪；预输入上膛：服务器把按键放进预输入队列的 `bBuffered` 回执到达时，升调降音量的 `UIToggleAttack`（`LDAudioFeel::PreInputPrimed`：×1.25，增益 0.3），技能格转金边；服务端拒收（`FLDAudioCueTracker::ObserveCombatRefusal`，限频 `RejectRepeatSeconds` 由 0.5 s 改为 120 ms，用户批准）：降调的 `UIReject` 闷阻音（`LDAudioFeel::RefusalThud`：×0.7，增益 0.7），槽顶同时快闪 0.6 s 两字原因。全部 2D、仅本人，复用现有录音，只改音高与增益；未实机试听 |
+| 技能输入反馈 | Q/W/E 按住已显瞄准时右键取消（`S`、`Esc` 可取消任何按住）：升调降音量的 `UIClick`（`LDAudioFeel::AimCancel`：×1.3，增益 0.45），技能格同时红闪；预输入上膛：服务器把按键放进预输入队列的 `bBuffered` 回执到达时，升调降音量的 `UIToggleAttack`（`LDAudioFeel::PreInputPrimed`：×1.25，增益 0.3），技能格转金边；服务端拒收（`FLDAudioCueTracker::ObserveCombatRefusal`，限频 120 ms）：降调的 `UIReject` 闷阻音（`LDAudioFeel::RefusalThud`：×0.7，增益 0.7），玩法类拒绝同时抖动技能格。全部 2D、仅本人，复用现有录音，只改音高与增益；未实机试听 |
 | 交章圈边预警（P1-C） | 本人扛着徽章 / 黑箱站在交章圈或 F3 卸货口里、离圈边不足 35 cm 时（`LDHUD::RimTether`，`ULDHUD` 的 `RimLoop`）另起一条 `TurfSprayLoop` 并升调到 ×1.45（`HudRimWarnPitch`），离开警戒区淡出；仍扛着却踏出圈的那一帧连线崩断，播降调的 `TurfPaused` 失压音（×0.62，`HudRimSnapPitch`）。2D、仅本人，复用现有录音，只改音高；未实机试听 |
 | 重招危险框静音（Phase 2C，P3-C 修正） | 他人重招的前摇只有在施法者离本人身体超过 `PRESENTATION.ThreatFarCm` 400 cm 且本人受击体离这次释放真实危险形状超过 `LDCastLook::DangerNearCm` 150 cm（有向距离，形状内为 0）时才不放蓄力声 `CastCharge`（`LDCastLook::DangerFrameOf` 的 `bMuted`），与地面危险框压暗同一判定；能打中本人的远处重招（大圈正中、近边 150 cm 内、飞行 / 冲锋路径盖过本人）满音量蓄力，并按危险形状判定走 Tier 0 警报声道（`LDAudioFeel::Charge`） |
 | 动作化构筑牌（Phase 2E） | 随 `ELDObservedBodyHitFx::Card*` 特效（`LDAudioFeel::CardFxVoiceOf`）：碰瓷 / 打回去 `SelfParry` 升调金属架势；铁头功、护身气浪、一群人一起挨降调 `HitFinisher`（越多人越低沉）；回春 `UIGain`、碎裂 `SelfShieldBreak`；揍人续命降调 `UIGain`；补一脚升调 `SwingLight`；手感火热 `SelfDealtCrit`；连珠炮 `HitElectric` 每发音高递升 ×0.12（机枪递升）；吨位碾压降调 `HitBasic`；再给我来一下 `UIClick`；脑子转得快高调 `HitElectric`。复用现有录音，只改音高与增益；未实机试听 |
@@ -116,6 +116,12 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 ## 6. 动画
 
 - 技能动作按投送分族（`LDActionMotion::FamilyOf`）并有投送专属片段（`OwnMotionOf`）；出手帧对齐权威出手，移动中只驱动上身。
+- 本人长按技能瞄准（世界预览已显示、无动作时）上身在 0.06 s 内缓入 Paragon 瞄准预备循环（上身权重 0.88，`LDActionMotion::ParagonAimClipOf`：地面技能用 Gideon `Cosmic_Rift_Targeting`，
+  其余用 Dekker `Ability_Q_V2_Targeting_Loop`），运球的跑动层同时让位；显示的身体转向鼠标瞄准方向（只动表现、胶囊朝向与规则不变，跑动中最多扭 70°），松键或出手即退出；
+  施法动作优先用 Paragon 片段（`ParagonMotionOf`：锁定用 Crunch `Ability_GutPunch`，方向与地面用 Dekker `Ability_Q_V2`，
+  自施用 Crunch `Cast`），没有时退回 `OwnMotionOf`。动作过了出手点（`bActionReleased`）即欠一段完整后摇：权威动作结束后本地照样播完余势，与篮球离手（`bWasReleased`）分开，
+  不加操作锁，新技能、普攻、冲刺或硬控随时接管。Paragon 是 Fab 标准许可，只放本机：`Scripts/ImportParagonAnimations.ps1` 重定向到篮球手骨骼、输出 `/Game/ThirdParty/Fab/_Adapted/Paragon/PG_*`；
+  缺失时记一次 `LD_SKILL_MOTION_LOCAL_ONLY` 并保持原动作。瞄准预备只影响本人，施法片段对所有看得见的身体生效。
 - Quaternius 片段由 `Scripts/ImportSkillAnimations.py`（无头编辑器）重定向到篮球手骨骼：篮球手根骨骼带放大，重定向后要写回根骨骼并按静止骨盆高度换算骨盆位移，否则腿会弯折。
   加片段即改 `CLIPS` 重跑。
 - 本机没有 Mixamo 包时 `ULDBasketballAnimInstance` 回退到动作族，不报错。

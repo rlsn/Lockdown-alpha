@@ -84,3 +84,56 @@ void LDCameraMotion::FDeathGlide::Decline(uint32 InMatch, uint32 InLife)
     Life = InLife;
     StartedAt = -1.;
 }
+
+namespace LDCameraMotionDetail
+{
+// 1 at the start of a span falling to 0 at its end, eased out cubic; 0 outside it.
+float EaseOutLeft(double AgeSeconds, double Seconds)
+{
+    if (!FMath::IsFinite(AgeSeconds) || AgeSeconds < 0. || AgeSeconds >= Seconds) { return 0.f; }
+    const float At = float(AgeSeconds / Seconds);
+    return FMath::Cube(1.f - At);
+}
+}
+
+float LDCameraMotion::RespawnArmFactor(double AgeSeconds, float Strength)
+{
+    const float Share = RespawnArmShare * (FMath::IsFinite(Strength) ? FMath::Clamp(Strength, 0.f, 1.f) : 0.f);
+    return 1.f + Share * LDCameraMotionDetail::EaseOutLeft(AgeSeconds, RespawnSeconds);
+}
+
+float LDCameraMotion::RespawnLead(double AgeSeconds) { return LDCameraMotionDetail::EaseOutLeft(AgeSeconds, RespawnSeconds); }
+
+float LDCameraMotion::RespawnBlur(double AgeSeconds)
+{
+    if (!FMath::IsFinite(AgeSeconds) || AgeSeconds < 0. || AgeSeconds >= RespawnBlurSeconds) { return 0.f; }
+    return 1.f - float(AgeSeconds / RespawnBlurSeconds);
+}
+
+LDCameraMotion::FSweep LDCameraMotion::SweepAt(double AgeSeconds)
+{
+    FSweep Out;
+    if (!FMath::IsFinite(AgeSeconds) || AgeSeconds >= SweepDelaySeconds + SweepSeconds) { Out.Reach = 1.f; Out.bDone = true; return Out; }
+    if (AgeSeconds < SweepDelaySeconds) { return Out; }
+    const float At = float((AgeSeconds - SweepDelaySeconds) / SweepSeconds);
+    // Ease-out quad: the colour leaves the body fast and reaches the corners softly.
+    Out.Reach = 1.f - FMath::Square(1.f - At);
+    const float Fade = float(FMath::Clamp((AgeSeconds - SweepDelaySeconds - SweepFrontFadeFrom) / (SweepSeconds - SweepFrontFadeFrom), 0., 1.));
+    Out.Lift = SweepFrontLift * (1.f - Fade);
+    return Out;
+}
+
+bool LDCameraMotion::FRespawnWatch::Observe(uint32 InMatch, bool bDead, bool bAlive, double Now)
+{
+    if (InMatch != Match) { Match = InMatch; bWasDead = bDead; At = -1.; return false; }
+    if (bDead) { bWasDead = true; return false; }
+    if (bAlive && bWasDead) { bWasDead = false; At = Now; return true; }
+    return false;
+}
+float LDCameraMotion::EntryArmFactor(double AgeSeconds)
+{
+    if (AgeSeconds < 0. || AgeSeconds >= EntrySeconds) { return 1.f; }
+    const float U = 1.f - float(AgeSeconds / EntrySeconds);
+    // The picture EntryZoom larger at the start: the arm that much shorter.
+    return FMath::Lerp(1.f / EntryZoom, 1.f, 1.f - U * U * U);
+}

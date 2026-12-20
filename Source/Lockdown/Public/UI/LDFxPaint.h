@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "UI/LDTween.h"
 #include "UI/LDUIPaint.h"
 
@@ -15,10 +16,10 @@ namespace LDFx
     LOCKDOWN_API void Gloss(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Fill,double Time,bool bLean=true,float Strength=1.f);
     // One band of light crossing the box once; nothing after Duration.
     LOCKDOWN_API void Sheen(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,double Age,const FLinearColor& Ink=FLinearColor(1,1,1,.7f),
-        double Duration=.34,bool bLean=false);
+        double Duration=LDMotionTokens::Sheen,bool bLean=false);
     // A frame that leaves the box outwards and fades; nothing outside 0..Duration.
-    LOCKDOWN_API void Burst(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,const FLinearColor& Ink,double Age,float Scale=1.4f,
-        double Duration=.42,float Width=2.5f,bool bRound=false);
+    LOCKDOWN_API void Burst(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,const FLinearColor& Ink,double Age,float Scale=LDMotionTokens::BurstScale,
+        double Duration=LDMotionTokens::Ring,float Width=2.5f,bool bRound=false);
     // The bright edge where a bar was just cut.
     LOCKDOWN_API void Cut(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,float Fraction,double Age,double Duration=.28);
     // The lit hand of a clock sweep from the box's centre, Fraction (0..1) of a turn clockwise from twelve, cut to the box.

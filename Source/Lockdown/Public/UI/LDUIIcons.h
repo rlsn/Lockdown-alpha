@@ -31,6 +31,10 @@ namespace LDUIIcons
     // Whether IconId belongs to a category whose art is still pending (none once all crafted skill icons are imported).
     LOCKDOWN_API bool IsPendingArt(const FString& IconId);
     // Shows IconId's texture on Image with rounded corners and returns true; collapses Image and returns false for an
-    // empty id or a missing texture. Tint multiplies the picture (greys a blocked slot).
-    LOCKDOWN_API bool Apply(UImage* Image, const FString& IconId, float CornerRadius, const FLinearColor& Tint = FLinearColor::White);
+    // empty id or a missing texture. Tint multiplies the picture (greys a blocked slot). DrawSize is the picture's desired
+    // size; zero takes the icon's imported size (128). UImage::SetDesiredSizeOverride does nothing before the widget is
+    // built, so a fixed size goes here. The editor's GetSizeX answers its 32 px placeholder while a texture still compiles,
+    // so the imported size is read from the source there: editor and package lay an icon out the same.
+    LOCKDOWN_API bool Apply(UImage* Image, const FString& IconId, float CornerRadius, const FLinearColor& Tint = FLinearColor::White,
+        FVector2D DrawSize = FVector2D::ZeroVector);
 }

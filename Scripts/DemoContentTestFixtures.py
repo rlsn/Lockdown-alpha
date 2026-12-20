@@ -204,6 +204,9 @@ def content_fixture():
         ("COMBAT.CommitProjectileSec", "s", 0.35), ("COMBAT.CommitGroundSec", "s", 0.45), ("COMBAT.CommitLockSec", "s", 0.5),
         ("COMBAT.CommitDisplaceCm", "cm", 320), ("COMBAT.PinMinRemainingCm", "cm", 80), ("COMBAT.PinSec", "s", 0.25), ("COMBAT.PinImpact", "points", 30),
         ("COMBAT.PinImpactADRatio", "ratio", 0.3), ("COMBAT.PassivePushKeepFloor", "ratio", 0.58),
+        ("COMBAT.WallReboundRatio", "ratio", 0.2), ("COMBAT.BodyCarryRatio", "ratio", 0.25), ("COMBAT.WallRiseSec", "s", 0.3),
+        ("COMBAT.TrapLaunchCm", "cm", 200), ("COMBAT.TrapLaunchSec", "s", 0.2), ("COMBAT.DashWallStrikeADRatio", "ratio", 1),
+        ("COMBAT.WallShoulderSec", "s", 0.12), ("COMBAT.KnockEndSpeedRatio", "ratio", 0.6), ("COMBAT.BoardEdgeOnRatio", "ratio", 0.2),
         ("COMBAT.PreInputCooldownTailSec", "s", 0.2), ("COMBAT.PreInputControlTailSec", "s", 0.25),
         ("COMBAT.ConductRatio", "ratio", 1.25),
         ("COMBAT.OverloadRatio", "ratio", 1.75),
@@ -277,7 +280,7 @@ def content_fixture():
         "OBJECTIVE.EscortOrbs": 3, "OBJECTIVE.EscortExpireOrbs": 2, "BOSS.Orbs": 4, "BOSS.OrbPickLimit": 2, "ORB.PointOrbPoints": 1, "FIELD.EventPointSoftCap": 6,
         "LIFE.SpawnChoiceCount": 3, "OBJECTIVE.FlagPoints": 4, "OBJECTIVE.ArenaPoints": 4,
         "OBJECTIVE.ArenaEntrantsPerPoint": 3,
-        "DAILY.VoteCandidates": 3, "DAILY.PinballBounceCount": 2, "DAILY.GrowMaxStacks": 8,
+        "DAILY.VoteCandidates": 3, "COMBAT.CreationLiveCap": 3, "DAILY.PinballBounceCount": 2, "DAILY.GrowMaxStacks": 8,
         "AFFIX.FridgePoints": 4, "AFFIX.BonusPoints": 4, "AFFIX.AuditSkillPointsMax": 2, "AFFIX.AuditPoints": 2,
         "EXPLORE.LockerCount": 5, "EXPLORE.LockerPoints": 4, "EXPLORE.PeddlerPoints": 4,
         "GROWTH.MilestoneTier1Points": 10, "GROWTH.MilestoneTier2Points": 20, "GROWTH.MilestoneTier3Points": 30,
@@ -427,10 +430,6 @@ def content_fixture():
         "world": {"map_id": "demo_world", "spawn_ids": named["Spawn"], "camp_ids": named["Camp"], "capture_id": "capture"},
         "display": display,
     }
-
-
-def row_members(anchors, identity):
-    return next(row for row in anchors if row["id"] == identity)["members"]
 
 
 def vector(x, y, z=0):

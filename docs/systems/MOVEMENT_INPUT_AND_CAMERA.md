@@ -11,9 +11,11 @@
 - 快速施法的轻点 / 按住按槽独立跟踪（`QuickCastHolds`）；按住 Q/W/E 未松手时点右键，取消已经显示瞄准的按住
   （满 `QuickCastHoldPreviewSeconds` 0.10 s；仿 LoL 带指示器的快捷施法，PO 2026-12-18）；不足 0.10 s 的轻点不被右键取消，右键照常走位、松手照常放技能；
   `S`、`Esc` 不论按了多久都取消（`CancelQuickCastHolds`）。取消时技能格红闪一次并播放 `LDAudioFeel::AimCancel`（`UIClick` 升调降音量），且不吞掉这次右键移动。
-- **长按显圈**（S0，用户批准）：战斗中 Q/W/E 按下一律不发射（含自施 `Self` 技能；`D` 仍按下即冲）。《说到就到》回闪窗口内的冷却键不论技能怎么瞄（自施、地面、方向、锁定）都按下即冲回，不进按住、不画预览、不先挂瞄准（`LDOrderRules::SkillPressStep` / `BlinkRecastReady`）。
-  按住满 `QuickCastHoldPreviewSeconds`（0.10 s）显示范围——自施技能在脚下画 `AreaRadiusCm` 作用圈、手感火热甜区刻度；位移读该技能装牌后的编译结果（`LDHUD::CraftTerms` → `LDHudNext::SelfMoveOf`），正向牌朝指针、反向牌与后坐力背离指针，画箭头与落点。
-  按住期间点左键立即按松手同款规则（单位吸附、自施朝指针）施放并结束按住，随后松键不再重发；直接松键施放；右键、`S`、`Esc` 取消并播放 `AimCancel`。
+- **长按显圈**（S0，用户批准）：战斗中瞄准类 Q/W/E 按下不发射；自施 `Self` 技能默认按下即发（2026-12-18 流畅性决策：消除按到松键约 0.1 s 的额外延迟与右键走位误取消），
+  控制设置「自施技能长按预览」（`ULDControlSettings::bSelfCastHold`，本地设置 schema 34，默认关）开启后才与瞄准技能一样按住显圈、松键施放；`D` 仍按下即冲。
+  《说到就到》回闪窗口内的冷却键不论技能怎么瞄（自施、地面、方向、锁定）、开关如何都按下即冲回，不进按住、不画预览、不先挂瞄准（`LDOrderRules::SkillPressStep` / `BlinkRecastReady`）。
+  按住满 `QuickCastHoldPreviewSeconds`（0.10 s）显示范围——自施技能（开关开启时）在脚下画 `AreaRadiusCm` 作用圈、手感火热甜区刻度；位移读该技能装牌后的编译结果（`LDHUD::CraftTerms` → `LDHudNext::SelfMoveOf`），正向牌朝指针、反向牌与后坐力背离指针，画箭头与落点。
+  按住期间点左键立即按松手同款规则（单位吸附、自施朝指针）施放并结束按住，随后松键不再重发；也可直接松键施放。取消遵循上面的显圈门槛和按键规则。
 - 锁定技能在指针 `QuickCastSnapPx` 内没有单位时，改用 `ULDNavigationComponent::ReadRecentAttackTarget`：本条命最近一次攻击指令的目标（右键攻击即记；攻击移动由订单回执 `FLDOrderReceipt::Target` 带回本观察者句柄），仍可见才用；S 与新生命清除。
   都没有时本地不发请求，日志记 `LD_COMBAT_INPUT quick-cast-no-target`，改打时记 `quick-cast-recent-target`。
 - **空地吸附威胁优先级**（P1-B，`LDModelPicking::PickSnapCandidate`）：指针下有模型表面时永远取它（不排优先级）；只在空地按角度吸附（`NearVolume`，
@@ -23,7 +25,7 @@
 - 按住右键移动是节流重发，显式新单、排队施法、`S`、换命与立即施法使合并缓存失效（`InvalidateClickMoveCoalesce`）。
 - 预输入队列在客户端与服务器各一份，覆盖全部目标模式；死亡、换局、`S` 或过期清空并回执。
   过期回执为 `PreInputExpired`（技能格闪字并出提示），`S` 与被挤掉的仍是静默的 `Cancelled`。
-  按键进入服务器预输入队列（含 Phase 2E 冷却余 ≤0.20 s、硬控余 ≤0.25 s 的尾段）时，`ALDCombatDirector::BufferPreInputIntent` 立刻给本人发一张
+  按键进入服务器预输入队列（含 Phase 2E 冷却余 ≤0.30 s、硬控余 ≤0.25 s 的尾段）时，`ALDCombatDirector::BufferPreInputIntent` 立刻给本人发一张
   `bBuffered` 的 `Queued` 回执（只发不存，走位施法的直接请求在出手前仍对战斗是新的）；HUD 技能格转起金边（`LDHUD::StepSlotPrime`，
   最多 `LDHUD::PrimedSeconds`）并播放极轻的上膛声 `LDAudioFeel::PreInputPrimed`，同一请求后续回执（接受、出手、拒绝）收起金边。
 - 走向施法距离的施法订单不缓冲输入（`ShouldBufferPreInput`）：途中的冲刺与技能键立即判定，被接受即以 `Superseded`
@@ -82,6 +84,9 @@
   （`CreationExits`：最近的墙面外一个身体半径加 `WaypointToleranceCm`，同样近时取靠身体的一面），出口须有可走地面、容得下身体且不落在别的书包与墙里；
   之后照常逐段做墙体切线绕行。玩家订单（服务器 `AuthoritySteering` 与客户端预测）与野怪移动把到达目标改到新终点；野怪归位按 `CAMP.ResetArrivalRadiusCm` 的回家判定从那里完成。
   导航仍是 `RuntimeGeneration=Static`，墙不切导航网格（`SetCanEverAffectNavigation(false)`）。
+  每世界共享两份采集，按 `LDNativeGround::SceneStamp`（有 actor 生成，含延迟生成在构造前，或有关卡增删时变化）失效：书包、墙代理与整件道具的候选列表（每次仍现读碰撞、破坏与轮廓，已销毁的跳过），
+  以及静态查询的忽略表 `LDNativeGround::SharedQuery`（游戏世界内运行时不改场景标签；编辑器世界每次重新采集）。
+- 静止野怪的休眠闸门 `LDBodyNear::AnyBodyNear` 每个权威步列一次身体，按平面格索引；列出后胶囊有任何变换（`TransformUpdated`）或改形的身体改为现读，结果与逐个比较全部身体相同。
 - 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线直接穿过其他野怪走（软碰撞），
   追击时目标点被别的身体占住、自己已贴到它们（`BlockedAtHeldGoal`）就停下，阻挡不变不重新规划；停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
 - 地面行走到达半径为 `GoalAcceptanceCm`（12 cm），停在点击点上而不是差一个身位。
@@ -113,7 +118,7 @@
 
 ## 位移
 
-- 主动冲刺用复制根运动 `FLDRootMotionSource_EaseOutDash`；击退用线性常力。
+- 主动冲刺与击退都用根运动 `FLDRootMotionSource_EaseOutDash`：ease-out cubic 曲线 1−(1−t)³，静止起步时起速是平均速度的 3 倍，末速为 0（`LDDashCurve::EaseOutCubic`）；已经在动的身体以当前速度起步。
 - 技能跳跃由战斗层推进弧线；起跳切入飞行、逐步改位置及落地切回行走后，都同步权威运动流的位置和支撑状态。
   带返程的跳跃在落地同一步再次起跳，也必须同步为空中状态，避免下一步原生移动提交因支撑不一致而中止对局。
 - **落点截断**（`StartDemoDash`）：冲刺与技能位移按 `LDGroundLanding::Resolve` 截到“合法地面且有完整步行路线回到起点”的最远处；

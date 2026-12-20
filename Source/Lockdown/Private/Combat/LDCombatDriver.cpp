@@ -123,6 +123,9 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
         Error=TEXT("Native CMC has no representable positive simulation step.");
         return false;
     }
+    // COMBAT.KnockEndSpeedRatio: every push this authority starts eases to it (each push carries it to its clients).
+    if (const FLDDemoContentSnapshot* Content=Catalog())
+    { LDDashCurve::SetKnockEndSpeedRatio(double(Content->Get().Parameters.Grammar.KnockEndSpeedBp)/10000.); }
     TGuardValue<bool> Advancing(bAdvancing,true);
     while (Mode->IsGameplayWriteOpen(Match) && (Mode->IsCloseAwaitingSettlement() || Mode->GetAuthorityNowMs()<ThroughMs))
     {
@@ -512,9 +515,13 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
             const FLDCombatEntryView& Old=PC->CombatView.Entries[Index];
             bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs
                 || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm
+                || New.WallThickCm!=Old.WallThickCm || New.TrapRadiusCm!=Old.TrapRadiusCm || New.TrapLaunchCm!=Old.TrapLaunchCm
+                || New.BoardWidthCm!=Old.BoardWidthCm || New.BoardAheadCm!=Old.BoardAheadCm || New.FlightBounces!=Old.FlightBounces || New.bFlightReturns!=Old.bFlightReturns
+                || New.KnockCm!=Old.KnockCm || New.StakeRadiusCm!=Old.StakeRadiusCm || New.bStakeAtFeet!=Old.bStakeAtFeet
                 || New.bPrecisePlacement!=Old.bPrecisePlacement
                 || New.AreaRadiusCm!=Old.AreaRadiusCm || New.ZoneRadiusCm!=Old.ZoneRadiusCm
                 || New.ProjectileRadiusCm!=Old.ProjectileRadiusCm
+                || New.GroundFanCount!=Old.GroundFanCount || New.GroundFanAngleDegrees!=Old.GroundFanAngleDegrees
                 || New.QuickWitUntilMs!=Old.QuickWitUntilMs || New.MomentumCostP2!=Old.MomentumCostP2;
         }
         bool bStacksChanged=View.CardStacks.Num()!=PC->CombatView.CardStacks.Num();

@@ -6,6 +6,7 @@
 #include "Combat/LDCombatElements.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/LDLog.h"
+#include "Development/LDDemoContentCatalog.h"
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
@@ -146,6 +147,7 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
         Laid.A=A;
         Laid.B=B;
         Laid.EndMs=NowMs+Line->DurationMs;
+        Laid.LaidAtMs=NowMs;
         Laid.StunMs=Line->SecondaryDurationMs;
         Laid.SlowBp=Line->RatioBp;
         Laid.SlowMs=Line->ExtraDurationMs;
@@ -153,6 +155,13 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
             *Laid.A.ToCompactString(),*Laid.B.ToCompactString(),Laid.EndMs);
     }
     return true;
+}
+
+void ALDCombatDirector::ForgetCrossingFoot(const FGuid& Entity)
+{
+    // A teleport (a swap, a pass through a body, an unstuck, a respawn) or a departure is no step across a line.
+    for (FLDCombatTape& Line : Tapes) { Line.LastFoot.Remove(Entity); }
+    LinkFeet.Remove(Entity);
 }
 
 bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
@@ -179,6 +188,13 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         TArray<FLDCombatBodyRef> Near;
         if (!CollectAreaTargets((Line.A+Line.B)*.5,FVector::Dist2D(Line.A,Line.B)*.5+300.,Layer,Line.SourceEntity,Near,Error))
         { Error=TEXT("Tape: ")+Error; return false; }
+        // A body that left the check area (or is no longer a candidate) is forgotten: its next step in starts afresh, so a walk
+        // round an end and back in from the other side never reads as a crossing.
+        for (auto It=Line.LastFoot.CreateIterator(); It; ++It)
+        {
+            const FGuid Walked=It.Key();
+            if (!Near.ContainsByPredicate([&Walked](const FLDCombatBodyRef& Ref) { return Ref.Victim.EntityId==Walked; })) { It.RemoveCurrent(); }
+        }
         for (const FLDCombatBodyRef& Ref : Near)
         {
             ALDCharacter* WalkerActor=nullptr;
@@ -196,8 +212,8 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 PendingHits.Add(MoveTemp(Trip));
                 // The body that crossed takes the release's payload too (source inheritance, once per body).
                 if (Line.CastLedger && QueueDerived(Line.CastLedger,ELDDemoEffectOp::Tape,Ref,10000,Foot)) { PendingHits.Last().bThreaded=true; }
-                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAPE_TRIP t=%lld owner=%s victim=%s"),NowMs,*LDLog::Id(Line.SourceEntity),
-                    *LDLog::Id(Ref.Victim.EntityId));
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAPE_TRIP t=%lld owner=%s victim=%s at=%s"),NowMs,*LDLog::Id(Line.SourceEntity),
+                    *LDLog::Id(Ref.Victim.EntityId),*Foot.ToCompactString());
             }
             Line.LastFoot.Add(Ref.Victim.EntityId,Foot);
         }
@@ -386,7 +402,13 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_STANCE_REBOUND t=%lld holder=%s body=%s"),NowMs,*LDLog::Id(Stance.Value.Victim.EntityId),
                 *LDLog::Id(Pair.Value.Victim.EntityId));
             if (!Move->StartDemoDash(Out,Velocity.Size2D()*Seconds,Seconds,Error,true)) { return false; }
-            if (FLDBodyCombatState* Turned=FindBody({Pair.Value.Victim,Pair.Value.Identity})) { CueBody(*Turned,LDObservation::EventRebound,NowMs); }
+            if (FLDBodyCombatState* Turned=FindBody({Pair.Value.Victim,Pair.Value.Identity}))
+            {
+                CueBody(*Turned,LDObservation::EventRebound,NowMs);
+                RewatchTurnedPush(*Turned,*Move,Out,Velocity.Size2D()*Seconds,Seconds,NowMs);
+            }
+            // The holder flashes where the body was turned.
+            if (ALDGameMode* Flash=Core()) { Flash->ShowReflectFlash(Stance.Value.Victim.EntityId,FootOf(*Knocked)-Face*Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius(),Out,false); }
         }
         for (FLDCombatBag& Slid : Bags)
         {
@@ -410,9 +432,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             ALDCharacter* Keeper=nullptr;
             const FLDBodyCombatState* KeeperBody=FindBody(Bag.Payload.SourceBody,&Keeper);
             if (!KeeperBody || !Keeper || KeeperBody->bPendingDeath) { Bag.ExpiresAtMs=FMath::Min(Bag.ExpiresAtMs,NowMs); continue; }
-            Bag.CentreCm=FootOf(*Keeper)-Keeper->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Bag.FollowAngleDeg,FVector::UpVector)*Bag.FollowCm;
-            ShapeBagBlocker(Bag);
-            // A board turns a knocked body that runs into it back off its face for the rest of its push.
+            // A board turns a knocked body that runs into it off its face (a mirror) for the rest of its push.
             for (auto& Pair : Bodies)
             {
                 ALDCharacter* Knocked=Pair.Key.Get();
@@ -421,7 +441,10 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 FVector Velocity;
                 double Seconds=0;
                 if (!Move || !Move->KnockbackLeft(Velocity,Seconds)) { continue; }
-                const FVector Face=FVector(FootOf(*Knocked)-Bag.CentreCm).GetSafeNormal2D();
+                const FVector Normal(-Bag.Along.Y,Bag.Along.X,0.);
+                const FVector Radial=FVector(FootOf(*Knocked)-Bag.CentreCm).GetSafeNormal2D();
+                const FVector Face=Normal.IsNearlyZero() ? Radial
+                    : FVector::DotProduct(FVector(FootOf(*Knocked)-Bag.CentreCm),Normal)>=0. ? Normal : -Normal;
                 const double Reach=Bag.BodyRadiusCm+Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius();
                 if (Face.IsNearlyZero() || FVector::Dist2D(FootOf(*Knocked),Bag.CentreCm)>Reach || FVector::DotProduct(Velocity,Face)>=0) { continue; }
                 const FVector Out=(Velocity-2.*FVector::DotProduct(Velocity,Face)*Face).GetSafeNormal2D();
@@ -429,6 +452,10 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_BOARD_REBOUND t=%lld board=%s body=%s cm=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
                     *LDLog::Id(Pair.Value.Victim.EntityId),Speed*Seconds);
                 if (!Move->StartDemoDash(Out,Speed*Seconds,Seconds,Error,true)) { return false; }
+                // D12: the turned body's later wall or body still answers this push (the start cancelled its watch).
+                RewatchTurnedPush(Pair.Value,*Move,Out,Speed*Seconds,Seconds,NowMs);
+                CueBody(Pair.Value,LDObservation::EventRebound,NowMs);
+                CueCreation(Bag.ObservedKey,LDObservation::CueRebound,FootOf(*Knocked),NowMs);
             }
             continue;
         }
@@ -808,13 +835,13 @@ bool ALDCombatDirector::TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hi
 }
 
 bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
-    const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag)
+    const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag, double RemainingCm)
 {
     using namespace LDCombatLibraryDetail;
     if (!Impact.Push) { return true; }
     const FLDCombatHit& Push=*Impact.Push;
-    const double LeftShare=FMath::Clamp(double(Impact.EndMs-NowMs)/double(FMath::Max<int64>(Impact.EndMs-Impact.StartMs,1)),0.,1.);
-    const double LeftCm=Impact.PushCm*LeftShare;
+    // What the push really had left along its curve where it was stopped (not a linear share of its time).
+    const double LeftCm=FMath::Clamp(RemainingCm,0.,FMath::Max(Impact.PushCm,0.));
     const FVector Way=FVector(Impact.Direction.X,Impact.Direction.Y,0.).GetSafeNormal();
     // A bouncy wall turns the push with its own terms when the push carries none; its face gives the normal.
     const bool bWallTurns=WallBag && WallBag->bBouncy && WallBag->Rebounds>0 && WallBag->ReboundBp>0;
@@ -822,9 +849,18 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
     const FGuid WallOwner=WallBag ? WallBag->Payload.SourceEntity : FGuid();
     const int32 Rebounds=Push.KnockbackRebounds>0 && Push.KnockbackReboundBp>0 ? Push.KnockbackRebounds : bWallTurns ? WallBag->Rebounds : 0;
     const int64 ReboundBp=Push.KnockbackRebounds>0 && Push.KnockbackReboundBp>0 ? Push.KnockbackReboundBp : bWallTurns ? WallBag->ReboundBp : 0;
-    const auto HandOn=[&](ALDCharacter& To, FLDBodyCombatState& ToBody, const FVector& Along, double Distance, int32 Rebounds, int32 Pierces)
+    // Mechanics phase 2 (PO-approved 2026-12-20): every push a wall stops rebounds COMBAT.WallReboundRatio of what it had left
+    // and every pushed body carries one it runs into COMBAT.BodyCarryRatio of it, no card needed and no damage; cards (a
+    // rebound, a transfer) answer with their own terms instead. A body's own move, a pull and a baseline leg itself take none.
+    const FLDDemoContentSnapshot* Content=Catalog();
+    const FLDDemoGrammarParameters* Grammar=Content ? &Content->Get().Parameters.Grammar : nullptr;
+    const bool bOwnMove=Impact.Holder.Victim.EntityId.IsValid() && Impact.Holder.Victim.EntityId==Body.Victim.EntityId;
+    const bool bBaseline=Grammar && !bOwnMove && !Push.bKnockbackPull && !Push.bBaselineLeg;
+    const auto HandOn=[&](ALDCharacter& To, FLDBodyCombatState& ToBody, const FVector& Along, double Distance, int32 Rebounds, int32 Pierces,
+        bool bBaselineHand=false)
     {
         FLDCombatHit Hand=Push;
+        Hand.bBaselineLeg=bBaselineHand || Push.bBaselineLeg;
         Hand.KnockbackPierce=Pierces;
         Hand.HitId=FGuid::NewGuid();
         Hand.Target={ToBody.Victim,ToBody.Identity};
@@ -833,6 +869,7 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         Hand.KnockbackFlownCm=bSame ? Impact.PriorFlownCm+(Impact.PushCm-LeftCm) : 0.;
         Hand.bKnockbackReturn=bSame && Push.bKnockbackReturn;
         Hand.bReboundLeg=bSame && Push.bBodyRebound;
+        Hand.bKnockbackLeg=bSame;
         if (!bSame) { Hand.KnockbackReturnCm=FVector::ZeroVector; }
         Hand.KnockbackMs=FMath::Max<int64>(1,int64(double(Push.KnockbackMs)*Distance/FMath::Max(Push.KnockbackCm,1.)));
         Hand.KnockbackCm=Distance;
@@ -893,22 +930,32 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
             return HandOn(Actor,Body,Way,FMath::Max(LeftCm-Gap,0.),Push.KnockbackRebounds,Push.KnockbackPierce-1);
         }
         CrashBoth();
-        // push_transfer: what is left of the push goes on through the body run into (each body takes one release's push once).
-        if (Push.KnockbackTransferBp>0 && Other->TransferredEffectId!=Push.EffectId && LeftCm*Push.KnockbackTransferBp/10000.>10.)
+        // push_transfer: what is left of the push goes on through the body run into (each body takes one release's push once);
+        // without the card the baseline carry hands on its smaller share the same way.
+        const bool bCardTransfer=Push.KnockbackTransferBp>0;
+        const int64 TransferBp=bCardTransfer ? Push.KnockbackTransferBp : bBaseline ? FMath::Max<int64>(Grammar->BodyCarryBp,0) : 0;
+        const double CarryCm=LeftCm*double(TransferBp)/10000.;
+        const bool bFresh=bCardTransfer ? Other->TransferredEffectId!=Push.EffectId
+            : !Push.EffectId.IsValid() || Other->TransferredEffectId!=Push.EffectId;
+        if (TransferBp>0 && bFresh && CarryCm>(bCardTransfer ? 10. : 1.))
         {
             Body.TransferredEffectId=Push.EffectId;
             Other->TransferredEffectId=Push.EffectId;
-            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_TRANSFER t=%lld from=%s to=%s cm=%.0f"),NowMs,*LDLog::Id(Body.Victim.EntityId),
-                *LDLog::Id(Other->Victim.EntityId),LeftCm*Push.KnockbackTransferBp/10000.);
-            if (!HandOn(*OtherActor,*Other,Way,LeftCm*Push.KnockbackTransferBp/10000.,Push.KnockbackRebounds,Push.KnockbackPierce)) { return false; }
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_TRANSFER t=%lld from=%s to=%s cm=%.0f baseline=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+                *LDLog::Id(Other->Victim.EntityId),CarryCm,bCardTransfer ? 0 : 1);
+            if (!HandOn(*OtherActor,*Other,Way,CarryCm,Push.KnockbackRebounds,Push.KnockbackPierce,!bCardTransfer)) { return false; }
         }
         return true;
     }
-    // push_rebound (or a bouncy wall): the wall turns the push back along its normal.
-    if (Rebounds>0 && ReboundBp>0 && !Way.IsNearlyZero())
+    // push_rebound (or a bouncy wall): the wall turns the push back along its normal. Without either, the baseline rebound turns
+    // its smaller share the same way, however much was left (a pin, PinOnWall, holds the body's window as it bounces off).
+    const bool bCardRebound=Rebounds>0 && ReboundBp>0;
+    const bool bBaselineRebound=!bCardRebound && bBaseline && Grammar->WallReboundBp>0;
+    if ((bCardRebound || bBaselineRebound) && !Way.IsNearlyZero())
     {
-        const double Distance=FMath::Max(LeftCm,Impact.PushCm*.25)*ReboundBp/10000.;
-        if (Distance<=10.) { return true; }
+        const double Distance=bCardRebound ? FMath::Max(LeftCm,Impact.PushCm*.25)*ReboundBp/10000.
+            : LeftCm*double(Grammar->WallReboundBp)/10000.;
+        if (Distance<=(bCardRebound ? 10. : 1.)) { return true; }
         FVector Normal=WallNormal.IsNearlyZero() ? -Way : WallNormal;
         FHitResult Hit;
         const FVector Foot=FootOf(Actor)+FVector(0,0,50.);
@@ -916,11 +963,25 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
             FCollisionQueryParams(SCENE_QUERY_STAT(LDPushRebound),false)) && !FVector(Hit.ImpactNormal.X,Hit.ImpactNormal.Y,0.).IsNearlyZero())
         { Normal=FVector(Hit.ImpactNormal.X,Hit.ImpactNormal.Y,0.).GetSafeNormal(); }
         const FVector Out=(Way-2.*FVector::DotProduct(Way,Normal)*Normal).GetSafeNormal2D();
-        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_REBOUND t=%lld body=%s cm=%.0f left=%d wall=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),
-            Distance,Rebounds-1,WallBag ? *LDLog::Id(WallOwner) : TEXT("-"));
-        return HandOn(Actor,Body,Out.IsNearlyZero() ? -Way : Out,Distance,Rebounds-1,Push.KnockbackPierce);
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_REBOUND t=%lld body=%s cm=%.0f left=%d wall=%s baseline=%d"),NowMs,
+            *LDLog::Id(Body.Victim.EntityId),Distance,bCardRebound ? Rebounds-1 : 0,WallBag ? *LDLog::Id(WallOwner) : TEXT("-"),bCardRebound ? 0 : 1);
+        return HandOn(Actor,Body,Out.IsNearlyZero() ? -Way : Out,Distance,bCardRebound ? Rebounds-1 : 0,Push.KnockbackPierce,!bCardRebound);
     }
     return true;
+}
+
+void ALDCombatDirector::RewatchTurnedPush(FLDBodyCombatState& Body, ULDCharacterMovementComponent& Move, const FVector& Out,
+    double Cm, double Seconds, int64 NowMs)
+{
+    if (!Body.PendingImpact.IsSet() || !(Seconds>0) || Cm<=0.) { return; }
+    FLDCombatKnockbackImpact& Impact=*Body.PendingImpact;
+    // The turned leg keeps the push's answers; its own direction, distance and window are the new ones.
+    Impact.PriorFlownCm+=FMath::Max(0.,Impact.PushCm-Cm);
+    Impact.Direction=Out.GetSafeNormal2D();
+    Impact.StartMs=NowMs;
+    Impact.PushCm=Cm;
+    Impact.EndMs=NowMs+FMath::Max<int64>(1,FMath::CeilToInt64(Seconds*1000.));
+    Move.WatchKnockbackBlock();
 }
 
 bool ALDCombatDirector::ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatHit& Push, double FlownCm, int64 NowMs,
@@ -1034,7 +1095,7 @@ bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor,
 }
 
 bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
-    const FGuid& EffectId, int64 NowMs, FString& Error)
+    const FGuid& EffectId, int64 NowMs, FString& Error, const FVector& Aim, const FVector& LineAlong)
 {
     ALDCharacter* Keeper=nullptr;
     FindBody({Body.Victim,Body.Identity},&Keeper);
@@ -1053,20 +1114,25 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
     Shape.RadiusCm=Escort.RadiusCm;
     Shape.DurationMs=Escort.DurationMs;
     Shape.BaseP2=Escort.BaseP2;
-    const double Behind=LDCombatLibraryDetail::Cm(Escort.DistanceCm);
-    // Each copy brings its own bag, spread evenly round the caster from straight behind (two: behind and in front).
+    const double Ahead=LDCombatLibraryDetail::Cm(Escort.DistanceCm);
+    // Mechanics phase 2 (PO-approved 2026-12-20): a standing board set Ahead in front of its caster along the aim, its face along
+    // the placement drag, else square to the aim; each copy stands beside the last along that face.
+    FVector Facing=FVector(Aim.X,Aim.Y,0.).GetSafeNormal();
+    if (Facing.IsNearlyZero()) { Facing=Keeper->GetActorForwardVector().GetSafeNormal2D(); }
+    FVector Face=FVector(LineAlong.X,LineAlong.Y,0.).GetSafeNormal();
+    if (Face.IsNearlyZero()) { Face=FVector(-Facing.Y,Facing.X,0.); }
+    const double Width=2.*LDCombatLibraryDetail::Cm(Escort.RadiusCm);
     const int32 Copies=FMath::Max(Escort.Count,1);
     Shape.Count=FMath::Max(8,Copies);
     for (int32 Index=0; Index<Copies; ++Index)
     {
-        const double Angle=360.*double(Index)/double(Copies);
-        const FVector Away=Keeper->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Angle,FVector::UpVector);
+        const FVector Spot=FootOf(*Keeper)+Facing*Ahead+Face*(Width*(double(Index)-double(Copies-1)*.5));
         // A placed bag is always the newest entry, even when the skill's oldest bag made room for it.
-        if (!PlaceBag(Body,Payload,Shape,FootOf(*Keeper)-Away*Behind,NowMs,Error)) { return false; }
+        if (!PlaceBag(Body,Payload,Shape,Spot,NowMs,Error,false,Face)) { return false; }
         FLDCombatBag& Placed=Bags.Last();
         Placed.bEscort=true;
-        Placed.FollowCm=Behind;
-        Placed.FollowAngleDeg=Angle;
+        Placed.FollowCm=0.;
+        Placed.FollowAngleDeg=0.;
         // It turns flights back (AdvanceProjectiles reads the bag), not bodies: its owner walks through it.
         Placed.bReflect=true;
         if (AActor* Wall=Placed.Blocker.Get()) { Wall->SetActorEnableCollision(false); }

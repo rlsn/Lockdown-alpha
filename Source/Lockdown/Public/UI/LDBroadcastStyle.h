@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 
 // Presentation design system of the "on air" direction: the match is framed as a street-ball broadcast. Black and white
 // carry everything; one ball orange marks "me" and "can act now"; live red marks danger only. Shapes are 12 degree
@@ -41,6 +42,15 @@ namespace LDBroadcast
     // A cool blue accent (the kill feed's assist entries).
     inline const FLinearColor Rare = FLinearColor(FColor(0x4F, 0xB0, 0xFF));
 
+    // HUD motion batch 3: the spray frozen by 画地 (its cold fill and ice-white words), the respawn's warm foot light and the
+    // max-level overflow's pale afterglow.
+    inline const FLinearColor FrostFill = FLinearColor(FColor(0x8D, 0xA2, 0xB4));
+    inline const FLinearColor FrostWords = FLinearColor(FColor(0xE6, 0xF7, 0xFF));
+    inline const FLinearColor WarmGlow = FLinearColor(FColor(0xFF, 0xE2, 0xB8));
+    inline const FLinearColor OverflowPale = FLinearColor(FColor(0xFF, 0xF4, 0xE6));
+    // The own assist plate's label and hairline: linen, one step quieter than the K.O.'s orange.
+    inline const FLinearColor Linen = FLinearColor(FColor(0xED, 0xE6, 0xD6));
+
     // Seat ink: the jersey tint of a roster seat (ULDHumanoidVisualComponent::ContenderTint), lifted for UI legibility,
     // so a number plate, the kill feed, the scoreboard and the minimap name a seat with the colour its body wears.
     LOCKDOWN_API FLinearColor SeatInk(uint8 Slot);
@@ -63,7 +73,7 @@ namespace LDBroadcast
     inline constexpr float SafeAreaFraction = .05f;
 
     // Motion (seconds). Slides wipe in fast-out slow-stop; numbers roll; a hard cut is two frames. No bounce on HUD chrome.
-    inline constexpr float SlideIn = .20f;
-    inline constexpr float NumberRoll = .30f;
+    inline constexpr float SlideIn = float(LDMotionTokens::Knock);
+    inline constexpr float NumberRoll = float(LDMotionTokens::Roll);
     inline constexpr float HardCut = 2.f / 60.f;
 }

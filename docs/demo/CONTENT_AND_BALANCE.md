@@ -1,4 +1,4 @@
-# Demo 内容与数值
+# 游戏内容与数值
 
 所有运行数值、卡牌、配方、营地、Boss 与显示文本只在 `SourceData/Demo/content.json` 维护；本页只写读那份文件时推不出来的约定。
 产品规则见 [App Spec](../APP_SPEC.md)。当前数值按下文[平衡目标](#平衡目标)做过基于代码公式的离线校准，尚未经实机试玩验证。
@@ -7,7 +7,7 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、筑墙总长上限 `SKILL.WallLengthCap`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`（含重推门槛 `COMBAT.CommitDisplaceCm`）、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、按槽最短复用间隔 `SKILL.<Q|W|E>MinReuseSec`、王牌·E 原生聚能 `SKILL.Ace*`、白板五维共鸣每点 `SKILL.BlankScale*PerPoint`、筑墙总长上限 `SKILL.WallLengthCap`、战术专精的劲耗 / 冷却比例与统一增益、势大力沉的弹速档与飞行伤害 / 击退上限）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`（含 Phase 2C 的重招承诺窗 `COMBAT.Commit*`（含重推门槛 `COMBAT.CommitDisplaceCm`）、钉墙 `COMBAT.Pin*`、被动抗推下限 `COMBAT.PassivePushKeepFloor`、Mechanics phase 2 的基础撞墙反弹 / 撞人带开 `COMBAT.WallReboundRatio` / `BodyCarryRatio`、墙升起 `COMBAT.WallRiseSec`、造物同时存在上限 `COMBAT.CreationLiveCap`、弹簧陷阱弹飞 `COMBAT.TrapLaunchCm` / `TrapLaunchSec`、冲刺打墙 `COMBAT.DashWallStrikeADRatio`、馊削盾 `COMBAT.RotShieldCut`）、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*`（含方向弹道的速度外观分档 `PRESENTATION.Flight*`、重招危险框 `PRESENTATION.ThreatFar*` / `ThreatFrameLiftCm`） |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`；方向白板裸弹速 4,000 cm/s，弹速牌都在它上面合成；Phase 2A 三槽骨架：Q 冷却 4.0 s / 劲耗 20 / 前摇 −15%，W 5.5 s / 25 / 射程与作用半径 +12%，E 8.0 s / 35，锁定与自身卡面按同比例保留溢价）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`craft_cost`、`effects`） |
@@ -112,12 +112,12 @@
 
 ## 2026-12-16 Phase 2E 第 1 部分：卡牌系统层（总方案已批准）
 
-- 预输入尾端：`COMBAT.PreInputCooldownTailSec` 0.2 s、`COMBAT.PreInputControlTailSec` 0.25 s。冷却按「下一次可用」算（多次充能取第一格回来；最短复用已在 `ReadyAtMs` 里）；
+- 预输入尾端：`COMBAT.PreInputCooldownTailSec` 0.3 s（2026-12-18 流畅性决策由 0.2 s 放宽）、`COMBAT.PreInputControlTailSec` 0.25 s。冷却按「下一次可用」算（多次充能取第一格回来；最短复用已在 `ReadyAtMs` 里）；
   硬控按施法门（定身只拦位移技）判断。仍受 450 ms 预输入保留时长约束，所以两个阈值都必须小于 0.45 s（`DemoContent.py` 校验）。
 - 同名双卡 `CARDS.DuplicateCopyShare` 0.65：同一位置（同一技能或本体）上同名牌的第 2 张起，按 65% 计算强度数值（基值、系数与比例、推拉冲距离、眩晕与减速时长）；
   已配成配方要求的那几张按整张算。层数、半径、间隔、角度、速度、门槛、形状倍率（`reshape`/`flight`）和成本（`craft_cost`、`hp_cost`、`control_guard` 的保留比例）不打折。
   自定义字段的 op（`CustomFields`）也按 65% 计强度项（Review1-A）：`stat_scale` 的比例与助跑重击的推距上限（窗口不变）、`self_buff` 的减伤 / 属性 / 分属性包、
-  `empower_basic`、`triggered_shield`、`knockback_impact`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与三张成长牌的属性；元素、落点 / 陷阱的
+  `empower_basic`、`triggered_shield`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与三张成长牌的属性；元素、落点 / 陷阱的
   形状比例不打折。连珠炮第 2 张不加发数，把它的每发份额按 65% 加到第 2 发起的每一发上（40% + 26% = 66%，不超过整发）。「数值」的范围是对方案的解读，待 PO 确认。
 - 二阶形态跃迁：没有配方要求时，一个技能上有 2 张同名牌即进入二阶形态（`LDCastLook::Evolved`），释放时出手特效 ×1.25、脚下金圈、无副色时取金色副色，并叠一声升调的亮音；
   每局每个技能第一次以二阶形态释放时，本人额外播放升级金浪与升调号角。方案没写具体形态，这里只做通用的音画升档，待 PO 确认。
@@ -136,11 +136,11 @@
 | 陨石 `recipe_meteor` | 空降 + 留痕 | 投掷 | 落点的敌人被震开 180 cm（`knockback`，重击为 200 cm） |
 | 调包 `recipe_switcheroo` | 乾坤大挪移 + 金蝉脱壳 | 任意 | 命中眩晕 0.5 s（`stun`，绊索为 0.8 s） |
 | 扒手 `recipe_pickpocket` | 夺劲 + 拴狗绳 | 任意 | 命中减速 30%、2.5 s（`slow`，与拴绳时长一致） |
-| 串串电 `recipe_live_skewer` | 糖葫芦 + 传染 | 方向 | 命中挂感电（`electrify`） |
+| 串串电 `recipe_live_skewer` | 糖葫芦 + 传染 | 方向 | 命中挂感电（`electrify`），电弧再跳 3 个 450 cm 内的敌人，每跳伤害为上一跳的 60%（`chain_bounce`） |
 | 放血枪 `recipe_blood_bull` | 血本 + 让子弹飞 | 方向 | 飞行物再穿 2 人，后面的人挨 60%（`projectile_pierce`，撞城锤为 8 人 100%） |
 | 火水两重天 `recipe_fire_and_water` | 顺手 + 炸得更响 | 任意 | 触发元素反应时回 10 劲，最多回本（`reaction_momentum`，炸了回本为 15） |
 | 清泉 `recipe_spring` | 见者有份 + 盾厚拳硬 | 任意 | 释放时解掉自身减速（`dispel_slow`） |
-| 铁桶阵 `recipe_bulwark` | 反弹板 + 扎马步 | 任意 | 释放后 1.5 s 内弹回撞到你的东西（`reflect_stance`，同重甲） |
+| 铁桶阵 `recipe_bulwark` | 反弹板 + 扎马步 | 任意 | 释放时给 80 + 0.2 AP + 0.6 抗性的护盾，持续 4 s（`shield`）；护盾被敌方选手打破时把 300 cm 内的敌人推开 250 cm，护盾撑到到期没破则返还剩余冷却的 50%（`guard_rebound`） |
 
   前 9 个沿用 2026-12-09 因缺 op 撤下的配方 id 与图标（图标主题对应）；铁桶阵是新 id，图标由铁壁配方图标加反弹板构筑图标角标合成（`SourceData/UI/ui_icons.json` 来源说明）。
 
@@ -311,6 +311,9 @@
 
 - 离线估算（同级站桩、全中、目标三分之一点数加体格、无抗性加点）：乒乓在 6 级约 6.5 s 击杀；全中打 2 / 3 / 5 人平均伤害 ×1.08 / 1.15 / 1.30；讨债比只装两张牌高 15%（满血）到 40%（残血）。
 - 10 个新图标由已有图形重新上色拼成。以上未实机验证。
+
+## 2026-12-20 机制第二轮：反弹板对自己的飞行物
+- 反弹板 `build_escort` 也照板面反弹主人自己其他招的飞行物（立板的那次释放除外），弹回后仍算主人的、不打折、打不到主人；不新增数值，板边直接弹回仍用 `COMBAT.BoardEdgeOnRatio`，总反弹次数仍是 `MaxFlightReflections` 2 次。卡面详情文字随之补充。
 
 ## 平衡目标
 

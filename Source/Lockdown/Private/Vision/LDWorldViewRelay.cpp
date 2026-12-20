@@ -1,10 +1,13 @@
 #include "Vision/LDWorldViewRelay.h"
+#include "Character/LDMechanicFeel.h"
 #include "Net/UnrealNetwork.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "UI/LDBroadcastStyle.h"
 #include "World/LDRecoveryOrbMarker.h"
 #include "Art/LDArtSubsystem.h"
+#include "Art/LDArtCatalog.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Character/LDImpactFx.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -24,11 +27,16 @@
 #include "Vision/LDTetherRope.h"
 #include "Vision/LDThrownProps.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCameraSettings.h"
 #include "Components/CapsuleComponent.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameState.h"
 #include "World/LDCaptureMarker.h"
+#include "UI/LDAimDecals.h"
+#include "UI/LDHUDNext.h"
+#include "UI/LDHUD.h"
+#include "Components/DecalComponent.h"
 #include "UObject/UObjectIterator.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Framework/LDDemoEntry.h"
@@ -240,6 +248,10 @@ void FLDObservedFrameReceiver::ApplyTermination(const FLDObservedUnitTermination
     Clear.Handle = Termination.Handle;
     Clear.ObservationEpoch = Termination.ObservationEpoch;
     Clear.Reason = ELDObservedClearReason::ObservedDeath;
+    Clear.Reaction = Termination.RecentReaction;
+    Clear.ReactionElement = Termination.RecentReactionElement;
+    Clear.ReactionAgeSeconds = float(Termination.RecentReactionAgeMs) / 1000.f;
+    Clear.ReactionAtServerSec = double(Termination.OccurredAtServerMs - Termination.RecentReactionAgeMs) / 1000.;
     Cleared.Add(Clear);
     Frame.Units.RemoveAt(Index);
 }
@@ -645,7 +657,8 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         const float Age = Reached.Cue == ELDObservedActionCue::None ? -1.f
             : float(double(Reached.CueAgeMs) / 1000.0 + FMath::Max(0.0, AtServerSec - Points[Pose.Reached].At));
         Body->SetCue(ALDCharacter::PresentationCue(Reached.Cue, Reached.Statuses), Age,
-            float(Reached.CueImpactDelayMs) / 1000.f, ALDCharacter::PresentationKnockback(Reached.Statuses));
+            float(Reached.CueImpactDelayMs) / 1000.f, ALDCharacter::PresentationKnockback(Reached.Statuses)
+                || (Reached.CueFlags & LDObservation::Shoved) != 0);
         Body->SetElementStates(Reached.Statuses);
         Body->SetCast(Reached.Cue == ELDObservedActionCue::Cast ? Reached.ActionCast : FLDObservedCastView());
         Body->SetComboStep(Reached.Cue == ELDObservedActionCue::Attack ? Reached.ActionComboStep : 0);
@@ -684,7 +697,8 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         Points.RemoveAt(0, Pose.Reached - 1);
         Facts.RemoveAt(0, Pose.Reached - 1);
     }
-    ShownVelocity = Pose.Velocity.GetClampedToMaxSize(1000.0);
+    // A pushed body flies at its push's own speed (its lift, lean and wake read it); otherwise a walking pace's ceiling.
+    ShownVelocity = Pose.Velocity.GetClampedToMaxSize(Body->IsInKnockback() && !LDMechanicFeel::Legacy() ? 3000.0 : 1000.0);
     Body->Animate(ShownVelocity, Delta);
     PresentRestDummy();
 }
@@ -746,14 +760,19 @@ void ALDObservedEntityProxy::PresentRestDummy()
     RestDummy->SetRelativeRotation(FRotator(LDRestDummyDetail::RockPitch(Age), 0.f, 0.f));
 }
 
-void ALDObservedEntityProxy::PlayDeathFall() const
+void ALDObservedEntityProxy::PlayDeathFall(const FLDObservedClear& Clear) const
 {
     // A rest dummy's falling copy would be its hidden camp body; the dummy just goes.
     if (IsValid(Body) && Body->HasStandIn()) { return; }
-    if (IsValid(Body) && Body->PaletteSlot() == MAX_uint8 && !ALDBodyPuppet::SpawnFall(*Body))
+    if (!IsValid(Body) || Body->PaletteSlot() != MAX_uint8) { return; }
+    ALDBodyPuppet* Puppet = ALDBodyPuppet::SpawnFall(*Body);
+    if (!Puppet)
     {
         UE_LOG(LogLDWorld, Warning, TEXT("LD_OBSERVATION_DEATH_FALL_UNAVAILABLE The observed death is shown without a falling body."));
+        return;
     }
+    // The killing blow's reaction never reaches this proxy in a frame: the falling copy shows it.
+    if (Clear.Reaction != 0) { Puppet->FallingBody()->SetReaction(Clear.Reaction, Clear.ReactionElement, Clear.ReactionAgeSeconds, Clear.ReactionAtServerSec); }
 }
 
 void ALDObservedEntityProxy::LeaveSilhouette() const
@@ -1096,6 +1115,49 @@ namespace LDThrownPropDetail
     }
 }
 
+namespace LDCreationArtDetail
+{
+    // The project's creation props (art_assets.json pack lockdown-creations); null when the catalog lacks one (the plain look).
+    UStaticMesh* Mesh(const UObject& Context, const TCHAR* Id)
+    {
+        const FLDArtResolved* Art=ULDArtSubsystem::Get(&Context);
+        const FLDArtProp* Found=Art ? Art->FindProp(Id) : nullptr;
+        return Found ? Found->Mesh.Get() : nullptr;
+    }
+    int32 SlotOf(const UStaticMesh& Mesh, const TCHAR* Name)
+    {
+        const int32 Exact=Mesh.GetMaterialIndex(FName(Name));
+        if (Exact!=INDEX_NONE) { return Exact; }
+        const TArray<FStaticMaterial>& Slots=Mesh.GetStaticMaterials();
+        for (int32 Index=0; Index<Slots.Num(); ++Index)
+        { if (Slots[Index].MaterialSlotName.ToString().Contains(Name) || Slots[Index].ImportedMaterialSlotName.ToString().Contains(Name)) { return Index; } }
+        return INDEX_NONE;
+    }
+    // Own creations wear the own blue, another's the threat red.
+    FLinearColor SideInk(bool bOwn) { return bOwn ? FLinearColor(.16f,.58f,1.f) : FLinearColor(1.f,.2f,.08f); }
+    const FLinearColor LinkInk(.62f,.36f,1.f);
+    // creation_board's whole width (its steel frame, 124 cm); the authority's board is 2 x its body radius wide.
+    constexpr double BoardMeshWidthCm = 124.;
+    // Emissive shares (ULDArtCatalog::FlashParameter) of an accent's ink, so it reads from the gameplay camera on a sunlit
+    // street: a board's sheeting, any other side-ink accent, and a tape's posts (which carry the side alone).
+    constexpr float BoardGlow = .32f;
+    constexpr float AccentGlow = .16f;
+    constexpr float SideTrimGlow = .12f;
+    // The stake drawn this much larger than authored (its pole and pennant read at gameplay zoom); the rope ties on at its
+    // lashing (stake local space: the 2.5 degree lean puts it 4.4 cm toward +Y at 99.9 cm), scaled with it.
+    constexpr double StakeScale = 1.25;
+    const FVector StakeTie(0.,4.4,99.9);
+    // A tape's strip turned to face the camera and this much taller (its 9 cm print), and a rope this much thicker.
+    constexpr double TapeFaceScale = 1.6;
+    constexpr double RopeThickScale = 1.8;
+    // The local yaw that turns creation_board (sheeting +X, width along Y) to lie along a proxy facing ActorYaw with its
+    // sheeting toward the gameplay camera's side of the face line (the camera looks north from the south: world +Y).
+    float BoardFaceYaw(float ActorYaw)
+    {
+        return FMath::Cos(FMath::DegreesToRadians(ActorYaw))>=0.f ? 90.f : -90.f;
+    }
+}
+
 ALDObservedProjectileProxy::ALDObservedProjectileProxy()
 {
     bReplicates = false;
@@ -1150,15 +1212,37 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const bool bCone=Effect.Look==ELook::SpeechCone;
     const bool bBag=Effect.Look==ELook::Bag;
     const bool bWall=Effect.Look==ELook::BagWall;
-    const FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),FLinearColor(.08f,.85f,.6f),.5f)
+    // An own effect leans to the skill's one colour (LDHudNext::OwnSkillInk: its element's, else the plain aim cyan), never green.
+    uint8 OwnElement=LDObservation::MainElementOf(Effect.Elements);
+    if (Effect.bOwn && OwnElement==0)
+    {
+        const auto* Local=GetWorld() ? Cast<ALDPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
+        OwnElement=Local&&Local->HUDUI ? Local->HUDUI->RecentOwnCastElement() : 0;
+    }
+    FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),LDHudNext::OwnSkillInk(OwnElement),.5f)
         : ObservedEffectColor(Effect.Look);
+    // Someone else's wall leans to the hostile red, so a wall that is in the way reads apart from the own.
+    if (bWall && !Effect.bOwn && !LDMechanicFeel::Legacy()) { Color=FMath::Lerp(Color,FLinearColor(.85f,.12f,.08f),.45f); }
+    // Someone else's spring trap wears the hostile side ink (its rings and pulse), as the other enemy creations do; the
+    // trap's own neutral cream read pale blue through the cobalt ring art, the same as the owner's own trap.
+    if ((Effect.Look==ELook::FlyerArming || Effect.Look==ELook::FlyerArmed) && !Effect.bOwn && !LDMechanicFeel::Legacy())
+    { Color=LDCreationArtDetail::SideInk(false); }
     if (ShownLook==ELook::SkillProjectile && !bSkillFlight) { Trail->Restart(bFlight); }
     if (!bSkillFlight) { ClearFlightWake(); }
     ShownLook=Effect.Look;
     ShownRadius=Effect.RadiusCm; ShownInnerRadius=Effect.InnerRadiusCm; ShownAngle=Effect.AngleDegrees;
     ShownLength=Effect.LengthCm;bShownOwn=Effect.bOwn;ShownElements=Effect.Elements;
+    ShownCreation=Effect.Creation;
+    bShownReturning=(Effect.FlightVisual & LDObservation::ReturningSkillFlight)!=0;
     ShownColor=Color;
     ShownHeading=FRotator(0,float(Effect.Heading)/65536.f*360.f,0);
+    // The prop parts painted below (and by LayLine, LayStrings) take their inks afresh; the instances themselves are kept.
+    AccentPaints.Reset();
+    SidePaints.Reset();
+    bBoardArt=false;
+    // A tape or a link line stands as its posts, strip or rope (LayStrings, laid where it is presented); nothing else does.
+    if (Effect.Look!=ELook::CordonTape || LDMechanicFeel::Legacy()) { HidePropArt(); }
+    else { LaidAt=FVector(TNumericLimits<double>::Max()); }
     if (UsesSlateIndicator(Effect.Look) || bAreaWarning || bSkillFlight)
     {
         Chalk->SetVisibility(false);
@@ -1167,6 +1251,9 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         Skirt->ClearInstances();
         Trail->SetVisibility(false, true);
         ParticleScale = -1.f;
+        ShowCoreOrb(false);
+        if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(false); }
+        if (IsValid(InnerArt)) { InnerArt->SetVisibility(false); }
         if (bSkillFlight)
         {
             // The proxy is the flight body. Its heading is +X; the authored projectile faces +Y.
@@ -1200,6 +1287,11 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
                     Particles->SetForceSolo(true);
                     Particles->RegisterComponent();
                 }
+                // The pack's Core_Light emitter lights the street on the flight's first frames with a light 500 times its
+                // particles' radius: a white wash over the paving for one or two frames at the release, cut off only by
+                // the wall shadows (round 5, VFX.md). The flight is seen by its core meshes, glows, sparks and smoke; this
+                // emitter (its light and its birth glow sprite) stays off. The asset itself is not changed.
+                Particles->SetEmitterEnable(TEXT("Core_Light"),false);
                 Particles->SetVariableBool(TEXT("User.ExtendFlightCore"),(Effect.FlightVisual & LDObservation::ExtendedSkillFlight)!=0);
                 FlightCoreSpeedCmPerSec=Impacts->GetSkillProjectileSpeedCmPerSec();
                 Particles->SetVariableFloat(TEXT("User.ProjectileSpeedCmPerSec"),float(FlightCoreSpeedCmPerSec));
@@ -1235,7 +1327,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     }
     if (EffectTint) { EffectTint->SetVectorParameterValue(TEXT("Tint"),Color); }
     if (AccentTint) { AccentTint->SetVectorParameterValue(TEXT("Tint"),Color); }
-    Trail->SetReturning(IsObservedReturn(Effect.Look));
+    Trail->SetReturning(IsObservedReturn(Effect.Look) || (Effect.FlightVisual & LDObservation::ReturningSkillFlight) != 0);
     // The body: the look's prop where it has one (a missing asset leaves the plain shape), sized to its real radius.
     const auto Prop=[Impacts](bool bWanted,LDSliceVfx::EMesh Mesh) { return bWanted&&Impacts ? Impacts->PropMesh(Mesh) : nullptr; };
     UStaticMesh* const Takeout=Prop(Effect.Look==ELook::Sock || Effect.Look==ELook::SockReturn,LDSliceVfx::EMesh::PropTakeout);
@@ -1255,6 +1347,18 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         : bCone ? FVector(.4,.75,.04) : bArea ? FVector(.38,.38,.04)
         : Flyer ? FVector(1.25) : FVector(1.1,.85,.025));
     if (Flyer) { Chalk->SetRelativeLocation(FVector(0,0,-3)); Chalk->SetRelativeRotation(FRotator(0,20,0)); }
+    // Mechanics phase 2: a spring trap is its armed plate (lockdown-creations creation_trap_armed), hinged at -X so it throws
+    // toward +X, the launch it faces.
+    UStaticMesh* const Plate=(Effect.Look==ELook::FlyerArming || Effect.Look==ELook::FlyerArmed) && !LDMechanicFeel::Legacy()
+        ? LDCreationArtDetail::Mesh(*this,TEXT("creation_trap_armed")) : nullptr;
+    if (Plate)
+    {
+        Chalk->SetStaticMesh(Plate);
+        Chalk->EmptyOverrideMaterials();
+        Chalk->SetRelativeLocation(FVector(0,0,-4.));
+        Chalk->SetRelativeRotation(FRotator::ZeroRotator);
+        Chalk->SetRelativeScale3D(FVector::OneVector);
+    }
     if (bCone) { Chalk->SetRelativeLocation(FVector(Effect.RadiusCm*.35,0,100)); }
     if (bArea) { Chalk->SetRelativeLocation(FVector(0,0,7)); }
     // Phase 5A: a thrown flight whose catalog prop exists draws it in its own materials at its own size along the heading.
@@ -1292,7 +1396,10 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     if (bBag || bWall)
     {
         const double Height=ALDCombatBagBlocker::HeightCm;
-        bCollides=GetNetMode()==NM_Client;
+        // A board (挡板) or a stake (桩) is a creation bodies walk through on the authority (no blocker): its proxy neither
+        // blocks the local body nor steers paths (LDPathSteering reads CollidesLocally). Legacy keeps the old box.
+        const bool bPassable=bBag && Effect.Creation!=uint8(LDObservation::CreationPlain) && !LDMechanicFeel::Legacy();
+        bCollides=GetNetMode()==NM_Client && !bPassable;
         SetActorEnableCollision(bCollides);
         const auto Collide=[this](UPrimitiveComponent& Part)
         {
@@ -1316,6 +1423,37 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
             Accent->SetRelativeLocation(FVector(0,0,-4));
             Accent->SetRelativeScale3D(FVector(Effect.RadiusCm*2./100.,Effect.RadiusCm*2./100.,Height/120.));
         }
+        // Mechanics phase 2: a standing board (creation_board, its reflecting face +X turned to the face line's normal) and a
+        // stake (creation_stake, its pennant in the own or enemy ink), from the lockdown-creations pack.
+        const bool bBoard=bBag && Effect.Creation==uint8(LDObservation::CreationBoard);
+        const bool bStakeLook=bBag && Effect.Creation==uint8(LDObservation::CreationStake);
+        if (UStaticMesh* Creation=(bBoard || bStakeLook) && !LDMechanicFeel::Legacy()
+            ? LDCreationArtDetail::Mesh(*this,bBoard ? TEXT("creation_board") : TEXT("creation_stake")) : nullptr)
+        {
+            Chalk->SetVisibility(false);
+            Accent->SetHiddenInGame(false);
+            Accent->SetVisibility(true);
+            Accent->SetStaticMesh(Creation);
+            Accent->EmptyOverrideMaterials();
+            Accent->SetRelativeLocation(FVector(0,0,-4.));
+            // The board's mesh faces +X with its width along Y: turned a quarter so its width runs along the face line (the
+            // heading), its sheeting toward the camera's side (Present keeps it so as the escort turns); as wide as
+            // the authority's board (2 x radius) and as tall as authored.
+            if (bBoard)
+            {
+                bBoardArt=true;
+                Accent->SetRelativeRotation(FRotator(0,LDCreationArtDetail::BoardFaceYaw(GetActorRotation().Yaw),0));
+                Accent->SetRelativeScale3D(FVector(1.,FMath::Max(double(Effect.RadiusCm)*2./LDCreationArtDetail::BoardMeshWidthCm,.2),1.));
+            }
+            else
+            {
+                Accent->SetRelativeRotation(FRotator::ZeroRotator);
+                Accent->SetRelativeScale3D(FVector(LDCreationArtDetail::StakeScale));
+            }
+            PaintSlot(*Accent,*Creation,bBoard ? TEXT("Accent") : TEXT("BannerCloth"),true);
+            PaintSlot(*Accent,*Creation,bBoard ? TEXT("Board") : TEXT("Stake"),false);
+            RefreshPaints();
+        }
         Trail->SetVisibility(false,true);
         LayLine();
         return;
@@ -1329,8 +1467,12 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const bool bBodyless=(bDesigned&&!bFlight) || Effect.Look==ELook::FistWind || Effect.Look==ELook::SpeechCone
         || Effect.Look==ELook::ShardBurst || Effect.Look==ELook::CreationBurst;
     Chalk->SetVisibility(!bBodyless);
+    // A plain flight (no prop of its own) is an energy orb, not a cylinder.
+    const bool bPlainFlight=bFlight&&Chalk->GetStaticMesh()==CylinderMesh;
+    if (bPlainFlight) { Chalk->SetVisibility(false); }
+    ShowCoreOrb(bPlainFlight);
     // The accent is a trap's marking while its paper is missing.
-    Accent->SetVisibility((Effect.Look==ELook::FlyerArming || Effect.Look==ELook::FlyerArmed) && !Flyer);
+    Accent->SetVisibility((Effect.Look==ELook::FlyerArming || Effect.Look==ELook::FlyerArmed) && !Flyer && !Plate);
     Accent->SetRelativeRotation(FRotator::ZeroRotator);
     Accent->SetRelativeLocation(bCone ? FVector(Effect.RadiusCm*.65,0,110) : FVector(0,0,3));
     Accent->SetRelativeScale3D(bCone ? FVector(.5,.95,.04) : FVector(.8,.12,.02));
@@ -1338,7 +1480,35 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     // (The streak is the trail's children, and so are the wake's particles: those stay shown.)
     Trail->SetVisibility(bFlight&&!bDesigned,true);
     if (IsValid(Particles)) { Particles->SetVisibility(true); }
-    if (bFlight) { return; }
+    if (bFlight)
+    {
+        if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(false); }
+        if (IsValid(InnerArt)) { InnerArt->SetVisibility(false); }
+        return;
+    }
+    // The outline as art decals on the ground (the rim on its radius, the inner ring, a cone's sector with its lit sides); the
+    // cube chords below remain only where the art is missing.
+    bool bOutlineArt=false;
+    {
+        UTexture* Cobalt=LDAimDecal::CobaltRingTexture();
+        LDAimDecal::FDecalArt Rim;
+        Rim.Texture=Cobalt ? Cobalt : LDAimDecal::TrackedTexture(TEXT("T_Vfx_Center_Ring02"));
+        Rim.Tile=Cobalt ? .5f : 1.f;
+        Rim.Ink=LDAimDecal::LitInk(Color.CopyWithNewOpacity(1.f));
+        Rim.Opacity=.9f;
+        Rim.Sort=2;
+        const double RimShare=Cobalt ? LDAimDecal::CobaltRingRim : LDAimDecal::RingRimFraction;
+        if (bCone)
+        {
+            Rim.ConeCos=float(FMath::Cos(FMath::DegreesToRadians(double(Effect.AngleDegrees)*.5)));
+            Rim.ConeEdge=1.f;
+        }
+        bOutlineArt=Effect.RadiusCm>1.f&&LDAimDecal::LayDecal(*RootComponent,OutlineArt,Effect.RadiusCm/RimShare,FVector(0,0,2),Rim);
+        const bool bInner=bOutlineArt&&!bCone&&Effect.InnerRadiusCm>1.f
+            &&LDAimDecal::LayDecal(*RootComponent,InnerArt,Effect.InnerRadiusCm/RimShare,FVector(0,0,2),Rim);
+        if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(bOutlineArt); }
+        if (IsValid(InnerArt)) { InnerArt->SetVisibility(bInner); }
+    }
     // Enough segments that a boundary reads as a curve at gameplay zoom.
     constexpr int32 Segments=32;
     const auto Arc=[&](double Radius,double Begin,double Span)
@@ -1352,7 +1522,8 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
             Previous=Next;
         }
     };
-    if (bCone)
+    if (bOutlineArt) {}
+    else if (bCone)
     {
         const double Half=FMath::DegreesToRadians(double(Effect.AngleDegrees)*.5);
         Arc(Effect.RadiusCm,-Half,Half*2);
@@ -1431,6 +1602,25 @@ bool ALDObservedProjectileProxy::ReadFootprint(FLDCreationFootprint& Out) const
     return true;
 }
 
+bool ALDObservedProjectileProxy::ReadShownCreation(FLDShownCreation& Out) const
+{
+    using ELook=ELDObservedProjectileLook;
+    const bool bWall=ShownLook==ELook::BagWall, bBag=ShownLook==ELook::Bag, bLine=ShownLook==ELook::CordonTape;
+    const bool bTrap=ShownLook==ELook::FlyerArming || ShownLook==ELook::FlyerArmed;
+    if ((!bWall && !bBag && !bLine && !bTrap) || !bPlaced || IsHidden() || EndedAt>=0. || ShownRadius<0.f) { return false; }
+    const double Yaw=FMath::DegreesToRadians(double(GetActorRotation().Yaw));
+    Out.Look=ShownLook;
+    Out.Creation=ShownCreation;
+    Out.bOwn=bShownOwn;
+    Out.bStanding=!bWall || WarningAtServerSec<=PresentedAtServerSec;
+    Out.Centre=GetActorLocation()-FVector(0,0,LDProjectileProxyDetail::Lift);
+    Out.Along=FVector2D(FMath::Cos(Yaw),FMath::Sin(Yaw));
+    // A wall's published length holds its two end caps (the authority's (HalfLength + BodyRadius) x 2).
+    Out.HalfLengthCm=bWall ? FMath::Max(double(ShownLength)*.5-double(ShownRadius),0.) : bLine ? double(ShownLength)*.5 : 0.;
+    Out.RadiusCm=bTrap && ShownInnerRadius>0.f ? double(ShownInnerRadius) : double(ShownRadius);
+    return true;
+}
+
 void ALDObservedProjectileProxy::ReleaseGhost()
 {
     if (ACharacter* Body=Ghost.Get()) { Body->GetCapsuleComponent()->IgnoreActorWhenMoving(this,false); }
@@ -1464,6 +1654,146 @@ void ALDObservedProjectileProxy::LayElements(const TArray<FVector>& Feet, double
         // A loop laid while the relay's budget holds the decoration back stays hidden until ShowDecor lets it in.
         if (IsValid(ElementLoops[Index]) && ElementLoops[Index]->IsVisible()!=bDecorShown) { ElementLoops[Index]->SetVisibility(bDecorShown); }
     }
+}
+
+UInstancedStaticMeshComponent* ALDObservedProjectileProxy::PropPart(TObjectPtr<UInstancedStaticMeshComponent>& Part, UStaticMesh* Mesh)
+{
+    if (!IsValid(Part))
+    {
+        Part=NewObject<UInstancedStaticMeshComponent>(this,NAME_None,RF_Transient);
+        Part->SetupAttachment(RootComponent);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetCastShadow(true);
+        Part->RegisterComponent();
+    }
+    // Its paint (PaintSlot's instances) stays while it shows the same mesh, so a line laid again as it moves makes none.
+    if (Part->GetStaticMesh()!=Mesh) { Part->SetStaticMesh(Mesh); Part->EmptyOverrideMaterials(); }
+    Part->ClearInstances();
+    Part->SetRelativeLocation(FVector::ZeroVector);
+    Part->SetRelativeRotation(FRotator::ZeroRotator);
+    Part->SetRelativeScale3D(FVector::OneVector);
+    Part->SetVisibility(true);
+    return Part;
+}
+
+void ALDObservedProjectileProxy::HidePropArt()
+{
+    for (UInstancedStaticMeshComponent* Part : {PropArt.Get(),PropArtB.Get()})
+    { if (IsValid(Part)) { Part->ClearInstances(); Part->SetVisibility(false); } }
+    bWallArt=false;
+}
+
+UMaterialInstanceDynamic* ALDObservedProjectileProxy::PaintSlot(UMeshComponent& Part, const UStaticMesh& Mesh, const TCHAR* Name, bool bAccent)
+{
+    const int32 Index=LDCreationArtDetail::SlotOf(Mesh,Name);
+    UMaterialInterface* Parent=Index!=INDEX_NONE ? Mesh.GetMaterial(Index) : nullptr;
+    if (!Parent) { return nullptr; }
+    TObjectPtr<UMaterialInstanceDynamic>& Paint=SlotPaints.FindOrAdd(TObjectPtr<UMaterialInterface>(Parent));
+    if (!IsValid(Paint)) { Paint=UMaterialInstanceDynamic::Create(Parent,this); }
+    UMaterialInstanceDynamic* Made=Paint.Get();
+    if (!Made) { return nullptr; }
+    if (Part.GetMaterial(Index)!=Made) { Part.SetMaterial(Index,Made); }
+    if (bAccent) { AccentPaints.AddUnique(Made); }
+    else { SidePaints.AddUnique(Made); }
+    return Made;
+}
+
+void ALDObservedProjectileProxy::RefreshPaints()
+{
+    if (AccentPaints.IsEmpty() && SidePaints.IsEmpty()) { return; }
+    const FLinearColor Side=LDCreationArtDetail::SideInk(bShownOwn);
+    const bool bLink=ShownLook==ELDObservedProjectileLook::CordonTape && ShownCreation==uint8(LDObservation::CreationLinkLine);
+    const bool bBoard=ShownLook==ELDObservedProjectileLook::Bag && ShownCreation==uint8(LDObservation::CreationBoard);
+    const FLinearColor AccentInk=bLink ? LDCreationArtDetail::LinkInk : Side;
+    const FLinearColor AccentGlowInk=AccentInk*(bBoard ? LDCreationArtDetail::BoardGlow : LDCreationArtDetail::AccentGlow);
+    for (UMaterialInstanceDynamic* Paint : AccentPaints)
+    {
+        if (!IsValid(Paint)) { continue; }
+        Paint->SetVectorParameterValue(ULDArtCatalog::TintParameter,AccentInk.CopyWithNewOpacity(1.f));
+        Paint->SetVectorParameterValue(ULDArtCatalog::FlashParameter,AccentGlowInk.CopyWithNewOpacity(1.f));
+    }
+    for (UMaterialInstanceDynamic* Paint : SidePaints)
+    {
+        if (!IsValid(Paint)) { continue; }
+        Paint->SetVectorParameterValue(ULDArtCatalog::TintParameter,FLinearColor::White);
+        Paint->SetVectorParameterValue(ULDArtCatalog::FlashParameter,(Side*LDCreationArtDetail::SideTrimGlow).CopyWithNewOpacity(1.f));
+    }
+}
+
+UInstancedStaticMeshComponent* ALDObservedProjectileProxy::WallBody() const
+{
+    return bWallArt && IsValid(PropArt) ? PropArt.Get() : Shape.Get();
+}
+
+void ALDObservedProjectileProxy::LayStrings()
+{
+    UWorld* World=GetWorld();
+    if (!World || ShownLook!=ELDObservedProjectileLook::CordonTape || ShownLength<=1.f) { HidePropArt(); return; }
+    LaidAt=GetActorLocation();
+    LaidYaw=GetActorRotation().Yaw;
+    const bool bLink=ShownCreation==uint8(LDObservation::CreationLinkLine);
+    UStaticMesh* Strip=LDCreationArtDetail::Mesh(*this,bLink ? TEXT("creation_rope") : TEXT("creation_tape_strip"));
+    UStaticMesh* Post=bLink ? nullptr : LDCreationArtDetail::Mesh(*this,TEXT("creation_tape_post"));
+    if (!Strip) { HidePropArt(); return; }
+    const FTransform Space=GetActorTransform();
+    const FVector Way=GetActorForwardVector().GetSafeNormal2D();
+    const double Half=double(ShownLength)*.5;
+    // Each end on the ground under it; the tape hangs at the posts' clips (90 cm, 5.7 cm in from each post's centre), the rope
+    // at its ends' ties (below).
+    FVector Ends[2]={LaidAt-Way*Half,LaidAt+Way*Half};
+    for (FVector& End : Ends)
+    {
+        FVector Ground;
+        End.Z=LDCreationGround::GroundNear(*World,End,Ground) ? Ground.Z : End.Z-LDProjectileProxyDetail::Lift;
+    }
+    UInstancedStaticMeshComponent* Posts=Post ? PropPart(PropArtB,Post) : nullptr;
+    if (!Post && IsValid(PropArtB)) { PropArtB->ClearInstances(); PropArtB->SetVisibility(false); }
+    if (Posts)
+    {
+        for (const FVector& End : Ends) { Posts->AddInstance(FTransform(FRotator::ZeroRotator,Space.InverseTransformPosition(End))); }
+    }
+    // A rope ties on at a stake's lashing (LDCreationArtDetail::StakeTie: the stake stands world-aligned, scaled) where a
+    // shown stake stands at its end, else 100 cm up (another creation of its owner, or the owner itself).
+    FVector Ties[2]={FVector(0,0,90.),FVector(0,0,90.)};
+    if (bLink)
+    {
+        Ties[0]=Ties[1]=FVector(0,0,100.);
+        for (TActorIterator<ALDObservedProjectileProxy> It(World); It; ++It)
+        {
+            FLDShownCreation Stake;
+            if (*It==this || !It->ReadShownCreation(Stake) || Stake.Look!=ELDObservedProjectileLook::Bag
+                || Stake.Creation!=uint8(LDObservation::CreationStake)) { continue; }
+            for (int32 Side=0; Side<2; ++Side)
+            { if (FVector::Dist2D(Stake.Centre,Ends[Side])<20.) { Ties[Side]=LDCreationArtDetail::StakeTie*LDCreationArtDetail::StakeScale; } }
+        }
+    }
+    const double Hang=FMath::Max(Ties[0].Z,Ties[1].Z), Inset=bLink ? 0. : 5.7;
+    const FVector From=Ends[0]+Way*Inset+Ties[0], To=Ends[1]-Way*Inset+Ties[1];
+    const FVector Run=To-From;
+    const double Length=Run.Size();
+    UInstancedStaticMeshComponent* Line=PropPart(PropArt,Strip);
+    if (Length<=1.) { return; }
+    // A tape's strip turns about its own length to face the gameplay camera (its 9 cm print reads from above whichever way
+    // it runs), drawn TapeFaceScale taller; a rope is round and only thicker.
+    const FVector Axis=Run/Length;
+    const FVector View=FRotator(LDCamera::Pitch,LDCamera::Yaw,0.f).Vector();
+    const FVector Toward=-(View-Axis*FVector::DotProduct(View,Axis));
+    const FQuat Turn=!bLink && !Toward.IsNearlyZero() ? FRotationMatrix::MakeFromXY(Axis,Toward).ToQuat() : Run.Rotation().Quaternion();
+    const FRotator Local=Space.InverseTransformRotation(Turn).Rotator();
+    const FVector PieceScale=bLink ? FVector(1.,LDCreationArtDetail::RopeThickScale,LDCreationArtDetail::RopeThickScale)
+        : FVector(1.,1.,LDCreationArtDetail::TapeFaceScale);
+    // Tiled a metre at a time (stretching smears the print); only the last piece is shortened.
+    const int32 Pieces=FMath::CeilToInt32(Length/100.);
+    for (int32 Piece=0; Piece<Pieces; ++Piece)
+    {
+        const double PieceCm=FMath::Min(100.,Length-100.*Piece);
+        const FVector At=Space.InverseTransformPosition(From+Axis*(100.*Piece));
+        Line->AddInstance(FTransform(Local,At,FVector(PieceCm/100.,PieceScale.Y,PieceScale.Z)));
+    }
+    if (bLink) { PaintSlot(*Line,*Strip,TEXT("Rope"),true); }
+    if (Posts) { PaintSlot(*Posts,*Post,TEXT("TapePost"),false); }
+    RefreshPaints();
 }
 
 void ALDObservedProjectileProxy::LayLine()
@@ -1506,6 +1836,28 @@ void ALDObservedProjectileProxy::LayLine()
         TArray<FVector> Slots;
         LDCreationGround::LineFeet(*World,Foot,Along,Half,FMath::Clamp(FMath::RoundToInt32(ShownLength/100.),1,8),Slots);
         LayElements(Slots,Height-10.,ShownRadius+8.f);
+        // Mechanics phase 2: the street barrier modules (lockdown-creations creation_barrier, 100 cm each, laid nose to tail)
+        // draw the wall, each on the ground under it, its Accent band in the own or the enemy ink; Shape keeps the collision.
+        if (UStaticMesh* Barrier=LDCreationArtDetail::Mesh(*this,TEXT("creation_barrier")); Barrier && !LDMechanicFeel::Legacy())
+        {
+            const int32 Modules=FMath::Clamp(FMath::RoundToInt32(double(ShownLength)/100.),1,16);
+            const double ModuleCm=double(ShownLength)/Modules;
+            TArray<FVector> ModuleFeet;
+            LDCreationGround::LineFeet(*World,Foot,Along,Half,Modules,ModuleFeet);
+            UInstancedStaticMeshComponent* Art=PropPart(PropArt,Barrier);
+            for (const FVector& Each : ModuleFeet)
+            {
+                Art->AddInstance(FTransform(FRotator::ZeroRotator,Space.InverseTransformPosition(Each)-FVector(0,0,1.),
+                    FVector(ModuleCm/100.,double(ShownRadius)*2./60.,Height/122.5)));
+            }
+            PaintSlot(*Art,*Barrier,TEXT("Accent"),true);
+            PaintSlot(*Art,*Barrier,TEXT("Barrier"),false);
+            RefreshPaints();
+            bWallArt=true;
+            Shape->SetVisibility(false);
+        }
+        if (bRiseDue) { bRiseDue=false; RiseStartSec=FPlatformTime::Seconds(); }
+        if (RiseStartSec>=0.) { CopyRiseArt(); }
     }
     // A body this obstacle appears, slides or rides on walks out of it, then collides with it again (as the authority's blocker
     // lets it).
@@ -1552,6 +1904,7 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         ShownRadius = -1;
         ShownLook = Projectile.Look;
         bAppear = true;
+        bRiseDue = Projectile.Look==ELDObservedProjectileLook::BagWall && !LDMechanicFeel::Legacy();
         // Its inks are made once and serve every effect a pooled proxy shows (ApplyLook sets their colours).
         if (!EffectTint && !UsesSlateIndicator(Projectile.Look))
         {
@@ -1573,9 +1926,10 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
     const bool bSameEffect = ObservedHandle == Projectile.Handle && ShownLook == Projectile.Look;
     if (Projectile.WarningRemainingMs > 0)
     {
+        if (!bSameEffect || WarningAtServerSec <= 0. || WarningSpanSec <= 0.) { WarningSpanSec = double(Projectile.WarningRemainingMs) / 1000.; }
         WarningAtServerSec = SampledAtServerSec + double(Projectile.WarningRemainingMs) / 1000.;
     }
-    else if (!bSameEffect) { WarningAtServerSec = -1.; }
+    else if (!bSameEffect) { WarningAtServerSec = -1.; WarningSpanSec = -1.; }
     const bool bWasAreaWarning = bAreaWarning;
     bAreaWarning = IsObservedArea(Projectile.Look) && !UsesSlateIndicator(Projectile.Look)
         && WarningAtServerSec > 0. && (Projectile.WarningRemainingMs > 0 || bWasAreaWarning)
@@ -1583,10 +1937,42 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
     if (bWasAreaWarning != bAreaWarning || ShownRadius<0 || ShownLook!=Projectile.Look || ShownRadius!=Projectile.RadiusCm
         || (Projectile.Look==ELDObservedProjectileLook::SkillProjectile && !IsValid(Particles))
         || ShownInnerRadius!=Projectile.InnerRadiusCm || ShownAngle!=Projectile.AngleDegrees
-        || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn || ShownElements!=Projectile.Elements) { ApplyLook(Projectile); }
+        || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn || ShownElements!=Projectile.Elements
+        || ShownCreation!=Projectile.Creation
+        || bShownReturning!=((Projectile.FlightVisual & LDObservation::ReturningSkillFlight)!=0)) { ApplyLook(Projectile); }
     if ((bAppear || bWasAreaWarning) && !bAreaWarning) { PlayBurst(false); }
+    // A tape or link line being laid: it unrolls along its length with a snap of tape and a puff at each end.
+    if (bAppear && Projectile.Look==ELDObservedProjectileLook::CordonTape && !LDMechanicFeel::Legacy())
+    {
+        UnrollStartSec=FPlatformTime::Seconds();
+        if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr; Impacts && !IsHidden())
+        {
+            const float Yaw=float(Projectile.Heading)/65536.f*360.f;
+            const FVector Way=FRotator(0,Yaw,0).Vector().GetSafeNormal2D()*(Projectile.LengthCm*.5);
+            for (const FVector& End : {FVector(Projectile.PositionCm)-Way,FVector(Projectile.PositionCm)+Way})
+            { Impacts->PlayPack(LDSliceVfx::EPack::DustRing,Impacts->FloorUnder(End)+FVector(0,0,4),.3f); }
+            if (ULDAudioSubsystem* Audio=GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr)
+            { Audio->PlayAt(ELDAudioCue::TapeCatch,FVector(Projectile.PositionCm)+FVector(0,0,40),.7f,1.25f); }
+        }
+    }
     if (bAppear && Projectile.Look==ELDObservedProjectileLook::SkillProjectile) { PlayFlightTier(Projectile, Point.Location); }
-    if (ObservedHandle != Projectile.Handle) { ShownCue=0; ShownCueAtServerSec=-1; }
+    if (ObservedHandle != Projectile.Handle) { ShownCue=0; ShownCueAtServerSec=-1; ShownHealthQ=0; }
+    // A wall or bag losing health is struck: chips off it where it stands and the bag's thud.
+    if (bSameEffect && (Projectile.Look==ELDObservedProjectileLook::BagWall || Projectile.Look==ELDObservedProjectileLook::Bag)
+        && ShownHealthQ>0 && Projectile.HealthQ>0 && Projectile.HealthQ<ShownHealthQ && !LDMechanicFeel::Legacy() && !IsHidden())
+    {
+        if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr)
+        {
+            LDSliceVfx::FLook Look;
+            Look.EffectScale=Impacts->LocalEffectScale();
+            const FVector At=Impacts->FloorUnder(FVector(Projectile.PositionCm))+FVector(0,0,70);
+            // Grey grit and dust off the face (the ice-shard burst is the chill element's).
+            Impacts->PlayFree(LDSliceVfx::ESystem::HitBasic,At+FVector(0,0,40),At,FLinearColor(.2f,.195f,.185f),60.f,.35f,Look);
+            Impacts->PlayPack(LDSliceVfx::EPack::DustRing,At+FVector(0,0,-30),.35f);
+            LDAudioFeel::WorldCue(*this,ELDAudioCue::BagLand,At,.6f);
+        }
+    }
+    ShownHealthQ=Projectile.HealthQ;
     PlayCue(Projectile, SampledAtServerSec);
     ObservedHandle = Projectile.Handle;
     EndedAt = -1;
@@ -1634,6 +2020,25 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
     }
     const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, PoseAt);
     SetActorLocationAndRotation(Pose.Location, FRotator(0, Pose.Yaw, 0));
+    // An escort board turning with its keeper keeps its sheeting toward the camera's side of its face line.
+    if (bBoardArt && ShownLook==ELDObservedProjectileLook::Bag && Accent->IsVisible())
+    {
+        const float FaceYaw=LDCreationArtDetail::BoardFaceYaw(Pose.Yaw);
+        if (FMath::Abs(FRotator::NormalizeAxis(Accent->GetRelativeRotation().Yaw-FaceYaw))>1.f) { Accent->SetRelativeRotation(FRotator(0,FaceYaw,0)); }
+    }
+    PresentFuse(AtServerSec);
+    PresentRise();
+    // A tape or link line: laid again where it now stands (a lone stake's rope follows its owner), its strip unrolling from the
+    // middle as its ground line does.
+    if (ShownLook==ELDObservedProjectileLook::CordonTape && !LDMechanicFeel::Legacy())
+    {
+        if (!GetActorLocation().Equals(LaidAt,1.) || FMath::Abs(FRotator::NormalizeAxis(GetActorRotation().Yaw-LaidYaw))>.5f) { LayStrings(); }
+        if (IsValid(PropArt))
+        {
+            const double Unrolled=UnrollStartSec>=0. ? FMath::Clamp((FPlatformTime::Seconds()-UnrollStartSec)/UnrollSeconds,0.,1.) : 1.;
+            PropArt->SetRelativeScale3D(FVector(FMath::Max(.02,1.-FMath::Pow(1.-Unrolled,2.)),1.,1.));
+        }
+    }
     // A directional zone (a cone) points along the presented heading as it turns.
     ShownHeading=FRotator(0, Pose.Yaw, 0);
     // A look with its own designed system follows the proxy (the flight's body, or the area's centre).
@@ -1725,9 +2130,11 @@ void ALDObservedProjectileProxy::PresentFence()
     }
 }
 
-bool ALDObservedProjectileProxy::ReadGroundIndicator(FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const
+bool ALDObservedProjectileProxy::ReadGroundIndicator(FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color, double* OutSpanSeconds) const
 {
-    if (IsHidden() || Points.IsEmpty() || (!bAreaWarning && !UsesSlateIndicator(ShownLook))) { return false; }
+    // Mechanics phase 2: a wall still rising on the authority shows where it will stand (its warning) until it stands.
+    const bool bRising=ShownLook==ELDObservedProjectileLook::BagWall && WarningAtServerSec>PresentedAtServerSec;
+    if (IsHidden() || Points.IsEmpty() || (!bAreaWarning && !bRising && !UsesSlateIndicator(ShownLook))) { return false; }
     Out.Handle = ObservedHandle;
     Out.Look = ShownLook;
     Out.PositionCm = GetActorLocation();
@@ -1736,9 +2143,17 @@ bool ALDObservedProjectileProxy::ReadGroundIndicator(FLDObservedProjectileView& 
     Out.InnerRadiusCm = ShownInnerRadius;
     Out.AngleDegrees = ShownAngle;
     Out.LengthCm = ShownLength;
+    if (ShownLook==ELDObservedProjectileLook::CordonTape && UnrollStartSec>=0.)
+    {
+        const double Share=FMath::Clamp((FPlatformTime::Seconds()-UnrollStartSec)/UnrollSeconds,0.,1.);
+        Out.LengthCm = float(double(ShownLength)*(1.-FMath::Pow(1.-Share,2.)));
+        if (Share>=1.) { UnrollStartSec=-1.; }
+    }
     Out.bOwn = bShownOwn;
     Out.Elements = ShownElements;
+    Out.Creation = ShownCreation;
     RemainingSeconds = FMath::Max(0., WarningAtServerSec - PresentedAtServerSec);
+    if (OutSpanSeconds) { *OutSpanSeconds = WarningSpanSec > 0. ? WarningSpanSec : 0.; }
     Color = ShownColor;
     return true;
 }
@@ -1814,6 +2229,11 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
         case ELDObservedProjectileLook::Bag:
             if (!bEnd) { Impacts->PlayPack(LDSliceVfx::EPack::DustRing,Floor+FVector(0,0,4),.4f); }
             return;
+        case ELDObservedProjectileLook::FlyerArming:
+        case ELDObservedProjectileLook::FlyerArmed:
+            // A spring trap's end is its plate snapping (End); it never bursts.
+            if (bEnd && !LDMechanicFeel::Legacy()) { return; }
+            break;
         case ELDObservedProjectileLook::AreaFire:
             // A fire area catches: the flame wall of a seethe at the area's own radius, once.
             if (!bEnd)
@@ -1822,7 +2242,22 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
                     FMath::Max(ShownRadius,80.f),.7f,Look);
             }
             return;
-        case ELDObservedProjectileLook::BagWall: return;
+        case ELDObservedProjectileLook::BagWall:
+            // A wall going up throws dust off its foot along its length, and leaves in a spill of chips and dust.
+            if (!LDMechanicFeel::Legacy())
+            {
+                const FVector Way=ShownHeading.Vector().GetSafeNormal2D();
+                const int32 Spots=FMath::Clamp(FMath::CeilToInt32(ShownLength/150.f)+1,2,5);
+                for (int32 Index=0; Index<Spots; ++Index)
+                {
+                    const double Along=(double(Index)/double(Spots-1)-.5)*double(ShownLength);
+                    const FVector At=Impacts->FloorUnder(GetActorLocation()+Way*Along);
+                    Impacts->PlayPack(LDSliceVfx::EPack::DustRing,At+FVector(0,0,4),bEnd ? .55f : .4f);
+                    if (bEnd) { Impacts->PlayFree(LDSliceVfx::ESystem::HitBasic,At+FVector(0,0,110),At+FVector(0,0,50),
+                        FLinearColor(.2f,.195f,.185f),70.f,.5f,Look); }
+                }
+            }
+            return;
         default: break;
         }
     }
@@ -1832,6 +2267,86 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
     const LDHitVfx::FBurst Burst=LDHitVfx::BurstOf(Kind,Tint,Impacts->LocalEffectScale());
     if (bEnd) { Impacts->Kit(GetActorLocation(),Burst); }
     else { Impacts->Kit(GetActorLocation(),Burst,*this); }
+}
+
+void ALDObservedProjectileProxy::CopyRiseArt()
+{
+    if (!IsValid(RiseArt))
+    {
+        RiseArt=NewObject<UInstancedStaticMeshComponent>(this,NAME_None,RF_Transient);
+        RiseArt->SetupAttachment(RootComponent);
+        RiseArt->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        RiseArt->SetCanEverAffectNavigation(false);
+        RiseArt->SetCastShadow(true);
+        RiseArt->RegisterComponent();
+    }
+    const UInstancedStaticMeshComponent* Body=WallBody();
+    RiseArt->SetStaticMesh(Body->GetStaticMesh());
+    RiseArt->EmptyOverrideMaterials();
+    for (int32 Index=0; Index<Body->GetNumMaterials(); ++Index) { RiseArt->SetMaterial(Index,Body->GetMaterial(Index)); }
+    RiseArt->ClearInstances();
+    for (int32 Index=0; Index<Body->GetInstanceCount(); ++Index)
+    {
+        FTransform Each;
+        if (Body->GetInstanceTransform(Index,Each,false)) { RiseArt->AddInstance(Each); }
+    }
+    RiseArt->SetVisibility(true);
+    if (bWallArt && IsValid(PropArt)) { PropArt->SetVisibility(false); }
+    // The real segments keep their collision (visibility never changes it) and only stop drawing while the copy moves.
+    Shape->SetVisibility(false);
+}
+
+void ALDObservedProjectileProxy::PresentRise()
+{
+    const double Now=FPlatformTime::Seconds();
+    const double Height=ALDCombatBagBlocker::HeightCm;
+    if (SinkStartSec>=0.)
+    {
+        // Ending of its own: the segments (collision already off) settle into the ground.
+        const double Share=FMath::Clamp((Now-SinkStartSec)/SinkSeconds,0.,1.);
+        const double Eased=Share*Share;
+        WallBody()->SetRelativeLocation(FVector(0,0,-Height*.9*Eased));
+        WallBody()->SetRelativeScale3D(FVector(1.,1.,FMath::Max(.05,1.-.6*Eased)));
+        return;
+    }
+    if (RiseStartSec<0. || !IsValid(RiseArt)) { return; }
+    const double Share=FMath::Clamp((Now-RiseStartSec)/RiseSeconds,0.,1.);
+    // Out of the ground fast, a small overshoot, then still.
+    const double Eased=1.-FMath::Pow(1.-Share,3.);
+    const double Over=Share<1. ? FMath::Sin(Share*UE_DOUBLE_PI)*.06 : 0.;
+    RiseArt->SetRelativeLocation(FVector(0,0,-Height*(1.-Eased)));
+    RiseArt->SetRelativeScale3D(FVector(1.,1.,FMath::Max(.05,Eased+Over)));
+    if (Share>=1.)
+    {
+        RiseStartSec=-1.;
+        RiseArt->SetVisibility(false);
+        RiseArt->ClearInstances();
+        WallBody()->SetVisibility(true);
+    }
+}
+
+void ALDObservedProjectileProxy::PresentFuse(double AtServerSec)
+{
+    // A trap stepped on (FlyerArmed -> FlyerArming): a click where it lies, then a fuse beeping and flashing faster to the blast.
+    if (ShownLook!=ELDObservedProjectileLook::FlyerArming || WarningAtServerSec<=0. || LDMechanicFeel::Legacy())
+    { FuseBeepAtServerSec=-1.; return; }
+    ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
+    if (!Impacts || IsHidden()) { return; }
+    const double Left=FMath::Max(0.,WarningAtServerSec-AtServerSec);
+    const FVector At=Impacts->FloorUnder(GetActorLocation())+FVector(0,0,12);
+    const bool bFirst=FuseBeepAtServerSec<0.;
+    // Every beep comes sooner, from a third of a second to a twelfth over the fuse's last moment.
+    const double Gap=FMath::Clamp(Left*.3,.08,.33);
+    if (!bFirst && AtServerSec<FuseBeepAtServerSec+Gap) { return; }
+    FuseBeepAtServerSec=AtServerSec;
+    LDSliceVfx::FLook Look;
+    Look.EffectScale=Impacts->LocalEffectScale();
+    Look.bFocus=bShownOwn;
+    const float Urgency=float(1.-FMath::Clamp(Left/FMath::Max(WarningSpanSec,.1),0.,1.));
+    Impacts->PlayFree(LDSliceVfx::ESystem::CritBurst,At,At+FVector(0,0,30),FLinearColor(1.f,.22f,.08f),28.f+30.f*Urgency,.16f,Look);
+    if (bFirst) { LDAudioFeel::WorldCue(*this,ELDAudioCue::UIClick,At,1.f); }
+    if (ULDAudioSubsystem* Audio=GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr)
+    { Audio->PlayAt(ELDAudioCue::CountdownTick,At,.75f,1.25f+.55f*Urgency); }
 }
 
 void ALDObservedProjectileProxy::ClearFlightWake()
@@ -1862,10 +2377,13 @@ void ALDObservedProjectileProxy::PresentFlightTier(const FVector& At, double AtS
     ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
     // Decoration under the relay's budget (ShowDecor): dropped first in a crowded fight, never the flight's body.
     if (!Impacts || IsHidden() || !bDecorShown || Impacts->LocalEffectScale()<=0.f) { ClearFlightWake(); return; }
-    if (Look.WakeWidth>0.f)
+    // A flight on its way back trails the return look (the sock's violet) whatever its speed tier.
+    const bool bReturnWake=bShownReturning && !LDMechanicFeel::Legacy();
+    if (Look.WakeWidth>0.f || bReturnWake)
     {
         const FVector Behind=At-ShownHeading.Vector().GetSafeNormal2D()*FlightWakeLengthCm;
-        FlightWake=Impacts->ShowLoop(*RootComponent, FlightWake, LDSliceVfx::ESystem::DashWake, Behind, At, Look.WakeTint, Look.WakeWidth,
+        FlightWake=Impacts->ShowLoop(*RootComponent, FlightWake, LDSliceVfx::ESystem::DashWake, Behind, At,
+            bReturnWake ? FLinearColor(.72f,.42f,1.f) : Look.WakeTint, FMath::Max(Look.WakeWidth, bReturnWake ? 26.f : 0.f),
             1.f, .4f, bShownOwn);
     }
     if (Look.DustEverySeconds>0.f && AtServerSec>=NextFlightDustAtSec)
@@ -1877,7 +2395,9 @@ void ALDObservedProjectileProxy::PresentFlightTier(const FVector& At, double AtS
 
 void ALDObservedProjectileProxy::PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec)
 {
-    if (UsesSlateIndicator(Effect.Look) || bAreaWarning || Effect.Cue==0 || Effect.CueAgePlusOneMs==0) { return; }
+    // A tape or link line is drawn by the slate indicator and its props: its cues still play at the line.
+    const bool bLineCue=Effect.Look==ELDObservedProjectileLook::CordonTape && !LDMechanicFeel::Legacy();
+    if ((UsesSlateIndicator(Effect.Look) && !bLineCue) || bAreaWarning || Effect.Cue==0 || Effect.CueAgePlusOneMs==0) { return; }
     // Identity is the authority time of the cue: the same cue in later samples is the one already shown.
     const double At=SampledAtServerSec-double(Effect.CueAgePlusOneMs-1)/1000.;
     if (ShownCue==Effect.Cue && FMath::Abs(At-ShownCueAtServerSec)<.002) { return; }
@@ -2007,10 +2527,24 @@ void ALDObservedProjectileProxy::Park()
     bDecorShown=true;
     LaidAt=FVector(TNumericLimits<double>::Max());
     Shape->ClearInstances();
+    Shape->SetVisibility(true);
+    Shape->SetRelativeLocation(FVector::ZeroVector);
+    Shape->SetRelativeScale3D(FVector::OneVector);
+    if (IsValid(RiseArt)) { RiseArt->ClearInstances(); RiseArt->SetVisibility(false); }
+    HidePropArt();
+    SpringStartSec=-1.;
+    bBoardArt=false;
+    bRiseDue=false;
+    RiseStartSec=-1.;
+    SinkStartSec=-1.;
+    UnrollStartSec=-1.;
     Skirt->ClearInstances();
     Fence->ClearInstances();
     bFenceShown=false;
     FenceRadius=-1.f;
+    ShowCoreOrb(false);
+    if (IsValid(OutlineArt)) { OutlineArt->SetVisibility(false); }
+    if (IsValid(InnerArt)) { InnerArt->SetVisibility(false); }
     Trail->Restart(false);
     Points.Reset();
     bPlaced=false;
@@ -2020,10 +2554,34 @@ void ALDObservedProjectileProxy::Park()
     ShownCue=0;
     ShownCueAtServerSec=-1;
     WarningAtServerSec=-1;
+    WarningSpanSec=-1;
     PresentedAtServerSec=-1.;
     bAreaWarning=false;
     ShownRadius=-1;
     ParticleScale=-1.f;
+}
+
+void ALDObservedProjectileProxy::ShowCoreOrb(bool bShow)
+{
+    if (!bShow)
+    {
+        if (IsValid(CoreOrb)) { CoreOrb->DeactivateImmediate(); }
+        return;
+    }
+    if (!FApp::CanEverRender()) { return; }
+    if (!IsValid(CoreOrb))
+    {
+        static TWeakObjectPtr<UNiagaraSystem> Orb;
+        if (!Orb.IsValid()) { Orb=LoadObject<UNiagaraSystem>(nullptr,TEXT("/Game/ElectricFX/Niagara/Electric/NS_Electric_Orb.NS_Electric_Orb")); }
+        if (!Orb.IsValid()) { return; }
+        CoreOrb=NewObject<UNiagaraComponent>(this,NAME_None,RF_Transient);
+        CoreOrb->SetAutoActivate(false);
+        CoreOrb->SetAsset(Orb.Get());
+        CoreOrb->SetupAttachment(RootComponent);
+        CoreOrb->SetRelativeScale3D(FVector(.32));
+        CoreOrb->RegisterComponent();
+    }
+    if (!CoreOrb->IsActive()) { CoreOrb->Activate(true); }
 }
 
 void ALDObservedProjectileProxy::Wake(const FVector& At)
@@ -2043,13 +2601,62 @@ bool ALDObservedProjectileProxy::LastPath(FVector& Last, FVector& Next) const
 
 void ALDObservedProjectileProxy::End(double LocalSeconds, bool bInNaturalEnd)
 {
-    if (EndedAt < 0) { EndedAt = LocalSeconds; bNaturalEnd = bInNaturalEnd; }
+    if (EndedAt < 0)
+    {
+        EndedAt = LocalSeconds; bNaturalEnd = bInNaturalEnd;
+        // A wall that ran out where it was seen sinks into the ground (its blocker is already gone on the authority).
+        if (ShownLook==ELDObservedProjectileLook::BagWall && bInNaturalEnd && !IsHidden() && !LDMechanicFeel::Legacy())
+        {
+            Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            SetActorEnableCollision(false);
+            bCollides=false;
+            ReleaseGhost();
+            if (IsValid(RiseArt)) { RiseArt->SetVisibility(false); }
+            WallBody()->SetVisibility(true);
+            RiseStartSec=-1.;
+            SinkStartSec=LocalSeconds;
+            return;
+        }
+        // A spring trap going off where it was seen: its plate snaps up toward the launch with a metallic clack and stands
+        // sprung a moment (Mechanics phase 2).
+        // Its 0.1 s fuse can fall between two samples: an armed plate ending where it was seen went off too.
+        if ((ShownLook==ELDObservedProjectileLook::FlyerArming || ShownLook==ELDObservedProjectileLook::FlyerArmed) && bInNaturalEnd
+            && !IsHidden() && !LDMechanicFeel::Legacy())
+        {
+            if (UStaticMesh* Sprung=LDCreationArtDetail::Mesh(*this,TEXT("creation_trap_sprung")))
+            {
+                Chalk->SetStaticMesh(Sprung);
+                Chalk->EmptyOverrideMaterials();
+                Chalk->SetVisibility(true);
+            }
+            if (ULDImpactFxSubsystem* Impacts=GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr)
+            {
+                LDSliceVfx::FLook Look;
+                Look.EffectScale=Impacts->LocalEffectScale();
+                const FVector Floor=Impacts->FloorUnder(GetActorLocation());
+                const FVector Edge=Floor+ShownHeading.Vector().GetSafeNormal2D()*30.+FVector(0,0,30);
+                Impacts->PlayFree(LDSliceVfx::ESystem::CritBurst,Edge,Edge+FVector(0,0,40),FLinearColor(1.f,.72f,.28f),46.f,.22f,Look);
+                Impacts->PlayFree(LDSliceVfx::ESystem::HitBasic,Edge,Edge+ShownHeading.Vector().GetSafeNormal2D()*60.,FLinearColor(1.f,.72f,.28f)*.4f,55.f,.3f,Look);
+                Impacts->PlayPack(LDSliceVfx::EPack::DustRing,Floor+FVector(0,0,4),.45f);
+                if (ULDAudioSubsystem* Audio=GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr)
+                {
+                    Audio->PlayAt(ELDAudioCue::HitFinisher,Edge,.85f,1.75f);
+                    Audio->PlayAt(ELDAudioCue::UIClick,Edge,1.f,.7f);
+                }
+            }
+            SpringStartSec=LocalSeconds;
+            return;
+        }
+    }
+    if (SinkStartSec>=0. || SpringStartSec>=0.) { return; }
     if (!IsObservedFlight(ShownLook) || ShownLook==ELDObservedProjectileLook::SkillProjectile)
     { SetActorHiddenInGame(true); }
 }
 
 bool ALDObservedProjectileProxy::IsFinished(double AtServerSec, double LocalSeconds) const
 {
+    if (SinkStartSec>=0. && LocalSeconds-SinkStartSec<SinkSeconds) { return false; }
+    if (SpringStartSec>=0. && LocalSeconds-SpringStartSec<SpringShowSeconds) { return false; }
     return EndedAt >= 0 && (!IsObservedFlight(ShownLook) || ShownLook==ELDObservedProjectileLook::SkillProjectile
         || Points.IsEmpty() || AtServerSec >= Points.Last().At || LocalSeconds - EndedAt >= EndSeconds);
 }
@@ -2264,7 +2871,7 @@ void ALDWorldViewRelay::Present(const TArray<FLDObservedClear>& Cleared)
         if (!Proxies.RemoveAndCopyValue(Clear.Handle, Proxy) || !IsValid(Proxy)) { continue; }
         // Only an authorized observed death falls; leaving sight leaves a fog silhouette that belongs to no body (P1-D: the
         // label, ring and pick volume go with the proxy this frame); timeouts and resets simply remove the body.
-        if (Clear.Reason == ELDObservedClearReason::ObservedDeath) { Proxy->PlayDeathFall(); }
+        if (Clear.Reason == ELDObservedClearReason::ObservedDeath) { Proxy->PlayDeathFall(Clear); }
         else if (LDObservedPresentation::LeavesSilhouette(Clear.Reason)) { Proxy->LeaveSilhouette(); }
         Proxy->Destroy();
     }
@@ -2342,11 +2949,11 @@ const ULDHumanoidVisualComponent* ALDWorldViewRelay::ReadPresentedBody(const FGu
         ? (*Proxy)->PresentedBody() : nullptr;
 }
 
-bool ALDWorldViewRelay::ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const
+bool ALDWorldViewRelay::ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color, double* OutSpanSeconds) const
 {
     // The caller enumerates only handles in its current authorized observer frame.
     const TObjectPtr<ALDObservedProjectileProxy>* Proxy = ProjectileProxies.Find(Handle);
-    return Proxy && IsValid(*Proxy) && (*Proxy)->ReadGroundIndicator(Out, RemainingSeconds, Color);
+    return Proxy && IsValid(*Proxy) && (*Proxy)->ReadGroundIndicator(Out, RemainingSeconds, Color, OutSpanSeconds);
 }
 
 bool ALDWorldViewRelay::PickPresentedUnit(const FVector& RayStart, const FVector& RayDirection, double AngleTolerance,
@@ -2691,20 +3298,18 @@ void ALDWorldViewRelay::AttachFog()
         FogMaterial->SetScalarParameterValue(TEXT("CoverageOnly"), 1);
         FogMaterial->SetScalarParameterValue(TEXT("CoverageActive"), 0);
     }
-        Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
-        Camera->PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
-        Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-        Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
-        Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
-        Camera->PostProcessSettings.AutoExposureBias = 0.0f;
-        Camera->PostProcessSettings.bOverride_AutoExposureMinBrightness = true;
-        Camera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = true;
-        Camera->PostProcessSettings.AutoExposureMinBrightness = 1.0f;
-        Camera->PostProcessSettings.AutoExposureMaxBrightness = 1.0f;
+        LDCamera::ApplyFixedExposure(Camera->PostProcessSettings);
         Camera->PostProcessSettings.AddBlendable(FogMaterial, 1);
     CameraOwner = Target;
     FogUploadSerial = MAX_uint64;
     UploadFog();
+}
+
+const FLDSightGeometry* ALDWorldViewRelay::ReadLocalSight() const
+{
+    const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    return GroundFog && GroundFog->Sight.IsValid() && Registry && GroundFog->BuildRevision == Registry->Revision()
+        ? &GroundFog->Sight : nullptr;
 }
 
 const TArray<uint8>* ALDWorldViewRelay::ReadGroundFog(uint64& OutSerial) const

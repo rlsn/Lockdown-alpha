@@ -87,7 +87,15 @@ namespace LDHUD
     {
     public:
         bool ShouldRebuild(const FReadModelKey& Key) const;
+        // Whether a sample the gate rebuilds has no reason to but the last build being live: the same inputs and clock
+        // bucket, and no settle build owed.
+        bool OnlyLive(const FReadModelKey& Key) const;
         void Rebuilt(const FReadModelKey& Key,bool bLive);
+        // What the gate last saw (the dev rebuild-cause counters in ULDHUD read it).
+        const FReadModelKey& LastKey() const {return Last;}
+        bool HasLast() const {return bHas;}
+        bool WasLive() const {return bLive;}
+        bool OwesSettle() const {return bSettle;}
     private:
         FReadModelKey Last;
         bool bHas=false;
@@ -515,7 +523,6 @@ namespace LDHUD
     struct FDamageShareRow
     {
         FString Name;
-        FString ValueText;
         FString PercentText;
         FString IconId;
         FString Glyph;
@@ -955,9 +962,7 @@ namespace LDHUD
     // half the face a side, the cost flush in the bottom-right one (wide enough for 差NN) and the centre band between the
     // badge and cost rows for the one centre item (a cooldown at SlotCooldownFontPx, a control tag and its seconds on one row
     // at SlotControlFontPx, an unopened rest). Only the centre band runs over another zone: the emblem is a picture on the
-    // face, under the cooldown mask, and the centre item stands over both. Refusal is the refusal flash's red capsule
-    // (RefusalFlashLabel),
-    // centred SlotRefusalCapsuleGap above the slot's outer edge: outside the face, over none of its zones.
+    // face, under the cooldown mask, and the centre item stands over both. The dash cancel callout sits above the face.
     struct FSlotFaceLayout
     {
         FBox2D Element=FBox2D(ForceInit);
@@ -965,13 +970,16 @@ namespace LDHUD
         FBox2D Centre=FBox2D(ForceInit);
         FBox2D Emblem=FBox2D(ForceInit);
         FBox2D Cost=FBox2D(ForceInit);
-        FBox2D Refusal=FBox2D(ForceInit);
+        FBox2D DashCancelCapsule=FBox2D(ForceInit);
     };
     inline constexpr float SlotCooldownFontPx=26.f;
     inline constexpr float SlotControlFontPx=15.f;
-    inline constexpr float SlotRefusalCapsuleW=52.f;
-    inline constexpr float SlotRefusalCapsuleH=18.f;
-    inline constexpr float SlotRefusalCapsuleGap=3.f;
+    // The emblem picture's side, set in its brush and anchored in the Emblem zone's bottom-left corner. 32 px is the size
+    // every editor build drew (its compiling placeholder), the accepted look; the package drew the 36 px zone before.
+    inline constexpr float SlotEmblemIconPx=32.f;
+    inline constexpr float DashCancelCapsuleW=52.f;
+    inline constexpr float DashCancelCapsuleH=18.f;
+    inline constexpr float DashCancelCapsuleGap=3.f;
     LOCKDOWN_API FSlotFaceLayout SlotFaceLayout(float FaceSide,float Rule);
     // The hover description of a slot, laid out like the growth panel's popups: the name, "<kind> [<key>] · <state>", then
     // the active's card sentence with the owner's current numbers, the targeting and the cost (the dash: its reach).
@@ -1029,7 +1037,7 @@ namespace LDHUD
         // health), the public cue flags (免控 / 站稳, LDObservation::ECueFlags) and the contender's held milestone top tiers by
         // name (MilestoneTopMask, public; the lower tiers never reach an observer).
         float Shield=0.f;
-        uint8 CueFlags=0;
+        uint16 CueFlags=0;
         TArray<FString> TopMilestones;
     };
     // SC-07 whitelist only: name, level, HP, MP, public statuses and the Q/W/E actives.
@@ -1144,7 +1152,6 @@ namespace LDHUD
         FString IconId;
         FString Glyph;
         FString PerPoint;
-        FString PerPointRich;
         int32 Points=0;
         bool bKnown=false;
     };
@@ -1325,7 +1332,6 @@ namespace LDHUD
     constexpr int32 StorageColumnCount=5;
     // The board's left-to-right order: Q, W, E, 冲刺, 本体.
     LOCKDOWN_API EStorageColumn BoardColumn(int32 Position);
-    LOCKDOWN_API int32 BoardPosition(EStorageColumn Column);
     // The column's short label: Q, W, E, D, 本体.
     LOCKDOWN_API FString ColumnLabel(EStorageColumn Column);
     // The column of a learned active's server slot 0..2.
@@ -1396,13 +1402,6 @@ namespace LDHUD
     // exclusive card it replaces is no refusal.
     LOCKDOWN_API TArray<FCardDrop> ColumnReplaceDrops(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,
         const FLDDemoContentDefinitions* Content);
-    // The learned skills and owned cards sharing a vocabulary key with the card (spec §6.3), for the popup's 联动 line and
-    // the workshop's link lines.
-    struct FCardConnections
-    {
-        TArray<FName> Actives,Cards;
-    };
-    LOCKDOWN_API FCardConnections CardConnections(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
     // The drop of Drops a pointer over Column (and over the installed Host there, or None) selects: the host's own drop when
     // it takes one, else the column's own; null when neither does.
     LOCKDOWN_API const FCardDrop* FindDrop(const TArray<FCardDrop>& Drops,EStorageColumn Column,FName Host);
@@ -1667,6 +1666,9 @@ namespace LDHUD
         bool bRecipe=false;
     };
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
+    // The element an own Q/W/E skill casts with (0..5, LDHudNext::OwnSkillInk): its ability's own, else the main element its
+    // installed cards bring (LDCastLook::ElementsOf, as its cast composes it); 0 for none.
+    LOCKDOWN_API uint8 OwnSkillElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // The named recipe the own cards on a Q/W/E skill complete (the one ComposedIcon pictures); null when none or unknown.
     LOCKDOWN_API const FLDDemoRecipeDefinition* SlotRecipe(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery
@@ -2085,11 +2087,7 @@ namespace LDHUD
     // status that blocks the slot's gates (ControlMask, ELDCombatControlBlock bits; 0: cast for Q/W/E, displacement for the
     // dash) when Statuses carries one ("沉默中，无法使用").
     LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TConstArrayView<FLDCombatStatusView> Statuses={},uint8 ControlMask=0);
-    // P1-B 拒收有声快闪: the two characters flashed RefusalFlashSeconds on a red capsule above a slot whose press the server refused
-    // (冷却 / 被控 / 缺劲, and the nearest two for the other final refusals); empty when it flashes nothing (a cancel, a
-    // non-refusal, a protocol or service refusal, which the lane line explains).
-    constexpr double RefusalFlashSeconds=.6;
-    LOCKDOWN_API FString RefusalFlashLabel(ELDCombatReject Reject);
+    LOCKDOWN_API bool ShouldShakeSlotOnRefusal(ELDCombatReject Reject);
     // P1-B 预输入上膛: a slot's chambered press (the Queued receipt the server sends as it buffers it, bBuffered). Step answers
     // one receipt of the slot's entry: true when it chambers a press newly (sound it once); any later receipt of the chambered
     // request (accepted, released, finished, refused) ends it. Shown while chambered and at most PrimedSeconds old (the
@@ -2261,11 +2259,9 @@ namespace LDHUD
         // The camp markers as last observed: their segment and the High / Elite phases.
         uint8 MarkerSegment=0;
         ELDFieldMarkerPhase MarkerPhases[2]={ELDFieldMarkerPhase::None,ELDFieldMarkerPhase::None};
-        // D3: the own commission as last observed: its segment, phase, camps, finished Mid camps and void slots.
+        // D3: the own commission as last observed: its segment, phase and void slots.
         uint8 CommissionSegment=0;
         ELDCommissionPhase CommissionPhase=ELDCommissionPhase::None;
-        TArray<FName> CommissionCamps;
-        int32 CommissionMidDone=0;
         int32 CommissionVoid=0;
         // Whether the Elite route was already void (so a later loss names the Mid route's clearer).
         bool bCommissionEliteVoid=false;

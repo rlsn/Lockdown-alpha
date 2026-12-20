@@ -21,7 +21,7 @@
 | 公式、数值、状态机、结算 | 规则测试：`Verify.ps1 -Filter <测试全名>`（无渲染、隔离世界） | 约 35 秒 | 本批新增或修改了测试时 |
 | AI 决策、整局能否跑完 | `RunDemoOpponentCheck.ps1 -BotMatch`（固定步长加速、无渲染） | 7–9 分钟 | 改 AI、权威步或结算流程的一批 |
 | 特效、动作、打击感的画面 | `CaptureDemoArt.ps1`、`CaptureFeelSample.ps1`（验证舞台直接触发，不走对局） | 1–2 分钟 | 画面有变化的一批，一次 |
-| 界面页面 | `CaptureUICoverage.ps1 -Pages <页面名前缀>`：只拍这些页并在最后一页后结束，途中的页照走不拍；阶段倒计时由 DEV `AdvanceCountdown` 跳过；默认只拍 1920×1080、100% 字号，`-AllSizes` 加拍 1280×720 与 125% | 只拍结算页约 1 分钟（`-Pages Match_Results`：房主带 AI 单独开局，DEV `DecideMatch` 直接锁定结果，不走整局），只拍房间页约 2.5 分钟，只拍第一次休息各页约 5.5 分钟，对局全部页约 10.5 分钟 | 界面有变化的一批，按改到的页选；全部页与 `-AllSizes` 只在集成 |
+| 界面页面 | `CaptureUICoverage.ps1 -Pages <页面名前缀>`：只拍这些页并在最后一页后结束，途中的页照走不拍；阶段倒计时由 DEV `AdvanceCountdown` 跳过；默认只拍 1920×1080、100% 字号，`-AllSizes` 加拍 1280×720 与 125% | 只拍结算页约 1 分钟（`-Pages Match_Results`：房主带 AI 单独开局，DEV `DecideMatch` 直接锁定结果，不走整局），只拍房间页约 2.5 分钟，只拍第一次休息各页约 5.5 分钟，对局全部页约 10.5 分钟 | 界面有变化的一批，按改到的页选；全部页与 `-AllSizes` 只在集成；改到 `LDUIRoot.*` 时 `Verify.ps1` 自动加跑 `-Pages Match_Fault`（故障片花的回主菜单按钮） |
 | 指令、回执、视图同步等真实拥有连接行为 | 对应的 `RunDemo*Check.ps1` 最小场景 | GrowthLink 约 1 分钟，Combat 约 4 分钟，Core、Camp、Vision 3–6 分钟，Capture 约 11 分钟 | 改到该行为的一批，一次 |
 | 满房真实连接 | `RunDemoOpponentCheck.ps1`（实时整局） | 约 15 分钟 | 只在集成 |
 | 帧率 | `RunPerfBudget.ps1 -Match -PackageRoot <打包目录>` | 约 1.5 分钟，另加打包 | 只在集成 |
@@ -74,7 +74,7 @@
 
 ## Verify 选择、缓存与工作区成本
 
-- **静态依赖选择（`LocalVerification.py`）**：比较工作区（含未提交与未跟踪文件）与 `origin/main` 的合并基点，复用 `CIChangeScope.py` 提取 Python import、字面量脚本/数据路径与项目双引号 `#include`（`.cpp` 通过同名 `.h` 关联使用者，不导入运行测试代码）。超过 12 个 Python 测试模块或 80 项原生规则时，计划标为交 [CI](CI_AND_RELEASE.md#pr-检查与试玩打包)，不自动跑本地全量；显式 `-Filter` 也不能经 Verify 启动完整套件。可用 `.\Scripts\Verify.ps1 -Plan -Json` 或模拟路径 `-Plan -Paths <路径>` 预览选择结果，模拟路径不写缓存。`RunChain.ps1` 只是按序串联构建、`-Filter` 与 `-Scenario` 并在首错停止的便捷包装，不是门禁；`Verify.ps1`、`RunTests.ps1` 与 `Common.ps1` 自动将控制台和 Python 子进程设为 UTF-8。
+- **静态依赖选择（`LocalVerification.py`）**：比较工作区（含未提交与未跟踪文件）与 `origin/main` 的合并基点，复用 `CIChangeScope.py` 提取 Python import、字面量脚本/数据路径与项目双引号 `#include`（`.cpp` 通过同名 `.h` 关联使用者，不导入运行测试代码）。超过 12 个 Python 测试模块或 80 项原生规则时，计划标为交 [CI](CI_AND_RELEASE.md#pr-检查与发布打包)，不自动跑本地全量；显式 `-Filter` 也不能经 Verify 启动完整套件。可用 `.\Scripts\Verify.ps1 -Plan -Json` 或模拟路径 `-Plan -Paths <路径>` 预览选择结果，模拟路径不写缓存。`RunChain.ps1` 只是按序串联构建、`-Filter` 与 `-Scenario` 并在首错停止的便捷包装，不是门禁；`Verify.ps1`、`RunTests.ps1` 与 `Common.ps1` 自动将控制台和 Python 子进程设为 UTF-8。
 - **通过缓存与失效边界（`Artifacts\Verification`）**：命令、输入内容/目录成员、Python/工具环境、构建输出及日志摘要一致时复用通过记录；文档检查对所有变更运行且不缓存，以覆盖任意链接目标变化，涉及 Git 索引和 LFS 的素材检查也不缓存。构建记录覆盖 `Source`、`Config`、`.env`、插件、`.uproject`、构建脚本及 `Lockdown.Build.cs` 列出的三份载荷，改普通资产不使构建记录失效；规则测试记录覆盖整个 `SourceData` 与 `Content`。删除证据、失败、运行中输入变化都不能写入缓存；切换或维护外部引擎/SDK 后加 `-Force`，本机缓存不替代 CI。
 - **场景 harness 与失败处置**：`Core`、`Combat`、`Camp`、`GrowthLink`、`Capture`、`Vision`、`Opponent`、`SessionFault` 共用 `DemoEntry.ps1` 进程与证据 harness，新增场景只维护探针参数与断言，不复制端口、身份、轮询与退出流程。失败先查本次 `Artifacts` 日志与断言，不原样重跑碰运气；修复后只重跑失败项（Python `--failed`，原生 `-Filter <失败全名>`），无关失败保留证据不扩大范围。合并冲突涉及生成文件（`Content/Lockdown/Data`、生成资产、`*Contract.h`）时沿 Sync 入口重新生成，不手工拼接。改了 `Source` 的 fork PR 不跑自托管 runner，须在本地用 `Verify.ps1 -Filter` 跑受影响规则前缀并在 PR 写明结果，合并前由维护者在本仓库分支补跑原生门禁。
 - **构建与 worktree 耗时**：新 worktree 不继承 `Binaries` 与 `Intermediate`（严禁跨工作区复制它们来承诺增量复用），首次先 `git lfs pull`，冷启动构建约 3–6 分钟（同机还有其他构建或场景在跑时可超过 10 分钟）；增量只改 `.cpp` 约 15–30 秒，改被广泛包含的头文件约 2.5 分钟，因此头文件改动尽量攒在同一批，串行任务优先复用已构建工作区。

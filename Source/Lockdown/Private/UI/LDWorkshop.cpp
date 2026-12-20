@@ -962,7 +962,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     }
     else if(LastEarned>=0&&Earned>LastEarned&&Input.bShown&&Input.Mode==EMode::Closed)
     {
-        Flies.Add({Earned-LastEarned,UiNow(),Input.OwnScreen});
+        if(const int64 Gain=Earned-LastEarned-FMath::Max<int64>(0,Input.QuietPoints);Gain>0){Flies.Add({Gain,UiNow(),Input.OwnScreen});}
         LDWidgets::PlayCue(this,ELDAudioCue::UIPointGain);
     }
     LastEarned=Earned;
@@ -3778,7 +3778,7 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 TArray<FVector2D> Shape=RoundRect(Chip,4.f*U);Shape.Pop();
                 P.Fill(Shape,Glass::Ember);P.Text(TEXT("新"),Chip.GetCenter(),Font,LDBroadcast::Ink,FVector2D(.5,.5));
             }
-            // The icon opens the delivery tree when the slot takes one: rimmed (ember while open) with a ▾ tab on its corner.
+            // The icon opens the delivery tree when the slot takes one: rimmed (ember while open) with a ▼ tab on its corner (a glyph the interface font has).
             // Then the delivery as a label unless the name already says it, and 非攻击 when the slot is set so.
             const FString Delivery=LDHUD::DeliveryName(Host.Mode);
             float ChipX=NX;
@@ -3790,7 +3790,7 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 Glass::Rim(P,Grow(Picks->Box,2.f*U),U,bOpen||bOver?2.f:1.f,Ink.CopyWithNewOpacity(bOpen||bOver?.95f:.45f),4.f);
                 const FBox2D Corner(FVector2D(Picks->Box.Max.X-14.f*U,Picks->Box.Max.Y-12.f*U),FVector2D(Picks->Box.Max.X+2.f*U,Picks->Box.Max.Y+2.f*U));
                 P.Fill(RectOf(Corner),Ink);
-                P.Text(TEXT("▾"),Corner.GetCenter(),Face(EFace::Heavy,12.f,F),LDBroadcast::Ink,FVector2D(.5,.5));
+                P.Text(TEXT("▼"),Corner.GetCenter(),Face(EFace::Heavy,9.f,F),LDBroadcast::Ink,FVector2D(.5,.5));
             }
             if(!Delivery.IsEmpty()&&!Host.Name.Contains(Delivery))
             {
@@ -4953,7 +4953,7 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
         const double Age=ChipKnockAt<0.?-1.:Now-ChipKnockAt;
         if(Age>=0.&&Age<LandTime&&(Ring.Unspent>0||!Ring.Batches.IsEmpty()))
         {
-            const float Pop=FMath::Lerp(1.25f,1.f,LDTween::Progress(Age,LDHUDStyle::MotionPulse,LDTween::ECurve::EaseOut));
+            const float Pop=FMath::Lerp(ChipKnockFrom,1.f,LDTween::Progress(Age,LDHUDStyle::MotionPulse,LDTween::ECurve::EaseOut));
             PaintMoved(P,FVector2D(L.Chip.Min.X+30.f*U,L.Chip.GetCenter().Y),ScaledBy(Pop),[&](FPainter& Q){PaintChip(Q);});
             const LDUIPaint::FContext Fx=FxOver(P);
             LDFx::Burst(Fx,Fx.Layer,L.Chip,LDBroadcast::Orange,Age,1.3f,LandTime,3.f*U);
@@ -5403,7 +5403,7 @@ void ULDWorkshop::PaintFlies(FPainter& P) const
 
 // ---- motion of cards and confirmed changes ---------------------------------------------------------------------------------
 
-void ULDWorkshop::KnockFieldChip(){ChipKnockAt=UiNow();}
+void ULDWorkshop::KnockFieldChip(float From){ChipKnockAt=UiNow();ChipKnockFrom=From;}
 float ULDWorkshop::LiftOf(const FHit& Hit) const
 {
     if(Hit.IsNone()){return 0.f;}

@@ -349,4 +349,12 @@ namespace LDMatchLifecycle
     // nickname. An absent name takes the explicit default; a present one must pass the shared local name rule.
     inline constexpr TCHAR DefaultContenderName[] = TEXT("玩家");
     LOCKDOWN_API bool ResolveContenderName(const FString& Options, FString& OutName, FString& Error);
+    // The opponent AI's names (PO 2026-12-19, ai_only, 贴吧整活): 48 internet-meme figures of the last decade, each at most 6
+    // characters (the result strip's short name) and passing the local name rule.
+    LOCKDOWN_API TConstArrayView<const TCHAR*> OpponentAINamePool();
+    // One name per AI slot: slot i starts at its own id's hash in the pool and takes the next name no human here and no earlier
+    // slot holds, so the lobby and the match it starts (the same ids) agree, adding or removing an AI leaves the others' names,
+    // and the fresh ids of the next lobby draw a new set. The VFX test room keeps 假人 1, 2, ...; a full pool falls back to
+    // "AI 对手 N".
+    LOCKDOWN_API TArray<FString> ResolveOpponentAINames(TConstArrayView<FGuid> AISlots, TConstArrayView<FString> HumanNames, bool bVFXTestMode);
 }

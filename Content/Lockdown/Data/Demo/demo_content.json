@@ -5052,7 +5052,7 @@
             "unit": "ratio"
           },
           "delay": {
-            "ms": 400,
+            "ms": 100,
             "unit": "ms"
           },
           "duration": {
@@ -6686,6 +6686,19 @@
     {
       "effects": [
         {
+          "distance": {
+            "denominator": 1,
+            "numerator": 120,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
+        {
           "ad_ratio": {
             "bp": 3000,
             "unit": "ratio"
@@ -6717,9 +6730,6 @@
       "form": "build",
       "id": "build_ball_kick",
       "native_id": 377,
-      "requires": [
-        "displace"
-      ],
       "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
@@ -6729,6 +6739,19 @@
     },
     {
       "effects": [
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 120,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 150,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
         {
           "op": "push_transfer",
           "opcode": 310,
@@ -6749,9 +6772,6 @@
       "form": "build",
       "id": "build_bowling",
       "native_id": 378,
-      "requires": [
-        "displace"
-      ],
       "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
@@ -8058,6 +8078,7 @@
     {
       "description_key": "build_ball_kick.description",
       "description_text": "被击退的敌人撞上单位，两边都受伤眩晕。",
+      "detail_text": "自带一下小击退，单独装也能用",
       "icon_id": "icon_build_ball_kick",
       "id": "build_ball_kick",
       "name_key": "build_ball_kick.name",
@@ -8112,8 +8133,8 @@
     },
     {
       "description_key": "build_boomerang.description",
-      "description_text": "送出去的都会回来：飞行物、被推的人和你。",
-      "detail_text": "你冲出去、跳出去也会回到起点",
+      "description_text": "飞行物、被推的人和你都会回来。",
+      "detail_text": "飞行物在哪停下就从哪折回你身边：飞满射程、打中人、撞墙、撞上摆件都算，回程还能打人；你冲出去、跳出去也会回到起点",
       "icon_id": "icon_build_boomerang",
       "id": "build_boomerang",
       "name_key": "build_boomerang.name",
@@ -8122,8 +8143,8 @@
     },
     {
       "description_key": "build_bouncy.description",
-      "description_text": "飞行物和被击退的敌人撞墙就反弹。",
-      "detail_text": "撞上你立的墙也会弹开",
+      "description_text": "飞行物撞地形反弹，被击退的敌人撞墙弹回。",
+      "detail_text": "地图边缘也算地形；谁立的墙都会把飞行物弹开，每撞一次用掉一次；和筑墙同装时，立的墙会弹开飞行物和撞上来的人",
       "icon_id": "icon_build_bouncy",
       "id": "build_bouncy",
       "name_key": "build_bouncy.name",
@@ -8133,6 +8154,7 @@
     {
       "description_key": "build_bowling.description",
       "description_text": "被击退的敌人撞到谁，谁也被击退。",
+      "detail_text": "自带一下小击退，单独装也能用；不装时撞到人也只带开一小段",
       "icon_id": "icon_build_bowling",
       "id": "build_bowling",
       "name_key": "build_bowling.name",
@@ -8195,7 +8217,8 @@
     },
     {
       "description_key": "build_demolish.description",
-      "description_text": "墙、书包、地雷谁放的都能引爆，只炸敌人。",
+      "description_text": "范围内谁放的墙和雷都当场引爆，只炸敌人。",
+      "detail_text": "桩也一样；飞行物一路上只引爆撞上的敌方墙和桩，引不了地雷，也拆不了自己的墙",
       "icon_id": "icon_build_demolish",
       "id": "build_demolish",
       "name_key": "build_demolish.name",
@@ -8231,8 +8254,8 @@
     },
     {
       "description_key": "build_escort.description",
-      "description_text": "释放时身后跟块板，弹回飞来的东西。",
-      "detail_text": "人能直接穿过这块板",
+      "description_text": "释放时面前立块板，飞来的东西照板面弹开。",
+      "detail_text": "按住拖动定板面朝向；走路能直接穿过这块板，被击退撞上来的人也照板面弹开；你自己其他招的飞行物撞上也照板面弹开，弹回来打不到你",
       "icon_id": "icon_build_escort",
       "id": "build_escort",
       "name_key": "build_escort.name",
@@ -8297,7 +8320,7 @@
     },
     {
       "description_key": "build_gravity.description",
-      "description_text": "留引力区，把敌人吸向中心。",
+      "description_text": "释放时把敌人吸向中心，并留一片减速区。",
       "detail_text": "配击退时，先吸到中心再甩飞",
       "icon_id": "icon_build_gravity",
       "id": "build_gravity",
@@ -8446,12 +8469,12 @@
     },
     {
       "description_key": "build_mine.description",
-      "description_text": "埋一颗雷，敌人踩中就炸开本招效果。",
-      "detail_text": "再放新雷时，旧雷当场引爆",
+      "description_text": "埋块弹簧板，踩中的人被弹飞再吃本招。",
+      "detail_text": "按住拖动定弹飞方向，不拖就顺着扔出去的方向；弹飞会撞墙、会撞人；再放新的不会引爆旧的，同一招最多留三个",
       "icon_id": "icon_build_mine",
       "id": "build_mine",
       "name_key": "build_mine.name",
-      "name_text": "地雷",
+      "name_text": "弹簧陷阱",
       "namespace": "DemoContent"
     },
     {
@@ -8735,7 +8758,7 @@
     {
       "description_key": "build_wall.description",
       "description_text": "立一堵墙；到时或被打破就炸开本招效果。",
-      "detail_text": "墙的生命另加你最大生命的一成",
+      "detail_text": "墙升起要一小会，敌人看得到；站在墙线上的人被挤到一边；立好后连你自己的飞行物也挡，墙后的人不吃范围伤害；近战和冲刺能打墙；同一招最多三面，多立时最早那面沉下。墙的生命另加你最大生命的一成",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -8892,7 +8915,7 @@
     },
     {
       "description_key": "card_head_down.description",
-      "description_text": "冲刺撞上敌人，打出伤害并击退。",
+      "description_text": "冲刺更远；冲刺撞上敌人，打出伤害并击退。",
       "icon_id": "icon_card_head_down",
       "id": "card_head_down",
       "name_key": "card_head_down.name",
@@ -8912,6 +8935,7 @@
     {
       "description_key": "card_heavy_mallet.description",
       "description_text": "攻速溢出的部分，加到第三拳伤害和击退。",
+      "detail_text": "第三拳把人顶上墙时眩晕他；击退和撞墙眩晕要另有让第三拳推人的卡",
       "icon_id": "icon_card_heavy_mallet",
       "id": "card_heavy_mallet",
       "name_key": "card_heavy_mallet.name",
@@ -8930,7 +8954,7 @@
     {
       "description_key": "card_hulking_presence.description",
       "description_text": "生命上限越高，范围越大、第三拳越重。",
-      "detail_text": "变大的是以你为中心的范围",
+      "detail_text": "变大的是以你为中心的范围；生命上限越高也越难被推开",
       "icon_id": "icon_card_hulking_presence",
       "id": "card_hulking_presence",
       "name_key": "card_hulking_presence.name",
@@ -9566,7 +9590,7 @@
     },
     {
       "description_key": "recipe_bulwark.description",
-      "description_text": "释放时套上一层厚护盾；护盾被选手打破时震开周围的人，并返还这个技能的冷却。",
+      "description_text": "释放时套上一层厚护盾；护盾被选手打破时震开周围的人，撑到时间结束没被打破则返还这个技能的部分冷却。",
       "icon_id": "icon_recipe_bulwark",
       "id": "recipe_bulwark",
       "name_key": "recipe_bulwark.name",
@@ -9647,7 +9671,7 @@
     },
     {
       "description_key": "recipe_frost_ring.description",
-      "description_text": "释放范围变大，圈里的人被冻僵一下；你脚下留一片冰面，被冻住的人站在上面一推就滑。",
+      "description_text": "释放范围变大，圈里的人被冻僵一下；你脚下留一片冰面，站在上面的敌人被推得更远。",
       "icon_id": "icon_recipe_frost_ring",
       "id": "recipe_frost_ring",
       "name_key": "recipe_frost_ring.name",
@@ -9665,7 +9689,7 @@
     },
     {
       "description_key": "recipe_grapple.description",
-      "description_text": "命中后和他拴在一起更久，你走到哪他被拖到哪；被拽着撞上墙或别人时两边都受伤并眩晕。",
+      "description_text": "命中后和他拴在一起更久，绳子拉直时两人互相拽近，越难推动的一方动得越少；他被拽着撞上墙或别人时两边都受伤并眩晕。",
       "icon_id": "icon_recipe_grapple",
       "id": "recipe_grapple",
       "name_key": "recipe_grapple.name",
@@ -9773,7 +9797,7 @@
     },
     {
       "description_key": "recipe_mountain_cow.description",
-      "description_text": "被推的人停不住，再滑一大段；他撞到谁，谁也被推走。",
+      "description_text": "被推的人停不住，再滑一大段；他撞到谁，谁也被推走。隔山打牛要再装一张能推人的卡。",
       "icon_id": "icon_recipe_mountain_cow",
       "id": "recipe_mountain_cow",
       "name_key": "recipe_mountain_cow.name",
@@ -9782,7 +9806,7 @@
     },
     {
       "description_key": "recipe_night_market.description",
-      "description_text": "墙立着时，墙边一大圈挤满人，走路慢一半；这个技能每多打到一个敌人，伤害就更高。",
+      "description_text": "墙立着时，墙边一大圈挤满人，走路慢一半；这个技能每多打到一个敌人，伤害就更高。挤开要再装一张带你移动的卡，如空降。",
       "icon_id": "icon_recipe_night_market",
       "id": "recipe_night_market",
       "name_key": "recipe_night_market.name",
@@ -9800,7 +9824,7 @@
     },
     {
       "description_key": "recipe_ping_pong.description",
-      "description_text": "飞行物来回都能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。",
+      "description_text": "飞行物去程和回程各能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。",
       "icon_id": "icon_recipe_ping_pong",
       "id": "recipe_ping_pong",
       "name_key": "recipe_ping_pong.name",
@@ -9809,7 +9833,7 @@
     },
     {
       "description_key": "recipe_pitfall.description",
-      "description_text": "炸出的引力区粘在第一个碰到它的人身上，跟着他走；掉进坑的人被摔晕。",
+      "description_text": "释放就留下引力区和地雷，它们粘在第一个碰到的人身上跟着走，你自己也算；掉进坑的人被摔晕。",
       "icon_id": "icon_recipe_pitfall",
       "id": "recipe_pitfall",
       "name_key": "recipe_pitfall.name",
@@ -9845,7 +9869,7 @@
     },
     {
       "description_key": "recipe_shatter.description",
-      "description_text": "触发反应时爆得更狠、波及更远；命中处结一片冰面，站在上面的人停不住，一推就滑出去老远。",
+      "description_text": "触发反应时爆得更狠、波及更远；命中处结一片冰面，站在上面的敌人被推得更远；这招自己推人时，被推的人还会再滑一大段。",
       "icon_id": "icon_recipe_shatter",
       "id": "recipe_shatter",
       "name_key": "recipe_shatter.name",
@@ -9899,7 +9923,7 @@
     },
     {
       "description_key": "recipe_thunderstorm.description",
-      "description_text": "命中处下一大片雷雨：区里的人一直是湿的、每跳挨电；命中还会连锁跳到附近几个敌人。",
+      "description_text": "命中处下一大片雷雨：区里的人一直是湿的、每跳挨电；方向和锁定释放时，命中还会连锁跳到附近几个敌人。",
       "icon_id": "icon_recipe_thunderstorm",
       "id": "recipe_thunderstorm",
       "name_key": "recipe_thunderstorm.name",
@@ -10658,6 +10682,14 @@
       "numerator": 400,
       "unit": "cm"
     },
+    "COMBAT.BoardEdgeOnRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "COMBAT.BodyCarryRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
     "COMBAT.BreachMaxStacks": 5,
     "COMBAT.BreachPerStack": {
       "p2": 500,
@@ -10743,9 +10775,14 @@
       "unit": "ms"
     },
     "COMBAT.CorrodeBreachStacks": 3,
+    "COMBAT.CreationLiveCap": 3,
     "COMBAT.DashCancelRecastSec": {
       "ms": 1000,
       "unit": "ms"
+    },
+    "COMBAT.DashWallStrikeADRatio": {
+      "bp": 10000,
+      "unit": "ratio"
     },
     "COMBAT.ElementSkillRatio": {
       "bp": 5000,
@@ -10783,6 +10820,10 @@
     "COMBAT.FrostbiteSec": {
       "ms": 4000,
       "unit": "ms"
+    },
+    "COMBAT.KnockEndSpeedRatio": {
+      "bp": 6000,
+      "unit": "ratio"
     },
     "COMBAT.MeltRatio": {
       "bp": 20000,
@@ -10834,7 +10875,7 @@
       "unit": "ms"
     },
     "COMBAT.PreInputCooldownTailSec": {
-      "ms": 200,
+      "ms": 300,
       "unit": "ms"
     },
     "COMBAT.PushSec": {
@@ -10906,6 +10947,27 @@
       "denominator": 1,
       "numerator": 350,
       "unit": "cm"
+    },
+    "COMBAT.TrapLaunchCm": {
+      "denominator": 1,
+      "numerator": 200,
+      "unit": "cm"
+    },
+    "COMBAT.TrapLaunchSec": {
+      "ms": 200,
+      "unit": "ms"
+    },
+    "COMBAT.WallReboundRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "COMBAT.WallRiseSec": {
+      "ms": 300,
+      "unit": "ms"
+    },
+    "COMBAT.WallShoulderSec": {
+      "ms": 120,
+      "unit": "ms"
     },
     "COMBAT.WetSec": {
       "ms": 4000,

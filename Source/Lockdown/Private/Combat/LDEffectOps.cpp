@@ -49,7 +49,6 @@ namespace LDEffectOpsDetail
         {.Op=Op::ZoneWet, .Name=TEXT("zone_wet"), .Flags=Payload|ZoneRow|BuildPayload, .Clauses=C(Element)},
         {.Op=Op::BasicElement, .Name=TEXT("basic_element"), .Flags=CardOnly|CustomFields},
         {.Op=Op::IdleReadyAmp, .Name=TEXT("idle_ready_amp"), .Flags=CardOnly},
-        {.Op=Op::KnockbackImpact, .Name=TEXT("knockback_impact"), .Flags=CardOnly|Body|CustomFields},
         {.Op=Op::SkillLifesteal, .Name=TEXT("skill_lifesteal"), .Flags=CardOnly|BuildModifier},
         // Carried by: each goes on through the bodies it meets (a dash strikes each body it passes; a kicked bag already slides
         // through them).
@@ -123,7 +122,6 @@ namespace LDEffectOpsDetail
         // passes with 糖葫芦); a leap strikes where it lands.
         {.Op=Op::ProjectileFlightAmp, .Name=TEXT("projectile_flight_amp"), .Flags=CardOnly|BuildModifier|Body, .CarriedBy=K(Flight)|K(Knock)|K(Bag)|K(Dash)|K(Leap)},
         {.Op=Op::EagleStance, .Name=TEXT("eagle_stance"), .Flags=CardOnly|Body},
-        {.Op=Op::RunawayTrain, .Name=TEXT("runaway_train"), .Flags=CardOnly|Body},
         {.Op=Op::SkateBlade, .Name=TEXT("skate_blade"), .Flags=CardOnly|Body|CustomFields},
         {.Op=Op::TonnageCrush, .Name=TEXT("tonnage_crush"), .Flags=CardOnly|Body},
         {.Op=Op::HulkingPresence, .Name=TEXT("hulking_presence"), .Flags=CardOnly|Body},
@@ -423,9 +421,6 @@ namespace LDEffectOpsDetail
         {.Op=Op::EagleStance, .Key=TEXT("delay"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DelayMs},
         {.Op=Op::EagleStance, .Key=TEXT("distance"), .Unit=Cm, .Rational=&D::DistanceCm},
         {.Op=Op::EagleStance, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},
-        {.Op=Op::RunawayTrain, .Key=TEXT("speed_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
-        {.Op=Op::RunawayTrain, .Key=TEXT("distance_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
-        {.Op=Op::RunawayTrain, .Key=TEXT("wall_refund"), .Unit=Probability, .Min=1, .Max=9999, .Fixed=&D::CostRatioBp},
         {.Op=Op::TonnageCrush, .Key=TEXT("max_hp_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
         {.Op=Op::TonnageCrush, .Key=TEXT("monster_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::SecondaryRatioBp},
         {.Op=Op::HulkingPresence, .Key=TEXT("hp_step"), .Unit=Hp, .Min=1, .Fixed=&D::LimitP2},
@@ -829,14 +824,6 @@ void LDEffectOps::ScaleCopy(FLDDemoEffectDefinition& Effect, int64 ShareBp)
         Effect.BaseP2 = Scale(Effect.BaseP2);
         Effect.MaxHPRatioBp = Scale(Effect.MaxHPRatioBp);
         Effect.SecondaryRatioBp = Scale(Effect.SecondaryRatioBp);
-        return;
-    case ELDDemoEffectOp::KnockbackImpact:
-        Effect.BaseP2 = Scale(Effect.BaseP2);
-        Effect.ADRatioBp = Scale(Effect.ADRatioBp);
-        Effect.APRatioBp = Scale(Effect.APRatioBp);
-        Effect.MaxHPRatioBp = Scale(Effect.MaxHPRatioBp);
-        Effect.ResistRatioBp = Scale(Effect.ResistRatioBp);
-        if (Effect.SecondaryDurationMs > 0) { Effect.SecondaryDurationMs = FMath::Max<int64>(1, Scale(Effect.SecondaryDurationMs)); }
         return;
     case ELDDemoEffectOp::StatScale:
         // build_run_hit's run-up: its share of the move speed and the push it adds at most (its window stays).

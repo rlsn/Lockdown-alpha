@@ -510,6 +510,8 @@ namespace
             FString Relative = File;
             FPaths::MakePathRelativeTo(Relative, *(Root + TEXT("/")));
             Relative.ReplaceInline(TEXT("\\"), TEXT("/"));
+            // A project-owned pack's generator script (and Python's cache of it) is its source, never shipped art.
+            if (Relative.EndsWith(TEXT(".py")) || Relative.Contains(TEXT("/__pycache__/"))) { continue; }
             if (Relative != TEXT("art_assets.json") && !Listed.Contains(Relative)) { return ArtFail(Error, TEXT("Unlisted file under SourceData/Art: ") + Relative); }
         }
         Error.Reset();

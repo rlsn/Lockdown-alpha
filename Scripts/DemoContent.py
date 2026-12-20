@@ -51,7 +51,7 @@ NATIVE_ENUMS = {
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
 RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [226, 227], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [351, 351], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [382, 382], [384, 385], [392, 392], [398, 398], [400, 400], [404, 404], [407, 407], [414, 414]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [282, 282], [285, 285], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [314, 314], [316, 317], [328, 328], [330, 330]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [268, 269], [274, 275], [282, 282], [285, 285], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [314, 314], [316, 317], [328, 328], [330, 330]]}
 # #97: the camp difficulty tiers (Low < Mid < High < Upper < Elite < Ancient), three species each; the Boss is its own
 # block.
 CAMP_TIERS = frozenset(("Low", "Mid", "High", "Upper", "Elite", "Ancient"))
@@ -723,7 +723,6 @@ _CARD_MAGNITUDES = {
     "heavy_mallet": ("threshold", "convert_ratio", "max_ratio", "wall_stun"),
     "projectile_flight_amp": ("distance", "ratio", "max_ratio"),
     "eagle_stance": ("distance",),
-    "runaway_train": ("speed_ratio", "distance_ratio", "wall_refund"),
     "skate_blade": ("distance",),
     "tonnage_crush": ("max_hp_ratio", "monster_ratio"),
     "hulking_presence": ("hp_step", "area_ratio", "knockback_cut"),
@@ -800,7 +799,6 @@ CONTROL_OPS = frozenset(("stun",))
 def _validate_cards(data):
     """Spec §6: one card row per definition in ascending native order; each carries only the operations of its form."""
     previous = 0
-    names = set()
     build_zone_interval = None
     for row in data["cards"]:
         identity = row["id"]
@@ -1276,7 +1274,7 @@ def validate_numbers(data):
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
                 "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm", "PRESENTATION.ThreatFarCm",
-                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm", "COMBAT.CommitDisplaceCm",
+                "PRESENTATION.ThreatFrameLiftCm", "COMBAT.PinMinRemainingCm", "COMBAT.CommitDisplaceCm", "COMBAT.TrapLaunchCm",
                 "OBJECTIVE.EscortDockPushMinCm", "OBJECTIVE.EscortDockPushMaxCm", "OBJECTIVE.EscortDockPushStepCm",
                 "OBJECTIVE.EscortDockCoreClearCm", "CHASE.RouteThroatCm", "CHASE.BoostTwinDetourCm", "AI.RouteSwitchBacktrackCm"):
         require(p(key) > 0, "InvalidGeometry", key, "distance must be positive")

@@ -137,6 +137,12 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
     }
     // The wave's first push that moved the carrier spent its cut.
     if (HeavyFullCm>=0.) { SpendHeavyCarry(Body,*Move,HeavyFullCm,HeavyKeptCm,NowMs); }
+    // Presentation: the body is seen pushed for the motion (a hit pose, no dash wake), still without any control.
+    Body.ForcedPushUntilMs=NowMs+PushMs;
+    ++Body.StateRevision;
+    MarkViewChanged(Body.Victim.EntityId);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FORCED_PUSH t=%lld victim=%s by=%s from=%s cm=%.0f ms=%lld way=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+        *LDLog::Id(Push.SourceEntity),*FootOf(Target).ToCompactString(),PushCm,PushMs,*Along.ToCompactString());
     // A juggle mark rode the motion this push replaces (ApplyKnockback): it ends with it.
     Body.JuggleHolder.Invalidate();
     Body.JuggleUntilMs=0;
@@ -524,7 +530,7 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
                 { return Other.CreatedSerial==End.Serial && Other.bStake && Other.Payload.CastLedger
                     && Other.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine); })) { continue; }
             const FGuid Pair=FGuid::Combine(StakeId,End.Id);
-            Out.Add({FGuid::Combine(End.Owner,Pair),Stake.CentreCm,End.At,Stake.Payload.CastLedger,Stake.Payload.SourceBody});
+            Out.Add({FGuid::Combine(End.Owner,Pair),Stake.CentreCm,End.At,Stake.Payload.CastLedger,Stake.Payload.SourceBody,Stake.PlacedAtMs});
         }
         if (!bHasOther)
         {
@@ -534,7 +540,7 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
             {
                 const FGuid Pair=FGuid::Combine(StakeId,Stake.Payload.SourceEntity);
                 Out.Add({FGuid::Combine(Stake.Payload.SourceEntity,Pair),Stake.CentreCm,FootOf(*OwnerActor),
-                    Stake.Payload.CastLedger,Stake.Payload.SourceBody});
+                    Stake.Payload.CastLedger,Stake.Payload.SourceBody,Stake.PlacedAtMs});
             }
         }
     }
@@ -542,6 +548,34 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
 
 bool ALDCombatDirector::FollowAttachedCreations(int64 NowMs, FString& Error)
 {
+    // A recipe zone of a wall stands while its wall stands, round wherever the wall now is.
+    for (FLDCombatZone& Zone : Zones)
+    {
+        if (!Zone.bFollowsWall || Zone.EndMs<=NowMs) { continue; }
+        if (!Zone.WallKey.IsValid())
+        {
+            const FLDCombatBag* Nearest=nullptr;
+            for (const FLDCombatBag& Bag : Bags)
+            {
+                if (Bag.HalfLengthCm<=0 || Bag.HpP2<=0 || Bag.Payload.EffectId!=Zone.EffectId) { continue; }
+                if (!Nearest || FVector::DistSquared2D(Bag.CentreCm,Zone.CentreCm)<FVector::DistSquared2D(Nearest->CentreCm,Zone.CentreCm))
+                { Nearest=&Bag; }
+            }
+            // A release whose wall does not stand (yet): the zone keeps its own life where it was laid.
+            if (!Nearest) { continue; }
+            Zone.WallKey=Nearest->ObservedKey;
+        }
+        const FLDCombatBag* Wall=Bags.FindByPredicate([&Zone](const FLDCombatBag& Bag) { return Bag.ObservedKey==Zone.WallKey; });
+        if (!Wall || Wall->HpP2<=0 || Wall->ExpiresAtMs<=NowMs)
+        {
+            // An ended zone pulses no more (its end still settles, creation_burst included).
+            Zone.EndMs=NowMs;
+            Zone.Pulsed=Zone.Count;
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ZONE_WALL_END t=%lld owner=%s at=%s"),NowMs,*LDLog::Id(Zone.SourceEntity),*Zone.CentreCm.ToCompactString());
+            continue;
+        }
+        Zone.CentreCm=FVector(Wall->CentreCm.X,Wall->CentreCm.Y,Zone.CentreCm.Z);
+    }
     // zone_attach (before the zones settle): a release's zones, bags and traps stick to the first body that touches one of
     // them, its owner too (a body the release strikes touches them first, OnRouteHit), and ride it while it lives.
     const auto Attaching=[](const TSharedPtr<FLDCombatCastLedger>& Ledger)

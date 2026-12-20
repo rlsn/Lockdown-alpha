@@ -141,7 +141,8 @@ public:
     // ground it crosses (ground, ramps, platforms and cliffs are never walls); a view blocker standing anywhere on it blocks.
     // No sight radius: the skill's own range bounds it.
     // TargetActor (a breakable prop being struck) never blocks its own reach. bFlightEnds: both points are a flight's, at its
-    // launch height; they take the walkable ground under them instead of their own Z.
+    // launch height; they take the walkable ground under them instead of their own Z, and a building's wall stops them: a
+    // static part the camera fades (LDFadeable) that is neither NoViewBlock (trees) nor ground, met at eye height.
     ELDSightResult TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const AActor* TargetActor = nullptr,
         bool bFlightEnds = false) const;
     FVector2D CellCentre(int32 Index) const;

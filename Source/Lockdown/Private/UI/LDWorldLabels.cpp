@@ -1,4 +1,6 @@
 #include "UI/LDWorldLabels.h"
+#include "Character/LDMechanicFeel.h"
+#include "UI/LDAimDecals.h"
 #include "UI/LDUIInks.h"
 #include "UI/LDWorkshop.h"
 #include "UI/LDWorldProject.h"
@@ -47,6 +49,7 @@
 #include "UI/LDBuildRingPaint.h"
 #include "UI/LDFxPaint.h"
 #include "UI/LDMotion.h"
+#include "UI/LDHUDFx.h"
 #include "UI/LDTween.h"
 #include "Combat/LDCombatCues.h"
 #include "Engine/Texture2D.h"
@@ -196,7 +199,6 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
         Label.ShieldFraction=float(Unit.ShieldBar)/float(LDObservation::ShieldBarFull);
     }
     Label.Handle=Unit.Handle;
-    if((Unit.HitFlags&LDObservation::ShieldBroken)!=0&&Unit.RecentHitId.IsValid()){Label.BreakHitId=Unit.RecentHitId;}
     // The same parts as the target card's status line (LDHUD::ObservedCard), so both read alike.
     for(const FLDObservedStatus& Status:Unit.Statuses)
     {
@@ -262,7 +264,7 @@ bool LDWorldLabels::ElementDisc(uint8 StatusId,FString& OutGlyph,FLinearColor& O
     return true;
 }
 
-TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint8 CueFlags)
+TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint16 CueFlags)
 {
     TArray<FLabel::FStatusPart> Parts;
     // Each by the character that says what it does: 急 (enraged), 免 (immune to control), 稳 (steady against pushes).
@@ -277,7 +279,7 @@ TArray<LDWorldLabels::FLabel::FStatusPart> LDWorldLabels::CueParts(uint8 CueFlag
     return Parts;
 }
 
-LDWorldLabels::EBarFrame LDWorldLabels::BarFrameOf(uint8 CueFlags,bool bBoss,bool bTargetFrame)
+LDWorldLabels::EBarFrame LDWorldLabels::BarFrameOf(uint16 CueFlags,bool bBoss,bool bTargetFrame)
 {
     return LDObservation::HoldsControlImmunity(CueFlags)?EBarFrame::Immune:bBoss?EBarFrame::Boss:bTargetFrame?EBarFrame::Target:EBarFrame::None;
 }
@@ -342,6 +344,115 @@ TArray<bool> LDWorldLabels::CrowdFold(TConstArrayView<FCrowdMember> Members,floa
         Fold[Index]=Near>=CrowdMinContenders;
     }
     return Fold;
+}
+
+namespace
+{
+    float LabelEaseInOut(float T)
+    {
+        T=FMath::Clamp(T,0.f,1.f);
+        return T<.5f?4.f*T*T*T:1.f-FMath::Pow(-2.f*T+2.f,3.f)*.5f;
+    }
+}
+
+LDWorldLabels::FLabelEnter LDWorldLabels::LabelEnter(double Age)
+{
+    FLabelEnter Out;
+    if(Age<0.){return Out;}
+    // The bar fills from empty a moment after it appears, running a little past the rise.
+    Out.Fill=LDTween::Progress(Age-LabelFillDelaySeconds,LabelFillSeconds,LDTween::ECurve::EaseOut);
+    if(Age>=LabelEnterSeconds){return Out;}
+    // It shows quickly (60% of the rise), while the rise itself passes its place a little and lands.
+    Out.Opacity=LDTween::Ease(LDTween::ECurve::EaseOut,float(Age/LabelEnterSeconds)*1.6f);
+    Out.DropPx=LabelRisePx*(1.f-LDHudFx::Arrive(Age,LabelEnterSeconds));
+    return Out;
+}
+
+LDWorldLabels::FLabelLeave LDWorldLabels::LabelLeave(double Age)
+{
+    FLabelLeave Out;
+    if(Age<0.){Out.Opacity=1.f;return Out;}
+    if(Age>=LabelLeaveSeconds){Out.SinkPx=LabelSinkPx;Out.Scale=LabelLeaveScale;return Out;}
+    const float T=float(Age/LabelLeaveSeconds),Gone=T*T;
+    Out.Opacity=1.f-Gone;
+    Out.SinkPx=LabelSinkPx*Gone;
+    Out.Scale=FMath::Lerp(1.f,LabelLeaveScale,Gone);
+    return Out;
+}
+
+float LDWorldLabels::FLabelFold::Share(double Now) const
+{
+    const float To=bFolded?1.f:0.f;
+    if(At<=-10.){return To;}
+    return FMath::Lerp(From,To,LabelEaseInOut(float((Now-At)/FoldSeconds)));
+}
+
+bool LDWorldLabels::FLabelFold::Aim(bool bFold,double Now,double Delay)
+{
+    if(bFold==bFolded){return false;}
+    // A reversal mid-way starts from where the share stands now.
+    From=Share(Now);
+    bFolded=bFold;
+    At=Now+FMath::Max(0.,Delay);
+    return true;
+}
+
+double LDWorldLabels::FLabelFold::BurstAge(double Now) const
+{
+    if(!bFolded||At<=-10.){return -1.;}
+    const double Age=Now-At-FoldBurstDelaySeconds;
+    return Age>=0.&&Age<FoldBurstSeconds?Age:-1.;
+}
+
+bool LDWorldLabels::TriangleTouchesBox(const FBox& Box,const FVector& A,const FVector& B,const FVector& C)
+{
+    if(!Box.IsValid){return false;}
+    // Akenine-Moller: the box's three axes, the triangle's normal and the nine edge cross products. Everything is tested
+    // about the box centre; a small slack keeps grazing contacts in (a false contact only costs a ray test).
+    constexpr double Slack=.01;
+    const FVector Centre=Box.GetCenter(),Half=Box.GetExtent()+FVector(Slack);
+    const FVector V[3]={A-Centre,B-Centre,C-Centre};
+    const auto Apart=[&V,&Half](const FVector& Axis)
+    {
+        if(Axis.IsNearlyZero(1e-12)){return false;}
+        const double P0=FVector::DotProduct(V[0],Axis),P1=FVector::DotProduct(V[1],Axis),P2=FVector::DotProduct(V[2],Axis);
+        const double Reach=Half.X*FMath::Abs(Axis.X)+Half.Y*FMath::Abs(Axis.Y)+Half.Z*FMath::Abs(Axis.Z);
+        return FMath::Min3(P0,P1,P2)>Reach||FMath::Max3(P0,P1,P2)<-Reach;
+    };
+    for(int32 Axis=0;Axis<3;++Axis)
+    {
+        FVector Unit=FVector::ZeroVector;Unit[Axis]=1.;
+        if(Apart(Unit)){return false;}
+    }
+    const FVector Edges[3]={V[1]-V[0],V[2]-V[1],V[0]-V[2]};
+    if(Apart(FVector::CrossProduct(Edges[0],Edges[1]))){return false;}
+    for(const FVector& Edge:Edges)
+    {
+        if(Apart(FVector(0.,-Edge.Z,Edge.Y))||Apart(FVector(Edge.Z,0.,-Edge.X))||Apart(FVector(-Edge.Y,Edge.X,0.))){return false;}
+    }
+    return true;
+}
+
+TArray<int32> LDWorldLabels::FoldRanks(TConstArrayView<FVector2f> Anchors,TConstArrayView<FVector2f> Focus)
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldLabels_FoldRanks);
+    TArray<float> Reach;Reach.SetNumZeroed(Anchors.Num());
+    FVector2f Middle=FVector2f::ZeroVector;
+    for(const FVector2f& Anchor:Anchors){Middle+=Anchor;}
+    if(!Anchors.IsEmpty()){Middle/=float(Anchors.Num());}
+    for(int32 Index=0;Index<Anchors.Num();++Index)
+    {
+        float Best=TNumericLimits<float>::Max();
+        for(const FVector2f& From:Focus){Best=FMath::Min(Best,FVector2f::DistSquared(Anchors[Index],From));}
+        Reach[Index]=Focus.IsEmpty()?FVector2f::DistSquared(Anchors[Index],Middle):Best;
+    }
+    TArray<int32> Order;
+    for(int32 Index=0;Index<Anchors.Num();++Index){Order.Add(Index);}
+    // Ties keep their input order.
+    Order.StableSort([&Reach](int32 A,int32 B){return Reach[A]<Reach[B];});
+    TArray<int32> Ranks;Ranks.SetNumZeroed(Anchors.Num());
+    for(int32 Rank=0;Rank<Order.Num();++Rank){Ranks[Order[Rank]]=Rank;}
+    return Ranks;
 }
 
 FVector2f LDWorldLabels::CrowdNudge(const FSlateRect& Rect,TConstArrayView<FSlateRect> Placed,const FVector2f* Held)
@@ -760,23 +871,17 @@ namespace
         LDCastLook::FDangerTerms Danger;
         FVector ObserverFoot = FVector::ZeroVector;
         bool bObserver = false;
+        // The aim decals carry the own ground warnings (LDWorldLabels::CollectOwnGroundMarks): no outline for them here.
+        bool bOwnDecals = false;
 
         void Path(TArrayView<const FVector> Points, const FLinearColor& Color, float Thickness, bool bClipToSight = false) const
         {
-            const FLinearColor LineInk = LDWorldIndicatorStyle::Ink(Color);
             TArray<FVector2f> Run;
             if (Points.Num() > 2) { Run.Reserve(Points.Num()); }
             const FVector2D Min(-6., -6.), Max = Geometry.GetLocalSize() + FVector2D(6., 6.);
             const auto Flush = [&]()
             {
-                if (Run.Num() > 1)
-                {
-                    const FLinearColor Edge(.025f, .032f, .047f, Color.A * .66f);
-                    FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Run, ESlateDrawEffect::None, Edge, true,
-                        (Thickness + 1.55f) * LDWorldIndicatorStyle::StrokeScale);
-                    FSlateDrawElement::MakeLines(Elements, Layer + 1, Geometry.ToPaintGeometry(), Run, ESlateDrawEffect::None, LineInk, true,
-                        Thickness * LDWorldIndicatorStyle::StrokeScale);
-                }
+                LDWorldIndicatorStyle::BandedLines(Elements, Layer, Geometry.ToPaintGeometry(), Run, Color, Thickness);
                 Run.Reset();
             };
             // A segment's end is the next one's start: each point is projected once.
@@ -824,14 +929,13 @@ namespace
             Flush();
         }
 
-        bool IsGroundPointVisible(const FVector& Point) const
+        bool IsGroundPointVisible(const FVector& Point, TConstArrayView<FGroundOccluder> Near) const
         {
             const FVector Ray = Point - Camera;
-            for (const FGroundOccluder& Occluder : Occluders)
+            for (const FGroundOccluder& Occluder : Near)
             {
                 if (!FMath::LineBoxIntersection(Occluder.Bounds, Camera, Point, Ray)) { continue; }
-                double HitFraction;
-                if (Occluder.Body->TracePresentedModel(Camera, Point, HitFraction) && HitFraction < 1.) { return false; }
+                if (Occluder.Body->BlocksPresentedModel(Camera, Point)) { return false; }
             }
             return true;
         }
@@ -854,6 +958,21 @@ namespace
             }
 
             TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldGroundRingOcclusion);
+            // Only bodies whose bounds meet a triangle of the camera and two neighbouring points can hide any of the arc
+            // (every ray below, refinements included, lies in one): the others neither cut it nor invalidate its cache.
+            TArray<FGroundOccluder, TInlineAllocator<16>> Near;
+            for (const FGroundOccluder& Occluder : Occluders)
+            {
+                for (int32 Index = 1; Index < Points.Num(); ++Index)
+                {
+                    if (LDWorldLabels::TriangleTouchesBox(Occluder.Bounds, Camera, Points[Index - 1], Points[Index])) { Near.Add(Occluder); break; }
+                }
+            }
+            if (Near.IsEmpty())
+            {
+                Path(Points, Color, Thickness, bClipToSight);
+                return;
+            }
             TArray<int64, TInlineAllocator<64>> Key;
             if (RingCache)
             {
@@ -867,7 +986,7 @@ namespace
                 Key.Add(FMath::RoundToInt64(Heading * 1e6));
                 Key.Add(FMath::RoundToInt64(HalfAngle * 1e6));
                 Key.Add(Steps);
-                for (const FGroundOccluder& Occluder : Occluders)
+                for (const FGroundOccluder& Occluder : Near)
                 {
                     Key.Add(int64(UPTRINT(Occluder.Body)));
                     Cell(Occluder.Bounds.Min);
@@ -890,12 +1009,12 @@ namespace
             // A ray ends on the ground stroke, so a body further away cannot cut its nearer arc. Refine
             // crossings in world space to avoid a whole segment popping on and off during locomotion.
             TArray<FVector, TInlineAllocator<97>> VisibleRun;
-            bool bPreviousVisible = IsGroundPointVisible(Points[0]);
+            bool bPreviousVisible = IsGroundPointVisible(Points[0], Near);
             if (bPreviousVisible) { VisibleRun.Add(Points[0]); }
             for (int32 Index = 1; Index < Points.Num(); ++Index)
             {
                 const FVector& Point = Points[Index];
-                const bool bVisible = IsGroundPointVisible(Point);
+                const bool bVisible = IsGroundPointVisible(Point, Near);
                 if (bVisible != bPreviousVisible)
                 {
                     FVector Visible = bVisible ? Point : Points[Index - 1];
@@ -903,7 +1022,7 @@ namespace
                     for (int32 Refine = 0; Refine < 4; ++Refine)
                     {
                         const FVector Between = (Visible + Hidden) * .5;
-                        if (IsGroundPointVisible(Between)) { Visible = Between; }
+                        if (IsGroundPointVisible(Between, Near)) { Visible = Between; }
                         else { Hidden = Between; }
                     }
                     if (bPreviousVisible)
@@ -991,11 +1110,15 @@ namespace
         const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
         // S6: a windup long enough to read gets a bright caliper closing on the outer frame; they meet at the release.
         const LDHudNext::FCaliper Caliper = LDHudNext::CaliperOf(bHeavy, Tell.WindupSeconds, Tell.Progress);
+        // The aim decals carry the windup areas and corridors (another body's as a threat); a heavy move's danger frame on
+        // another body keeps its outlines, caliper and scan over them.
+        const bool bDecals = Ink.bOwnDecals && (bOwn || !bHeavy);
         const auto CaliperInk = [&](const FLinearColor& Color)
         { return FMath::Lerp(Color, FLinearColor::White, .45f + .55f * Caliper.Flash).CopyWithNewOpacity(FMath::Min(1.f, Opacity + .2f)); };
         for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(Tell.Cast, LDSliceVfx::ECastPhase::Telegraph, bOwn))
         {
             const FLinearColor Color = (bHeavy ? Danger.Ink : LDSliceVfx::CastInkOf(Layer.Ink, Tell.Cast, LDSliceVfx::FLook())).CopyWithNewOpacity(Opacity);
+            if (bDecals && (Layer.bAlong || Layer.Anchor != LDSliceVfx::ECastAnchor::Hand)) { continue; }
             if (Layer.bAlong)
             {
                 const double Reach = Tell.Cast.ReachCm;
@@ -1068,9 +1191,14 @@ namespace
             Color = FMath::Lerp(Color, LDInk::GroundFlash, float(.18 + .46 * (1. - TimeLeft)));
         }
         const bool bClipToSight = !Effect.bOwn;
+        // The aim decals carry every ground indicator (own, another's landing, a cone warning) while they are live.
+        if (Ink.bOwnDecals) { return; }
         const float Thickness = Remaining > 0. ? 2.3f : 1.75f;
         if (Effect.Look == ELook::LineWarning || Effect.Look == ELook::Road || Effect.Look == ELook::CordonTape)
         {
+            // A link line (连线) between two creations reads apart from a cordon tape: violet, not the tape's yellow.
+            if (Effect.Look == ELook::CordonTape && Effect.Creation == uint8(LDObservation::CreationLinkLine) && !LDMechanicFeel::Legacy())
+            { Color = FMath::Lerp(Color, FLinearColor(.62f, .36f, 1.f, Color.A), .7f); }
             const FVector Start = Effect.Look == ELook::LineWarning ? Centre : Centre - Forward * (Effect.LengthCm * .5);
             Ink.Corridor(Start, Forward, Effect.LengthCm, Effect.RadiusCm, Color, Thickness, bClipToSight);
             return;
@@ -1104,6 +1232,19 @@ namespace
         FRotator ViewRotation;
         PC.GetPlayerViewPoint(Ink.Camera, ViewRotation);
         TArray<FGroundOccluder, TInlineAllocator<16>> Occluders;
+        // Chain hops' links (LDMechanicFeel): body to body in the element's ink over everything, a dark edge under it and a
+        // light core, running out from the first body in 80 ms and fading over the last 200 ms.
+        const double LinkNow = PC.GetWorld() ? PC.GetWorld()->GetTimeSeconds() : 0.;
+        for (const FLDMechanicLinkFlash& Link : PC.MechanicLinks)
+        {
+            const double LinkAge = LinkNow - Link.StartSec;
+            if (LinkAge < 0. || LinkAge > LDMechanicFeel::LinkSeconds) { continue; }
+            const float Fade = LinkAge < LDMechanicFeel::LinkSeconds - .2 ? 1.f : float((LDMechanicFeel::LinkSeconds - LinkAge) / .2);
+            const FVector Run[] = {Link.From, FMath::Lerp(Link.From, Link.To, FMath::Clamp(LinkAge / .08, 0., 1.))};
+            Ink.Path(MakeArrayView(Run), FLinearColor(0.f, 0.f, 0.f, .55f * Fade), 10.f);
+            Ink.Path(MakeArrayView(Run), Link.Ink.CopyWithNewOpacity(Fade), 6.f);
+            Ink.Path(MakeArrayView(Run), FMath::Lerp(Link.Ink, FLinearColor::White, .55f).CopyWithNewOpacity(Fade), 2.f);
+        }
         const auto PaintBody = [&](const ULDHumanoidVisualComponent* Body, bool bOwn, bool bLocksObserver)
         {
             FBox Bounds;
@@ -1140,7 +1281,7 @@ namespace
         }
 
         Ink.Occluders = Occluders;
-        if (OwnBody && OwnBody->Body && OwnBody->Body->CanShowImpact())
+        if (OwnBody && OwnBody->Body && OwnBody->Body->CanShowImpact() && !Ink.bOwnDecals)
         {
             FVector Feet = OwnBody->PresentedLocation() - FVector(0, 0, OwnBody->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
             FVector Floor;
@@ -1159,8 +1300,230 @@ namespace
                 const FVector Points[] = {Stroke.Start, Stroke.End};
                 Ink.Path(Points, Stroke.Color, Stroke.Thickness);
             }
-            for (const ALDPointerFeedback::FRing& Mark : Rings) { Ink.Ring(Mark); }
+            for (const ALDPointerFeedback::FRing& Mark : Rings)
+            {
+                // The own targeted skill's reticle is the one lock mark on its unit: the older red clasp under it gives way.
+                if (Mark.Unit.IsValid() && PC.HUDUI && PC.HUDUI->ShowsOwnLockOn(Mark.Unit)) { continue; }
+                Ink.Ring(Mark);
+            }
         }
+    }
+}
+
+bool LDWorldLabels::bDevOwnAsThreat=false;
+
+namespace
+{
+    // A body's windup areas and corridors as ground marks (the layers PaintWindup outlines): the own in its skill's one colour,
+    // another's (or the own in the dev warning preview) as a threat; each carries the windup's run.
+    // InSight (another body's windup): the observer's current sight, as the line pass clips (FGroundInk::Path): an area whose
+    // centre is out of sight is dropped and a corridor ends where it leaves sight.
+    using FInSight=TFunctionRef<bool(const FVector&)>;
+    bool ClipCorridorToSight(LDAimDecal::FMark& Mark,FInSight InSight)
+    {
+        if(!InSight(Mark.At)){return false;}
+        // Sampled every 40 cm from the start: the corridor keeps its run up to the last point still in sight.
+        const FVector Along=FVector(Mark.Along.X,Mark.Along.Y,0.).GetSafeNormal();
+        double Seen=0.;
+        for(double At=40.;At<double(Mark.LengthCm);At+=40.)
+        {
+            if(!InSight(Mark.At+Along*At)){Mark.LengthCm=float(Seen);return Seen>1.;}
+            Seen=At;
+        }
+        if(!InSight(Mark.At+Along*double(Mark.LengthCm))){Mark.LengthCm=float(Seen);}
+        return Mark.LengthCm>1.f;
+    }
+    void CollectWindupMarks(const ULDHumanoidVisualComponent::FGroundWindup& Tell,const FLinearColor& OwnInk,bool bThreat,bool bOwnLayers,TArray<LDAimDecal::FMark>& Out,
+        const TFunction<bool(const FVector&)>* InSight=nullptr,int8 Element=-1)
+    {
+        const FVector Feet=Tell.Feet+FVector(0,0,3);
+        const float Progress=FMath::Clamp(Tell.Progress,0.f,1.f);
+        const bool bSelfCast=LDCastLook::Delivery(Tell.Cast)==ELDDemoTargetMode::Self;
+        bool bFirst=true;
+        for(const LDSliceVfx::FCastLayer& Layer:LDSliceVfx::CastLayers(Tell.Cast,LDSliceVfx::ECastPhase::Telegraph,bOwnLayers))
+        {
+            // The first layer is the delivery's own warning (a flight's band, a self area); the rings after it (an accent, a
+            // heavy commit) stand at the caster's feet and only a self cast strikes there.
+            const bool bStrikes=bFirst||bSelfCast;
+            bFirst=false;
+            if((!Layer.bAlong&&Layer.Anchor==LDSliceVfx::ECastAnchor::Hand)||Layer.Width<=1.){continue;}
+            LDAimDecal::FMark Mark;
+            Mark.RunSeconds=Tell.WindupSeconds;
+            Mark.bRelease=bStrikes;
+            // The skill's one colour, as its aim showed it (never the faction's or a layer's own ink); a threat takes the danger ink,
+            // at full strength from its first frame (a windup of a few frames has no time to fade in).
+            Mark.Ink=OwnInk.CopyWithNewOpacity(bThreat?1.f:.75f+.25f*Progress);
+            Mark.Pulse=.6f*Progress;
+            Mark.Progress=Progress;
+            Mark.bThreat=bThreat;
+            Mark.Element=bThreat?int8(-1):Element;
+            Mark.At=Feet;
+            Mark.RadiusCm=float(Layer.Width);
+            if(Layer.bAlong)
+            {
+                if(Tell.Cast.ReachCm<=1.f){continue;}
+                Mark.Kind=LDAimDecal::EKind::Corridor;
+                Mark.Along=Tell.Forward;
+                Mark.LengthCm=Tell.Cast.ReachCm;
+                if(InSight&&!ClipCorridorToSight(Mark,*InSight)){continue;}
+            }
+            else if(InSight&&!(*InSight)(Mark.At)){continue;}
+            Out.Add(Mark);
+        }
+    }
+}
+
+void LDWorldLabels::CollectOwnGroundMarks(const ALDPlayerController& PC,const FLDDemoContentDefinitions* Content,TArray<LDAimDecal::FMark>& Out)
+{
+    const FLDOwnerState& Own=PC.OwnerState;
+    if(Own.LifePhase!=ELDLifePhase::Alive){return;}
+    // The windup: the same layers PaintWindup outlines, brightening as the release nears.
+    const ALDCharacter* OwnBody=Cast<ALDCharacter>(PC.GetPawn());
+    FVector OwnFeet=FVector::ZeroVector;
+    // The own feet's standing ring (the roster's ink washed), as PaintGroundIndicators drew it.
+    if(OwnBody&&OwnBody->Body&&OwnBody->Body->CanShowImpact())
+    {
+        FVector Feet=OwnBody->PresentedLocation()-FVector(0,0,OwnBody->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+        FVector Floor;
+        if(LDCreationGround::GroundNear(*OwnBody->GetWorld(),Feet,Floor)){Feet.Z=Floor.Z;}
+        OwnFeet=Feet;
+        LDAimDecal::FMark Mark;Mark.Kind=LDAimDecal::EKind::Foot;Mark.At=Feet;Mark.RadiusCm=62.f;Mark.Strength=.5f;
+        Mark.Ink=FMath::Lerp(ULDHumanoidVisualComponent::ContenderTint(OwnBody->PresentationKey),LDInk::RosterWash,.28f).CopyWithNewOpacity(.85f);
+        Out.Add(Mark);
+    }
+    ULDHumanoidVisualComponent::FGroundWindup Tell;
+    if(OwnBody&&OwnBody->Body&&OwnBody->Body->ReadGroundWindup(Tell)&&Tell.ComboStep==0)
+    {
+        // The own skill being cast (the authority's ActionEntry) gives its one colour; the public cast's elements otherwise.
+        const uint8 CastElement=PC.HUDUI&&PC.CombatView.ActionEntry!=ELDCombatEntry::None?PC.HUDUI->OwnEntryElement(PC.CombatView.ActionEntry)
+            :LDObservation::MainElementOf(Tell.Cast.Elements);
+        CollectWindupMarks(Tell,LDHudNext::OwnSkillInk(CastElement),bDevOwnAsThreat,!bDevOwnAsThreat,Out,nullptr,int8(CastElement<6?CastElement:0));
+    }
+    // The own shots in flight: each landing (or line) the ground pass would outline, brightening toward its touchdown.
+    const ALDWorldViewRelay* Relay=PC.LocalView();
+    const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
+    const FLDWorldView* Frame=Read.Frame&&Read.Status==ELDObservedViewStatus::Current&&Read.Frame->MatchGeneration==Own.Match&&Read.Frame->ObserverLife==Own.Life?Read.Frame:nullptr;
+    if(!Frame){return;}
+    // Another player's marks keep to the observer's current sight, as the line pass clipped them (FGroundInk::Path).
+    const FBox2D Coverage=LDObservation::MapCoverageBounds(PC.GetWorld());
+    const TFunction<bool(const FVector&)> InSight=[Frame,Coverage](const FVector& Point)
+    {return LDObservation::CoverageBit(Frame->Footprint.CurrentBits,LDObservation::CoverageIndex(Coverage,FVector2D(Point)));};
+    // Other players' windups (every presented body; a basic attack's combo chevron stays a line) and a lock on the local body.
+    for(const FLDObservedUnitView& Unit:Frame->Units)
+    {
+        const ULDHumanoidVisualComponent* Caster=Relay->ReadPresentedBody(Unit.Handle,Unit.ObservationEpoch);
+        ULDHumanoidVisualComponent::FGroundWindup Other;
+        if(!Caster||(OwnBody&&Caster==OwnBody->Body)||!Caster->ReadGroundWindup(Other)||Other.ComboStep!=0){continue;}
+        CollectWindupMarks(Other,LDAimDecal::ThreatInk(1.f),true,false,Out,&InSight);
+        const bool bLocksOwn=Frame->IncomingLocks.ContainsByPredicate([&Unit](const FLDObservedIncomingLock& Lock){return Lock.SourceHandle==Unit.Handle;});
+        if(bLocksOwn&&OwnBody)
+        {
+            LDAimDecal::FMark Lock;Lock.Kind=LDAimDecal::EKind::Lock;Lock.At=OwnFeet+FVector(0,0,3);Lock.RadiusCm=62.f;
+            Lock.Ink=LDAimDecal::ThreatInk(.95f);Lock.bThreat=true;Lock.Progress=FMath::Clamp(Other.Progress,0.f,1.f);Lock.RunSeconds=Other.WindupSeconds;
+            Out.Add(Lock);
+        }
+    }
+    // A living Boss stands in its slow dark-gold pulse (B3): a steady inner ring and a swelling, fading outer one.
+    for(const FLDObservedUnitView& Unit:Frame->Units)
+    {
+        const FLDDemoMonsterDefinition* Monster=Content&&!Unit.bPeddler&&!Unit.bRestDummy?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
+            {return M.NativeId==Unit.CreatureId;}):nullptr;
+        const bool bBoss=(Monster&&Monster->Tier==ELDDemoCampTier::Boss)||(Unit.Kind!=ELDObservedUnitKind::Contender&&Unit.CreatureId==uint8(ELDDemoMonsterId::MonsterDean));
+        if(!bBoss||Unit.Health.CurrentP2==0){continue;}
+        const FVector2f Pulse=LDWorldLabels::BossPulse(FPlatformTime::Seconds());
+        const FLinearColor DarkGold(.62f,.44f,.10f,1.f);
+        LDAimDecal::FMark Mark;Mark.Kind=LDAimDecal::EKind::Foot;Mark.At=FVector(Unit.FeetCm)+FVector(0,0,3);
+        Mark.RadiusCm=float(LDWorldLabels::BossRingCm);Mark.Ink=DarkGold.CopyWithNewOpacity(.75f);
+        Out.Add(Mark);
+        Mark.RadiusCm=float(LDWorldLabels::BossRingCm+LDWorldLabels::BossRingSwellCm*Pulse.X);Mark.Ink=DarkGold.CopyWithNewOpacity(Pulse.Y);Mark.Strength=.5f;
+        Out.Add(Mark);
+    }
+    using ELook=ELDObservedProjectileLook;
+    const int32 FirstLanding=Out.Num();
+    for(const FLDObservedProjectileView& Projectile:Frame->Projectiles)
+    {
+        FLDObservedProjectileView Effect;
+        double Remaining,Span=0.;
+        FLinearColor Color;
+        if(!Relay->ReadGroundIndicator(Projectile.Handle,Effect,Remaining,Color,&Span)||Effect.RadiusCm<=1.f){continue;}
+        const bool bCone=Effect.Look==ELook::ConeWarning;
+        const double TimeLeft=FMath::Clamp(Remaining,0.,1.);
+        // The run to touchdown over the whole warning as this view first saw it (one sweep from where it appears, never a
+        // jump in at the last second's share); without a span, over its last second.
+        const double RunLeft=Span>0.?FMath::Clamp(Remaining/FMath::Max(Span,Remaining),0.,1.):TimeLeft;
+        LDAimDecal::FMark Mark;
+        // An own landing is the skill's one colour from its elements (never the own-effect green blend); another's landing, a
+        // cone warning (and the own in the dev warning preview) take the danger ink, closing over the last second to touchdown.
+        const bool bThreat=bCone||!Effect.bOwn||bDevOwnAsThreat;
+        const uint8 OwnElement=LDObservation::MainElementOf(Effect.Elements)!=0?LDObservation::MainElementOf(Effect.Elements)
+            :PC.HUDUI?PC.HUDUI->RecentOwnCastElement():uint8(0);
+        Mark.Ink=(bThreat?LDAimDecal::ThreatInk(1.f):LDHudNext::OwnSkillInk(OwnElement)).CopyWithNewOpacity(Remaining>0.?.92f:.8f);
+        Mark.bThreat=bThreat;
+        Mark.Element=bThreat?int8(-1):int8(OwnElement<6?OwnElement:0);
+        Mark.Pulse=Remaining>0.?float(.5*(1.-TimeLeft)):0.f;
+        Mark.Progress=Remaining>0.?float(1.-RunLeft):-1.f;
+        Mark.RunSeconds=Remaining>0.&&Span>0.?float(FMath::Max(Span,Remaining)):0.f;
+        Mark.RadiusCm=Effect.RadiusCm;
+        const FVector Centre=FVector(Effect.PositionCm);
+        if(bCone)
+        {
+            const double Heading=FMath::DegreesToRadians(double(Effect.Heading)*360./65536.);
+            Mark.Kind=LDAimDecal::EKind::Cone;Mark.At=Centre;Mark.Along=FVector(FMath::Cos(Heading),FMath::Sin(Heading),0.);
+            Mark.HalfAngleDeg=Effect.AngleDegrees*.5f;
+        }
+        else if(Effect.Look==ELook::LineWarning||Effect.Look==ELook::Road||Effect.Look==ELook::CordonTape||Effect.Look==ELook::BagWall)
+        {
+            const double Heading=FMath::DegreesToRadians(double(Effect.Heading)*360./65536.);
+            const FVector Forward(FMath::Cos(Heading),FMath::Sin(Heading),0.);
+            if(Effect.LengthCm<=1.f){continue;}
+            Mark.Kind=LDAimDecal::EKind::Corridor;
+            Mark.At=Effect.Look==ELook::LineWarning?Centre:Centre-Forward*(Effect.LengthCm*.5);
+            Mark.Along=Forward;
+            Mark.LengthCm=Effect.LengthCm;
+            // Mechanics phase 2: a rising wall's footprint as wide as the strip it shoulders bodies out of.
+            if(Effect.Look==ELook::BagWall){Mark.RadiusCm=Effect.RadiusCm+35.f;}
+            if(Effect.Look==ELook::CordonTape&&Effect.Creation==uint8(LDObservation::CreationLinkLine)&&!LDMechanicFeel::Legacy())
+            {
+                // The own colour reads the mark's element first (no element: white), so the link drops it and carries violet.
+                Mark.Ink=bThreat?FMath::Lerp(Mark.Ink,FLinearColor(.62f,.36f,1.f,Mark.Ink.A),.7f):FLinearColor(.62f,.36f,1.f,Mark.Ink.A);
+                Mark.Element=-1;
+            }
+            if(!Effect.bOwn&&!ClipCorridorToSight(Mark,InSight)){continue;}
+        }
+        else{Mark.At=Centre;}
+        // Another's landing or cone shows only while its centre (a cone's apex) is in sight.
+        if(!Effect.bOwn&&Mark.Kind!=LDAimDecal::EKind::Corridor&&!InSight(Mark.At)){continue;}
+        Out.Add(Mark);
+    }
+    // Mechanics phase 2: the owner's armed spring traps show which way each throws (a faint arrow its own colour); others see
+    // only the plate.
+    for(const FLDObservedProjectileView& Projectile:Frame->Projectiles)
+    {
+        if(!Projectile.bOwn||(Projectile.Look!=ELook::FlyerArmed&&Projectile.Look!=ELook::FlyerArming)||LDMechanicFeel::Legacy()){continue;}
+        const double Heading=FMath::DegreesToRadians(double(Projectile.Heading)*360./65536.);
+        LDAimDecal::FMark Arrow;Arrow.Kind=LDAimDecal::EKind::Corridor;Arrow.At=FVector(Projectile.PositionCm)+FVector(0,0,3);
+        Arrow.Along=FVector(FMath::Cos(Heading),FMath::Sin(Heading),0.);Arrow.RadiusCm=14.f;Arrow.LengthCm=150.f;Arrow.Strength=.9f;Arrow.Fill=.22f;
+        // An element's own colour; without one the own creation blue (white is lost on the pale street).
+        const uint8 TrapElement=LDObservation::MainElementOf(Projectile.Elements);
+        Arrow.Ink=(TrapElement!=0?LDHudNext::OwnSkillInk(TrapElement):FLinearColor(.16f,.58f,1.f)).CopyWithNewOpacity(.9f);
+        Arrow.Element=TrapElement!=0?int8(TrapElement<6?TrapElement:0):int8(-1);
+        Out.Add(Arrow);
+    }
+    // A fanned throw's landings (天女散花) in flight: the one in the middle of them is the main landing, the others are drawn as
+    // its fanned secondaries, as the aim drew them (dimmer, no pack effects).
+    TArray<int32,TInlineAllocator<6>> OwnLandings;
+    for(int32 Index=FirstLanding;Index<Out.Num();++Index)
+    {
+        if(Out[Index].Kind==LDAimDecal::EKind::Area&&!Out[Index].bThreat){OwnLandings.Add(Index);}
+    }
+    if(OwnLandings.Num()>1)
+    {
+        FVector Middle=FVector::ZeroVector;
+        for(const int32 Index:OwnLandings){Middle+=Out[Index].At;}
+        Middle/=double(OwnLandings.Num());
+        int32 Main=OwnLandings[0];
+        for(const int32 Index:OwnLandings){if(FVector::DistSquared2D(Out[Index].At,Middle)<FVector::DistSquared2D(Out[Main].At,Middle)){Main=Index;}}
+        for(const int32 Index:OwnLandings){if(Index!=Main){Out[Index].Strength=.65f;}}
     }
 }
 
@@ -1181,7 +1544,11 @@ void ULDWorldLabels::ForgetUnits() const
     UnitMarks.Reset();
     ShownBars.Reset();
     DyingBars.Reset();
+    LeavingBars.Reset();
+    UnitSeenAt.Reset();
+    UnitFolds.Reset();
     TargetShown.Invalidate();
+    OwnCastShare=-1.f;OwnCastReleasedAt=-1.;OwnCastBarAt=-1.;
 }
 
 int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
@@ -1228,6 +1595,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         GroundInk.ObserverFoot = MarkerBody->GetActorLocation();
         GroundInk.bObserver = true;
     }
+    GroundInk.bOwnDecals = PC->HUDUI && PC->HUDUI->AimDecalsLive();
     PaintGroundIndicators(GroundInk, *PC, MarkerBody);
     auto Culled=[&Size](float X,float Y)
     {
@@ -1588,6 +1956,26 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             ChipLine(TEXT("陷阱"),WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeSmall,TextScale),LDInk::WorldChip,LDInk::TrapWords,X,Bottom);
         }
     }
+    // A standing wall's health over its time left: two thin bars above its middle, its owner's sky ink for the own wall and
+    // the hostile red for anyone else's (no text; the life bar drains grey).
+    if (Frame && !LDMechanicFeel::Legacy())
+    {
+        for (const auto& Effect : Frame->Projectiles)
+        {
+            if (Effect.Look!=ELDObservedProjectileLook::BagWall || Effect.HealthQ==0) { continue; }
+            FVector2D Screen;
+            if (!Projector.Project(FVector(Effect.PositionCm)+FVector(0,0,150),Screen)) { continue; }
+            const float X=float(Screen.X)*ToLocalX, Y=float(Screen.Y)*ToLocalY;
+            if (Culled(X,Y)) { continue; }
+            const float W=58.f*TextScale, H=5.f*TextScale, Gap=2.f*TextScale;
+            const FVector2f At(X-W*.5f,Y);
+            const float Health=float(Effect.HealthQ)/float(LDObservation::CreationShareFull);
+            const float Life=float(Effect.TimeQ)/float(LDObservation::CreationShareFull);
+            Box(4,At-FVector2f(1.f,1.f),FVector2f(W+2.f,H*2.f+Gap+2.f),WorldOuterRim);
+            Box(5,At,FVector2f(W*FMath::Clamp(Health,0.f,1.f),H),Effect.bOwn ? LDInk::MakeupSky : LDInk::HoverRed);
+            Box(5,At+FVector2f(0.f,H+Gap),FVector2f(W*FMath::Clamp(Life,0.f,1.f),H),FLinearColor(.78f,.78f,.74f,.9f));
+        }
+    }
     TArray<FSlateRect> Placed;
     TArray<FSlateRect> OwnMarkRects;
     const TArray<FSlateRect> HudReserved=PC->HUDUI?PC->HUDUI->WorldLabelReservedAreas(G):TArray<FSlateRect>();
@@ -1694,7 +2082,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     // centre: layout and the text rows over it use those edges.
     const float LevelRadius=FMath::RoundToFloat(BadgeRim*.56f);
     const FSlateFontInfo LevelFigureFont=LDBroadcastPaint::FigureFont(LevelRadius*1.1f);
-    auto DrawHexBadge=[&](float BarLeft,float BarTop,float BarH,const FLinearColor& Rim,const FString& Figure,const FLinearColor& FigureInk)
+    // Scale shrinks it about its own centre (a folding crowd's badge going away); its place stays where the full badge's is.
+    auto DrawHexBadge=[&](float BarLeft,float BarTop,float BarH,const FLinearColor& Rim,const FString& Figure,const FLinearColor& FigureInk,float Scale=1.f)
     {
         const float HalfW=LevelRadius*.866f;
         const FVector2D Centre(BarLeft-3.f-HalfW,BarTop+BarH*.5f);
@@ -1705,17 +2094,22 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {const double Angle=FMath::DegreesToRadians(30.+60.*Corner);Points.Add(Centre+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*Radius);}
             return Points;
         };
-        LDUIPaint::Polygon(E,Base+2,G,Hex(LevelRadius),LDUIPaint::FFill::Solid(Faded(Rim)));
-        LDUIPaint::Polygon(E,Base+3,G,Hex(LevelRadius-3.f),LDUIPaint::FFill::Solid(Faded(WorldLevelBadgeFill)));
-        const FVector2f Extent=LDRingPaint::MeasureKept(Figure,LevelFigureFont);
-        FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(FVector2f(Centre)-Extent*.5f)),Figure,LevelFigureFont,
-            ESlateDrawEffect::None,Faded(FigureInk));
+        LDUIPaint::Polygon(E,Base+2,G,Hex(LevelRadius*Scale),LDUIPaint::FFill::Solid(Faded(Rim)));
+        LDUIPaint::Polygon(E,Base+3,G,Hex(FMath::Max(0.f,LevelRadius*Scale-3.f)),LDUIPaint::FFill::Solid(Faded(WorldLevelBadgeFill)));
+        // The figure keeps its one rasterised size: it only fades out with a shrinking badge.
+        if(Scale>.75f)
+        {
+            const FVector2f Extent=LDRingPaint::MeasureKept(Figure,LevelFigureFont);
+            const TGuardValue<float> FigureFade(LabelFade,LabelFade*FMath::Clamp((Scale-.75f)/.25f,0.f,1.f));
+            FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(FVector2f(Centre)-Extent*.5f)),Figure,LevelFigureFont,
+                ESlateDrawEffect::None,Faded(FigureInk));
+        }
         return float(Centre.X)-HalfW;
     };
-    auto DrawLevelBadge=[&](float BarLeft,float BarTop,float BarH,int32 Seat,uint8 Level)
+    auto DrawLevelBadge=[&](float BarLeft,float BarTop,float BarH,int32 Seat,uint8 Level,float Scale=1.f)
     {
         return DrawHexBadge(BarLeft,BarTop,BarH,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised,
-            Level>0?FString::FromInt(Level):FString(TEXT("?")),FLinearColor::White);
+            Level>0?FString::FromInt(Level):FString(TEXT("?")),FLinearColor::White,Scale);
     };
 
     // Own body segmented LoL bar (128x14 + 128x5 momentum + hex level badge).
@@ -1808,15 +2202,47 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FBox2D ReadBar(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+ContenderBarWidth,ReadTop+CastReadHeight));
                 const float Wound=bHasServerMs?Windup.Windup(NowServerMs):-1.f;
                 const double SnapAge=Windup.At>=0.?UiNow-Windup.At:-1.;
+                // A new life (or match) starts with no bar, no flash and the authority's release as already seen.
+                const FLDCombatCueFacts& OwnCues=Combat.Cues;
+                if(OwnCastMatch!=Own.Match||OwnCastLife!=Own.Life)
+                {
+                    OwnCastMatch=Own.Match;OwnCastLife=Own.Life;
+                    OwnCastShare=-1.f;OwnCastReleasedAt=-1.;OwnCastBarAt=-1.;OwnCastReleaseSeen=OwnCues.ReleasedAtMs;
+                }
+                // The bar takes the running cast's element ink and heavy breath (its public Commit mark) from the own body's
+                // public windup look, as another body's bar reads them.
+                FLinearColor OwnInk=LDHUDStyle::CastRead;
+                bool bOwnHeavy=false;
+                if(const ULDHumanoidVisualComponent* OwnLook=OwnCharacter?OwnCharacter->FindComponentByClass<ULDHumanoidVisualComponent>():nullptr)
+                {
+                    ULDHumanoidVisualComponent::FGroundWindup Tell;
+                    if(OwnLook->ReadGroundWindup(Tell)){OwnInk=LDHudNext::OwnSkillInk(PC->HUDUI&&PC->CombatView.ActionEntry!=ELDCombatEntry::None
+                ?PC->HUDUI->OwnEntryElement(PC->CombatView.ActionEntry):LDObservation::MainElementOf(Tell.Cast.Elements));bOwnHeavy=LDCastLook::Marks(Tell.Cast,LDCastLook::Commit);}
+                }
+                // The authority released a skill (not a basic) while the bar was up a moment ago: it flashes once. A dash cancel
+                // releases nothing, so its snap never flashes.
+                const bool bNewRelease=OwnCues.ReleasedAtMs!=OwnCastReleaseSeen;
+                OwnCastReleaseSeen=OwnCues.ReleasedAtMs;
+                if(bNewRelease&&OwnCues.ReleasedAtMs>0&&!OwnCues.bReleasedBasic&&OwnCastBarAt>=0.&&UiNow-OwnCastBarAt<.35)
+                {OwnCastReleasedAt=UiNow;OwnCastBarAt=-1.;}
                 if(Wound>=0.f)
                 {
-                    Box(1,FVector2f(BarLeft-1.5f,float(ReadTop)-1.5f),FVector2f(ContenderBarWidth+3.f,CastReadHeight+3.f),WorldOuterRim);
-                    Box(2,FVector2f(BarLeft,float(ReadTop)),FVector2f(ContenderBarWidth,CastReadHeight),LDHUDStyle::BarTrack);
-                    Box(3,FVector2f(BarLeft,float(ReadTop)),FVector2f(ContenderBarWidth*Wound,CastReadHeight),LDHUDStyle::CastRead);
-                    if(const float Edge=ContenderBarWidth*Wound;Edge>2.f){Box(5,FVector2f(BarLeft+Edge-2.f,float(ReadTop)-1.5f),FVector2f(2.5f,CastReadHeight+3.f),FLinearColor::White);}
-                    ReachBottom=FMath::Max(ReachBottom,float(ReadBar.Max.Y)+1.5f);
+                    // Hand-built like the broadcast plates (LDHudNext::PaintCastBar, VFX.md §1).
+                    LDHudNext::PaintCastBar(Fx(),Base+1,ReadBar,Wound,OwnInk,UiNow,bOwnHeavy);
+                    OwnCastShare=Wound;OwnCastInk=OwnInk;OwnCastBarAt=UiNow;
+                    ReachBottom=FMath::Max(ReachBottom,float(ReadBar.Max.Y)+2.f);
                 }
-                else if(SnapAge>=0.&&SnapAge<LDHudNext::CastSnapSeconds){LDHudNext::PaintCastSnap(Fx(),Base+3,ReadBar,SnapAge);}
+                else if(SnapAge>=0.&&SnapAge<LDHudNext::CastSnapSeconds)
+                {LDHudNext::PaintCastSnap(Fx(),Base+3,ReadBar,SnapAge);OwnCastShare=-1.f;OwnCastBarAt=-1.;OwnCastReleasedAt=-1.;}
+                else
+                {
+                    OwnCastShare=-1.f;
+                    if(OwnCastReleasedAt>=0.&&UiNow-OwnCastReleasedAt<LDHudNext::CastReleaseSeconds)
+                    {
+                        LDHudNext::PaintCastRelease(Fx(),Base+3,ReadBar,UiNow-OwnCastReleasedAt,OwnCastInk);
+                        ReachBottom=FMath::Max(ReachBottom,float(ReadBar.Max.Y)+2.f);
+                    }
+                }
             }
             float BestCCFrac=0.f;FString BestCCName;
             for(const FLDCombatStatusView& St:Combat.Statuses)
@@ -1882,7 +2308,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     if(Index<MarkCount)
                     {
                         const FLDOwnStatusMark& Mark=(*Marks)[Index];
-                        FString ElementGlyph;FLinearColor ElementInk;
+                        FString ElementGlyph;FLinearColor ElementInk=FLinearColor::White;
                         const bool bElement=Mark.StatusId!=0&&LDWorldLabels::ElementDisc(Mark.StatusId,ElementGlyph,ElementInk);
                         const LDWorldLabels::EStatusTone Tone=Mark.StatusId!=0?LDWorldLabels::StatusTone(Mark.StatusId)
                             :Mark.bPositive?LDWorldLabels::EStatusTone::Helps:LDWorldLabels::EStatusTone::Hurts;
@@ -1961,12 +2387,19 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     {
         for(const TPair<FGuid,FShownBar>& Last:ShownBars)
         {
-            if(!SeenHandles.Contains(Last.Key)&&Frame->RecentTerminations.ContainsByPredicate([&Last](const FLDObservedUnitTermination& Each){return Each.Handle==Last.Key;}))
+            if(SeenHandles.Contains(Last.Key)){continue;}
+            if(Frame->RecentTerminations.ContainsByPredicate([&Last](const FLDObservedUnitTermination& Each){return Each.Handle==Last.Key;}))
             {DyingBars.Emplace(Last.Value,UiNow);}
+            // Out of sight (not killed): its bar sinks away where it last stood (LDWorldLabels::LabelLeave).
+            else{LeavingBars.Emplace(Last.Value,UiNow);}
         }
     }
-    else{DyingBars.Reset();}
+    else{DyingBars.Reset();LeavingBars.Reset();}
     ShownBars.Reset();
+    // When each unit came into sight: a new one rises into place (LDWorldLabels::LabelEnter).
+    for(auto It=UnitSeenAt.CreateIterator();It;++It){if(!SeenHandles.Contains(It.Key())){It.RemoveCurrent();}}
+    for(auto It=UnitFolds.CreateIterator();It;++It){if(!SeenHandles.Contains(It.Key())){It.RemoveCurrent();}}
+    for(const FGuid& Seen:SeenHandles){if(!UnitSeenAt.Contains(Seen)){UnitSeenAt.Add(Seen,UiNow);}}
     for(auto It=UnitCasts.CreateIterator();It;++It){if(!SeenHandles.Contains(It.Key())){It.RemoveCurrent();}}
     for(auto It=UnitMarks.CreateIterator();It;++It){if(!SeenHandles.Contains(It.Key())){It.RemoveCurrent();}}
     if(const FGuid Chosen=bHasInspected?Inspected.Handle:FGuid();Chosen!=TargetShown){TargetShown=Chosen;TargetAt=Chosen.IsValid()?UiNow:-10.;}
@@ -2003,6 +2436,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         // A cast in its windup: the read bar's share (-1: none) and the cast's name under it.
         float CastFrac=-1.f;
         FString CastName;
+        // The cast's bar ink (LDHudNext::CastBarInk) and whether it is a heavy (Commit) windup.
+        FLinearColor CastInk=LDHUDStyle::CastRead;
+        bool bCastHeavy=false;
         // 免疫 / 抵抗 tag beside the bar (LDObservation::EBodyEvent; 0 none).
         uint8 BodyEvent=0;
         float CCFrac=0.f;
@@ -2023,12 +2459,16 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         // 吨位碾压: the own health share presses this unit (its holder only).
         bool bHammer=false;
         // P1-D 免控霸体: the unit's public cue flags, for its bar's gilded frame (LDWorldLabels::BarFrameOf).
-        uint8 CueFlags=0;
+        uint16 CueFlags=0;
         // P3-B CrowdLOD: a heavy windup is read now (CommitWindup, or a committing cast in its windup); the label is in the
         // focus layer (focused, a carrier or a heavy windup); it folds to the crowd's thin bar this frame.
         bool bHeavyWindup=false;
         bool bFocusLayer=false;
         bool bFolded=false;
+        // HUD motion batch 3: how far it is folded now (0 open .. 1 folded; bFolded is where it is heading, the layout's
+        // state) and, while it moves, the open row's marks the fold hides (they shrink to the bar as it folds).
+        float FoldShare=0.f;
+        TArray<int32> FoldingMarks;
     };
     TArray<FPending> Pending;
     {
@@ -2120,6 +2560,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 if(AgeMs<double(Unit.ActionCueImpactDelayMs))
                 {
                     Entry.CastFrac=float(FMath::Clamp(AgeMs/double(Unit.ActionCueImpactDelayMs),0.,1.));
+                    Entry.CastInk=LDHudNext::CastBarInk(Unit.ActionCast);Entry.bCastHeavy=LDCastLook::Marks(Unit.ActionCast,LDCastLook::Commit);
                 }
             }
             // A windup cut off before its release (LDWorldLabels::CastCutOff) breaks its bar where it stood.
@@ -2199,7 +2640,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FVector UnitFeet=Centre-FVector(0.,0.,88.);
                 const double UnitHeightCm=bContender?176.:WorldLabelHeadroomCm(Label)+48.;
                 const double UnitRadiusCm=bContender?38.:44.;
-                if(bBossLabel&&Unit.Health.CurrentP2!=0)
+                if(bBossLabel&&Unit.Health.CurrentP2!=0&&!(PC->HUDUI&&PC->HUDUI->AimDecalsLive()))
                 {
                     // B3: the living Boss stands in a slow dark-gold pulse: a steady inner band and a swelling, fading outer one.
                     const FVector2f Pulse=LDWorldLabels::BossPulse(UiNow);
@@ -2235,7 +2676,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         DrawCapsuleSilhouette(SilBounds,EnemySilhouetteTint);
                     }
                 }
-                if(!Label.bPeaceful&&(bRecentAttacker||(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)))
+                // The hover's corner brackets give way to the own targeted skill's reticle on the same unit (one lock language);
+                // a recent attacker's orange brackets stay.
+                const bool bLockedByReticle=PC->HUDUI&&PC->HUDUI->ShowsOwnLockOn(Unit.Handle);
+                if(!Label.bPeaceful&&(bRecentAttacker||(bHasHovered&&!bLockedByReticle&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)))
                 {
                     FSlateRect HoverBounds;
                     if(ProjectUnitCapsule(UnitFeet,UnitHeightCm,UnitRadiusCm,HoverBounds))
@@ -2319,6 +2763,32 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             Folded.bFolded=true;
             if(Folded.Label.Handle.IsValid()){CrowdFolded.Add(Folded.Label.Handle);}
         }
+        // HUD motion batch 3: the fold moves (LDWorldLabels::FLabelFold), the labels nearest the focus first. A label first
+        // seen and the focus layer take their state at once (a hovered body still expands in place at once).
+        TArray<FVector2f> FocusAnchors,TurnAnchors;
+        TArray<int32> Turning;
+        for(int32 MemberIndex=0;MemberIndex<CrowdMembers.Num();++MemberIndex)
+        {
+            if(CrowdMembers[MemberIndex].bFocus){FocusAnchors.Add(CrowdMembers[MemberIndex].Anchor);}
+        }
+        for(int32 PendingIndex=0;PendingIndex<Pending.Num();++PendingIndex)
+        {
+            FPending& Each=Pending[PendingIndex];
+            if(!Each.Label.Handle.IsValid()||!Each.Label.bHealth||Each.bPublicService){continue;}
+            LDWorldLabels::FLabelFold* Fold=UnitFolds.Find(Each.Label.Handle);
+            if(!Fold||Each.bFocusLayer)
+            {
+                UnitFolds.FindOrAdd(Each.Label.Handle).Snap(Each.bFolded);
+                continue;
+            }
+            if(Fold->bFolded!=Each.bFolded){Turning.Add(PendingIndex);TurnAnchors.Add(FVector2f(Each.CentreX,Each.Bottom));}
+        }
+        const TArray<int32> Ranks=LDWorldLabels::FoldRanks(TurnAnchors,FocusAnchors);
+        for(int32 TurnIndex=0;TurnIndex<Turning.Num();++TurnIndex)
+        {
+            const FPending& Each=Pending[Turning[TurnIndex]];
+            UnitFolds[Each.Label.Handle].Aim(Each.bFolded,UiNow,LDWorldLabels::FoldStepSeconds*double(Ranks[TurnIndex]));
+        }
     }
     // The space each label takes: its bar row (full, or the folded thin bar) and its text rows.
     const auto MeasureLabel=[&](FPending& Measured)
@@ -2329,6 +2799,17 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         // key state; a folded bar keeps its key states only.
         Measured.MarkOrder=LDWorldLabels::CrowdStatusOrder(MeasuredLabel.StatusParts,Measured.bFocused?0:LDWorldLabels::UnfocusedStatusMax,
             Measured.bFolded,Measured.HiddenMarks);
+        if(const LDWorldLabels::FLabelFold* Fold=MeasuredLabel.Handle.IsValid()?UnitFolds.Find(MeasuredLabel.Handle):nullptr)
+        {
+            Measured.FoldShare=Fold->Share(UiNow);
+            // Folding in: the open row's marks the folded bar drops still stand, shrinking towards it (painted, not laid out).
+            if(Measured.bFolded&&Measured.FoldShare<1.f)
+            {
+                int32 OpenHidden=0;
+                for(const int32 Open:LDWorldLabels::CrowdStatusOrder(MeasuredLabel.StatusParts,Measured.bFocused?0:LDWorldLabels::UnfocusedStatusMax,false,OpenHidden))
+                {if(!Measured.MarkOrder.Contains(Open)){Measured.FoldingMarks.Add(Open);}}
+            }
+        }
         if(MeasuredLabel.bHealth&&Measured.bFolded)
         {
             // P3-B folded: the thin bar with its rims, the seat diamond on its left and the control line over it.
@@ -2460,6 +2941,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         Placed.Add(FSlateRect(Left+NudgeX,Bottom-Entry.Height,Right+NudgeX,Bottom+Entry.Below));
         const LDWorldLabels::FLabel& Label=Entry.Label;
         const float CentreX=Entry.CentreX+NudgeX;
+        // HUD motion batch 3: a unit new in sight rises into its place (placed above at rest, so nothing else moves for it),
+        // lands with a small overshoot and fills its bar from empty.
+        const double* SeenAt=Label.Handle.IsValid()?UnitSeenAt.Find(Label.Handle):nullptr;
+        const LDWorldLabels::FLabelEnter Enter=LDWorldLabels::LabelEnter(SeenAt?UiNow-*SeenAt:-1.);
+        LabelFade*=Enter.Opacity;
         if(FMath::Abs(NudgeX)>1.5f||FMath::Abs(Bottom-Settled)>1.5f)
         {
             // The nudged bar's short leader line back to its body's head.
@@ -2468,11 +2954,24 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),{LeadFrom,LeadTo},ESlateDrawEffect::None,Faded(WorldOuterRim),true,3.f);
             FSlateDrawElement::MakeLines(E,Base+2,G.ToPaintGeometry(),{LeadFrom,LeadTo},ESlateDrawEffect::None,Faded(LDInk::LeadLine),true,1.f);
         }
+        Bottom+=Enter.DropPx;
+        // The bar's health and shield as shown while it fills (the trail never runs ahead of the fill).
+        const int64 ShownHPP2=Enter.Fill>=1.f?Entry.CurrentHPP2:int64(double(Entry.CurrentHPP2)*double(Enter.Fill));
+        const int64 ShownShieldP2=Enter.Fill>=1.f?Entry.ShieldP2:int64(double(Entry.ShieldP2)*double(Enter.Fill));
+        LDWorldLabels::FBarTrailState ShownTrail=Entry.TrailSnapshot;
+        if(Enter.Fill<1.f){ShownTrail.TrailHPP2=FMath::Min(ShownTrail.TrailHPP2,double(ShownHPP2));}
+        // The crowd's fold as it moves (0 open .. 1 folded) and the label's ink while its open parts shrink away.
+        const float Fold=Entry.FoldShare;
+        const FVector2f OpenDim=Label.bHealth?WorldBarDimensions(Label):FVector2f::ZeroVector;
+        const FVector2f FoldDim(LDWorldLabels::FoldedBarWidth,LDWorldLabels::FoldedBarHeight);
+        const LDWorldLabels::FLabelFold* FoldMotion=Label.Handle.IsValid()?UnitFolds.Find(Label.Handle):nullptr;
         if(Label.bHealth&&Entry.bFolded)
         {
             // P3-B supporting body in a crowd: a thin health/shield bar (the immunity's gilded frame only), its seat diamond on
             // the left and a white hard-control line on top; no name, momentum, level, tags or secondary marks.
-            const float BarW=LDWorldLabels::FoldedBarWidth,BarH=LDWorldLabels::FoldedBarHeight;
+            // While it folds the bar narrows and thins from its open size.
+            const FVector2f Shape=FMath::Lerp(OpenDim,FoldDim,Fold);
+            const float BarW=Shape.X,BarH=Shape.Y;
             const float BarLeft=CentreX-BarW*.5f,BarTop=Bottom-BarH-1.5f;
             // Phase 4 A4: a folded camp member or Boss keeps its camp ink (gold under the 补刀 share) and the Boss its frame; it
             // has no seat, so no diamond.
@@ -2484,19 +2983,47 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const LDWorldLabels::EBarFrame FoldedFrame=LDWorldLabels::BarFrameOf(Entry.CueFlags,bFoldedBoss,false);
             const bool bFoldedImmune=FoldedFrame==LDWorldLabels::EBarFrame::Immune;
             const FLinearColor FoldedBossInk=WorldBossFrameInk;
-            DrawSegmentedBar(BarLeft,BarTop,BarW,BarH,Entry.CurrentHPP2,Entry.MaxHPP2,Entry.ShieldP2,FoldedFill,Entry.TrailSnapshot,false,0.f,
+            DrawSegmentedBar(BarLeft,BarTop,BarW,BarH,ShownHPP2,Entry.MaxHPP2,ShownShieldP2,FoldedFill,ShownTrail,false,0.f,
                 bFoldedImmune?&LDWorldLabels::ImmuneFrameInk:FoldedFrame==LDWorldLabels::EBarFrame::Boss?&FoldedBossInk:nullptr,false,
                 bFoldedImmune?LDWorldLabels::ImmuneFrameWidth:1.f,bFoldedImmune?LDWorldLabels::ImmuneFrameGlow:FLinearColor::Transparent);
             if(Label.bContender)
             {
+                // The open label's level badge shrinks away while the seat diamond grows from its centre and rings once.
+                if(Fold<1.f)
+                {
+                    const float OpenH=OpenDim.Y+(Entry.bHasMomentum?ContenderMomentumHeight+1.f:0.f);
+                    const TGuardValue<float> BadgeFade(LabelFade,LabelFade*(1.f-Fold));
+                    DrawLevelBadge(CentreX-OpenDim.X*.5f,Bottom-OpenH-1.5f,OpenH,Label.Presentation,Label.Level,1.f-.7f*Fold);
+                }
                 const FVector2f SeatAt(BarLeft-4.5f-LDWorldLabels::FoldedDiamondSide*.71f,BarTop+BarH*.5f);
-                Diamond(3,SeatAt,LDWorldLabels::FoldedDiamondSide+3.f,WorldOuterRim);
-                Diamond(4,SeatAt,LDWorldLabels::FoldedDiamondSide,Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk);
+                if(Fold>.01f)
+                {
+                    Diamond(3,SeatAt,(LDWorldLabels::FoldedDiamondSide+3.f)*Fold,WorldOuterRim);
+                    Diamond(4,SeatAt,LDWorldLabels::FoldedDiamondSide*Fold,Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk);
+                }
+                if(const double FoldRingAge=FoldMotion?FoldMotion->BurstAge(UiNow):-1.;FoldRingAge>=0.&&!(PC->Controls&&PC->Controls->bReduceCombatEffects))
+                {
+                    const float Half=LDWorldLabels::FoldedDiamondSide*.71f+1.5f;
+                    LDFx::Burst(Fx(),Base+6,FBox2D(FVector2D(SeatAt-FVector2f(Half,Half)),FVector2D(SeatAt+FVector2f(Half,Half))),LDHUDStyle::CampHealth,
+                        FoldRingAge,3.2f,LDWorldLabels::FoldBurstSeconds,1.5f,true);
+                }
             }
             if(Label.Handle.IsValid())
             {
                 BarEnds.Add(Label.Handle,FVector2f(BarLeft+BarW+8.f,BarTop+BarH*.5f));
-                ShownBars.Add(Label.Handle,FShownBar{Entry.AnchorCm,FVector2f(BarLeft-Entry.CentreX,BarTop-Entry.Bottom),FVector2f(BarW,BarH),Label.HealthFraction});
+                ShownBars.Add(Label.Handle,FShownBar{Entry.AnchorCm,FVector2f(BarLeft-Entry.CentreX,BarTop-Enter.DropPx-Entry.Bottom),FVector2f(BarW,BarH),Label.HealthFraction,FoldedFill});
+            }
+            // The open row's marks the folded bar drops shrink towards it and fade.
+            if(!Entry.FoldingMarks.IsEmpty()&&Fold<1.f)
+            {
+                const float Side=OtherMarkSide;
+                const TArray<FSlateRect> Squares=LDWorldLabels::OwnStatusIconRects(Entry.FoldingMarks.Num(),CentreX,BarTop-4.f-(1.f-Fold)*18.f,Side,OwnStatusGap,OwnStatusPerRow);
+                for(int32 Index=0;Index<Squares.Num()&&Entry.FoldingMarks.IsValidIndex(Index);++Index)
+                {
+                    const LDWorldLabels::FLabel::FStatusPart& Part=Label.StatusParts[Entry.FoldingMarks[Index]];
+                    PaintMark(FVector2f(Squares[Index].Left,Squares[Index].Top),Side,Part.Tone,Part.bElement,Part.ElementInk,
+                        Part.bElement?nullptr:PictureOf(Part.IconId),Part.Glyph,Part.Stacks,-1.f,Part.StatId,1.f-.5f*Fold,1.f-Fold);
+                }
             }
             float FoldedTop=BarTop-2.f;
             if(Entry.CCFrac>0.f)
@@ -2526,12 +3053,24 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const bool bImmuneFrame=FrameKind==LDWorldLabels::EBarFrame::Immune;
             const FLinearColor* AccentFrame=bImmuneFrame?&LDWorldLabels::ImmuneFrameInk:FrameKind==LDWorldLabels::EBarFrame::Boss?&TierAccent
                 :FrameKind==LDWorldLabels::EBarFrame::Target?&TargetFrame:nullptr;
-            DrawSegmentedBar(BarLeft,BarTop,Dim.X,Dim.Y,Entry.CurrentHPP2,Entry.MaxHPP2,Entry.ShieldP2,
-                HPFill,Entry.TrailSnapshot,Entry.bHasMomentum,Entry.MomentumFrac,
-                AccentFrame,Entry.bEmpowerReady,bImmuneFrame?LDWorldLabels::ImmuneFrameWidth:1.f,
-                bImmuneFrame?LDWorldLabels::ImmuneFrameGlow:FLinearColor::Transparent,Label.Handle.IsValid()&&Label.Handle==TargetShown);
+            {
+                // Unfolding: the bar widens from the crowd's thin bar back to its own size (the rest of the label stands at once).
+                const FVector2f Shape=FMath::Lerp(Dim,FoldDim,Fold);
+                const float ShapeInnerH=Shape.Y+(Entry.bHasMomentum?ContenderMomentumHeight+1.f:0.f);
+                DrawSegmentedBar(CentreX-Shape.X*.5f,Bottom-ShapeInnerH-1.5f,Shape.X,Shape.Y,ShownHPP2,Entry.MaxHPP2,ShownShieldP2,
+                    HPFill,ShownTrail,Entry.bHasMomentum,Entry.MomentumFrac,
+                    AccentFrame,Entry.bEmpowerReady,bImmuneFrame?LDWorldLabels::ImmuneFrameWidth:1.f,
+                    bImmuneFrame?LDWorldLabels::ImmuneFrameGlow:FLinearColor::Transparent,Label.Handle.IsValid()&&Label.Handle==TargetShown);
+                if(Label.bContender&&Fold>.01f)
+                {
+                    // The seat diamond shrinks back into the bar's left end.
+                    const FVector2f SeatAt(CentreX-Shape.X*.5f-4.5f-LDWorldLabels::FoldedDiamondSide*.71f,Bottom-ShapeInnerH-1.5f+Shape.Y*.5f);
+                    Diamond(3,SeatAt,(LDWorldLabels::FoldedDiamondSide+3.f)*Fold,WorldOuterRim);
+                    Diamond(4,SeatAt,LDWorldLabels::FoldedDiamondSide*Fold,Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk);
+                }
+            }
             if(Label.Handle.IsValid())
-            {ShownBars.Add(Label.Handle,FShownBar{Entry.AnchorCm,FVector2f(BarLeft-Entry.CentreX,BarTop-Entry.Bottom),Dim,Label.HealthFraction});}
+            {ShownBars.Add(Label.Handle,FShownBar{Entry.AnchorCm,FVector2f(BarLeft-Entry.CentreX,BarTop-Enter.DropPx-Entry.Bottom),Dim,Label.HealthFraction,HPFill});}
             float RightTag=BarLeft+Dim.X+8.f;
             if(!Entry.Carrier.IsEmpty())
             {
@@ -2566,41 +3105,20 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {
                 // The cast's read bar under the bars, its name centred under it (replaces the cast-name float).
                 const float ReadTop=BarTop+TotalInnerH+1.5f+CastReadGap;
-                Box(1,FVector2f(BarLeft-1.5f,ReadTop-1.5f),FVector2f(Dim.X+3.f,CastReadHeight+3.f),WorldOuterRim);
-                Box(2,FVector2f(BarLeft,ReadTop),FVector2f(Dim.X,CastReadHeight),LDHUDStyle::BarTrack);
-                Box(3,FVector2f(BarLeft,ReadTop),FVector2f(Dim.X*Entry.CastFrac,CastReadHeight),LDHUDStyle::CastRead);
-                if(const float Filled=Dim.X*Entry.CastFrac;Filled>2.f)
-                {
-                    // The fill's leading edge is lit.
-                    LDFx::Band(Fx(),Base+4,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Filled,ReadTop+CastReadHeight)),1.f,16.f,LDInk::Light(.9f),false);
-                    Box(5,FVector2f(BarLeft+Filled-2.f,ReadTop-1.5f),FVector2f(2.5f,CastReadHeight+3.f),FLinearColor::White);
-                }
+                LDHudNext::PaintCastBar(Fx(),Base+1,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Dim.X,ReadTop+CastReadHeight)),
+                    Entry.CastFrac,Entry.CastInk,UiNow,Entry.bCastHeavy);
                 const FVector2f NameExt=LDRingPaint::MeasureKept(Entry.CastName,CastFont);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(NameExt,FSlateLayoutTransform(FVector2f(CentreX-NameExt.X*.5f,ReadTop+CastReadHeight+1.5f))),
                     Entry.CastName,CastFont,ESlateDrawEffect::None,Faded(LDHUDStyle::CastRead));
             }
             else if(Entry.BrokenAge>=0.f)
             {
-                // Cut off: the bar turns live red where it stood, cracks in two and its halves fall away.
+                // Cut off: the bar breaks along a slanted seam, its halves redden and fall away (LDHudNext::PaintCastSnap).
                 const float Fall=FMath::Clamp(Entry.BrokenAge/float(LDWorldLabels::CastBreakSeconds),0.f,1.f),Sink=Fall*Fall;
+                const float ReadTop=BarTop+TotalInnerH+1.5f+CastReadGap;
+                LDHudNext::PaintCastSnap(Fx(),Base+1,FBox2D(FVector2D(BarLeft,ReadTop),FVector2D(BarLeft+Dim.X,ReadTop+CastReadHeight)),
+                    double(Fall)*LDHudNext::CastSnapSeconds*.999);
                 const TGuardValue<float> FadeGuard(LabelFade,LabelFade*(1.f-Sink));
-                const float ReadTop=BarTop+TotalInnerH+1.5f+CastReadGap,Filled=Dim.X*FMath::Clamp(Entry.BrokenFrac,0.f,1.f);
-                const float Seam=FMath::Clamp(Filled*.6f,Dim.X*.2f,Dim.X*.7f),Apart=1.5f+5.f*Fall;
-                const auto Piece=[&](float From,float To,float Shift,float Drop)
-                {
-                    const FVector2f PieceAt(BarLeft+From+Shift,ReadTop+Drop);
-                    Box(1,PieceAt-FVector2f(1.5f,1.5f),FVector2f(To-From+3.f,CastReadHeight+3.f),WorldOuterRim);
-                    Box(2,PieceAt,FVector2f(To-From,CastReadHeight),LDHUDStyle::BarTrack);
-                    if(Filled>From){Box(3,PieceAt,FVector2f(FMath::Min(To,Filled)-From,CastReadHeight),LDBroadcast::LiveRed);}
-                };
-                Piece(0.f,Seam,-Apart,9.f*Sink);
-                Piece(Seam,Dim.X,Apart,15.f*Sink);
-                if(Fall<.5f)
-                {
-                    const FVector2f SeamAt(BarLeft+Seam,ReadTop);
-                    const TArray<FVector2f> Crack{SeamAt+FVector2f(2.f,-5.f),SeamAt+FVector2f(-2.f,1.f),SeamAt+FVector2f(2.f,4.f),SeamAt+FVector2f(-2.f,CastReadHeight+5.f)};
-                    FSlateDrawElement::MakeLines(E,Base+5,G.ToPaintGeometry(),Crack,ESlateDrawEffect::None,Faded(FLinearColor::White),true,2.f);
-                }
                 const FVector2f NameExt=LDRingPaint::MeasureKept(Entry.CastName,CastFont);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(NameExt,FSlateLayoutTransform(FVector2f(CentreX-NameExt.X*.5f,ReadTop+CastReadHeight+1.5f+9.f*Sink))),
                     Entry.CastName,CastFont,ESlateDrawEffect::None,Faded(LDBroadcast::LiveRed));
@@ -2610,7 +3128,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             // A training dummy is nobody's seat: it keeps its name and bar only.
             if(Label.bContender)
             {
-                DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Label.Presentation,Label.Level);
+                {
+                    // Unfolding: the badge grows back as the diamond goes.
+                    const TGuardValue<float> BadgeFade(LabelFade,LabelFade*(1.f-Fold));
+                    DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Label.Presentation,Label.Level,1.f-.7f*Fold);
+                }
                 UpperY=FMath::Min(UpperY,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
             }
             else if(!bBoss&&Label.CampTier>=0&&DisplayContent)
@@ -2622,8 +3144,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 {
                     const uint8 Stage=uint8(FMath::Clamp(Label.CampStage>=0?int32(Label.CampStage):StandingStage,0,int32(MAX_uint8)));
                     const FLinearColor Verdict=LDCampThreat::Ink(bThreat?CampThreat.Verdict(*Species,Stage):ELDCampThreat::Unknown);
+                    const TGuardValue<float> BadgeFade(LabelFade,LabelFade*(1.f-Fold));
                     DrawHexBadge(BarLeft,BarTop,TotalInnerH,Verdict,
-                        LDCampThreat::LevelText(LDCampThreat::CachedRecommendedLevel(*Species,Stage,*DisplayContent),*DisplayContent),Verdict);
+                        LDCampThreat::LevelText(LDCampThreat::CachedRecommendedLevel(*Species,Stage,*DisplayContent),*DisplayContent),Verdict,1.f-.7f*Fold);
                     UpperY=FMath::Min(UpperY,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
                 }
             }
@@ -2641,6 +3164,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         }
         if(!Label.Name.IsEmpty()&&!Entry.bFolded)
         {
+            // Unfolding: the name comes back with the open label.
+            const TGuardValue<float> NameFade(LabelFade,LabelFade*(1.f-Fold));
             const FLinearColor Ink=Label.bContender?(Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk)
                 :Label.CampTier==int8(ELDDemoCampTier::Boss)?WorldBossNameInk
                 :Label.CampTier>=0?FLinearColor::White:WorldLabelCampInk;
@@ -2682,9 +3207,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     const float Remaining=Entry.PartRemaining.IsValidIndex(PartIndex)?Entry.PartRemaining[PartIndex]:-1.f;
                     LDWorldLabels::FMarkMotion* Motion=Track&&Entry.PartKeys.IsValidIndex(PartIndex)?Track->Held.Find(Entry.PartKeys[PartIndex]):nullptr;
                     if(Motion){Motion->Offset=At-FVector2f(Entry.CentreX,Entry.Bottom);Motion->Side=Side;}
-                    PaintMark(At,Side,Part.Tone,Part.bElement,Part.ElementInk,Part.bElement?nullptr:PictureOf(Part.IconId),Part.Glyph,Part.Stacks,
-                        Remaining,Part.StatId,Motion?LDWorldLabels::MarkScale(*Motion,UiNow):1.f,
-                        Entry.PartLeft.IsValidIndex(PartIndex)?LDWorldLabels::MarkBlink(Remaining,Entry.PartLeft[PartIndex],UiNow):1.f,StackScaleOf(Motion));
+                    // Unfolding: a mark the folded bar did not keep grows back out of the bar (key states stood all along).
+                    const float Opened=Entry.bFolded||Part.bKey?0.f:Fold;
+                    PaintMark(At+FVector2f(0.f,18.f*Opened),Side,Part.Tone,Part.bElement,Part.ElementInk,Part.bElement?nullptr:PictureOf(Part.IconId),Part.Glyph,Part.Stacks,
+                        Remaining,Part.StatId,(Motion?LDWorldLabels::MarkScale(*Motion,UiNow):1.f)*(1.f-.5f*Opened),
+                        (Entry.PartLeft.IsValidIndex(PartIndex)?LDWorldLabels::MarkBlink(Remaining,Entry.PartLeft[PartIndex],UiNow):1.f)*(1.f-Opened),StackScaleOf(Motion));
                 }
                 Top=FMath::Min(Top,Square.Top-2.f);
             }
@@ -2706,6 +3233,23 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         Box(2,At,Dim,LDHUDStyle::BarTrack);
         const float Drained=Gone.Key.Fraction*FMath::Square(1.f-Fall);
         if(Drained>.002f){Box(3,At,FVector2f(Dim.X*Drained,Dim.Y),FLinearColor::White);}
+    }
+    // HUD motion batch 3: the bars of units that only left sight sink where they last stood, shrink a little and fade.
+    LeavingBars.RemoveAll([UiNow](const TPair<FShownBar,double>& Gone){return UiNow-Gone.Value>=LDWorldLabels::LabelLeaveSeconds;});
+    for(const TPair<FShownBar,double>& Gone:LeavingBars)
+    {
+        FVector2D Screen;
+        if(!Projector.Project(Gone.Key.AnchorCm,Screen)){continue;}
+        const LDWorldLabels::FLabelLeave Leave=LDWorldLabels::LabelLeave(UiNow-Gone.Value);
+        const FVector2f& Full=Gone.Key.Extent;
+        const FVector2f Dim=Full*Leave.Scale;
+        // It shrinks about the bar's own centre.
+        const FVector2f At=FVector2f(float(Screen.X)*ToLocalX,float(Screen.Y)*ToLocalY)+Gone.Key.Offset+(Full-Dim)*.5f+FVector2f(0.f,Leave.SinkPx);
+        if(HudReserved.ContainsByPredicate([&](const FSlateRect& Area){return At.X<Area.Right&&At.X+Dim.X>Area.Left&&At.Y<Area.Bottom&&At.Y+Dim.Y>Area.Top;})){continue;}
+        LabelFade=Leave.Opacity;
+        Box(1,At-FVector2f(1.5f,1.5f),Dim+FVector2f(3.f,3.f),WorldOuterRim);
+        Box(2,At,Dim,LDHUDStyle::BarTrack);
+        if(Gone.Key.Fraction>.002f){Box(3,At,FVector2f(Dim.X*FMath::Clamp(Gone.Key.Fraction,0.f,1.f),Dim.Y),Gone.Key.Fill);}
     }
     LabelFade=1.f;
     // Field sites (the airdrop, the mid-field objective, the delivery lockers out now): one plate over each, so a ring on

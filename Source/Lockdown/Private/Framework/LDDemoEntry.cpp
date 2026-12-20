@@ -63,7 +63,7 @@ bool LoadDevContent(TSharedPtr<const FLDDemoContentSnapshot>& Out, FString& Erro
     FLDDemoContentDigest Compiled, Disk;
     if (!FileSHA256(Root / TEXT("manifest.json"), DiskHex))
     {
-        Error = TEXT("缺少或无法读取 Demo 输入：manifest.json。请先运行 Sync。");
+        Error = TEXT("缺少或无法读取游戏数据清单：manifest.json。请先运行 Sync。");
         return false;
     }
     TSharedPtr<const FLDDemoContentSnapshot> Loaded;
@@ -78,7 +78,7 @@ bool LoadDevContent(TSharedPtr<const FLDDemoContentSnapshot>& Out, FString& Erro
     Error.Reset();
     return true;
 #else
-    Error = TEXT("缺少已编译的 Demo 内容/世界契约。已批准的载荷与生成头文件必须一起构建。");
+    Error = TEXT("缺少已编译的内容与世界契约。已批准的载荷与生成头文件必须一起构建。");
     return false;
 #endif
 }
@@ -94,7 +94,7 @@ bool LoadApprovedContent(TSharedPtr<const FLDDemoContentSnapshot>& Out, FString&
 {
     if (!IsInGameThread())
     {
-        Error = TEXT("Approved Demo content is only read on the game thread.");
+        Error = TEXT("Approved game content is only read on the game thread.");
         return false;
     }
     FString DigestHex;
@@ -161,7 +161,7 @@ bool LDDemoEntry::ValidateSelection(const FString& PackageName, const FString& O
     {
         if (UGameplayStatics::HasOption(Options, Option))
         {
-            Error = TEXT("启动参数 ") + FString(Option) + TEXT(" 已退役，请从 Demo 菜单开始；不支持旧玩法模式。");
+            Error = TEXT("启动参数 ") + FString(Option) + TEXT(" 已退役，请从主菜单开始；不支持旧玩法模式。");
             return false;
         }
     }
@@ -173,7 +173,7 @@ bool LDDemoEntry::ValidateSelection(const FString& PackageName, const FString& O
     }
     if (CanonicalPackage == FrontendMap && UGameplayStatics::HasOption(Options, TEXT("listen")))
     {
-        Error = TEXT("主菜单不是对局房间，请从菜单创建 Demo 房间。");
+        Error = TEXT("主菜单不是对局房间，请从菜单创建房间。");
         return false;
     }
     return true;
@@ -233,7 +233,7 @@ bool LDDemoEntry::LoadRuntimeContent(TSharedPtr<const FLDDemoContentSnapshot>& O
     // Spawn and respawn reuse the verified snapshot; entry checks rehash the payload files first (LoadApprovedContent).
     if (!IsInGameThread())
     {
-        Error = TEXT("Approved Demo content is only read on the game thread.");
+        Error = TEXT("Approved game content is only read on the game thread.");
         return false;
     }
     if (ApprovedContent())
@@ -254,7 +254,7 @@ bool LDDemoEntry::VerifyPayloadFiles(FString& Error, FString* CatalogDigest)
     {
         if (!FPaths::FileExists(Root / File))
         {
-            Error = TEXT("缺少已批准的 Demo 输入：") + FString(File)
+            Error = TEXT("缺少已批准的游戏数据：") + FString(File)
                 + TEXT("。请为本版本生成已批准的输入；不会用旧内容代替。");
             return false;
         }
@@ -264,7 +264,7 @@ bool LDDemoEntry::VerifyPayloadFiles(FString& Error, FString* CatalogDigest)
         || LD_DEMO_CONTENT_PROJECTION_REVISION != 12 || LD_DEMO_WORLD_SCHEMA_VERSION != 5
         || LD_DEMO_WORLD_PROJECTION_REVISION != LD_DEMO_WORLD_SCHEMA_VERSION)
     {
-        Error = TEXT("不支持的 Demo 内容/世界 schema。请重新生成已批准的输入，并与原生代码一起重新构建。");
+        Error = TEXT("不支持的内容或世界数据格式。请重新生成已批准的输入，并与原生代码一起重新构建。");
         return false;
     }
     const TPair<const TCHAR*, const TCHAR*> Files[] = {
@@ -279,7 +279,7 @@ bool LDDemoEntry::VerifyPayloadFiles(FString& Error, FString* CatalogDigest)
     if (CatalogDigest) { *CatalogDigest = LD_DEMO_CATALOG_SHA256; }
     return true;
 #else
-    Error = TEXT("缺少已编译的 Demo 内容/世界契约。已批准的载荷与生成头文件必须一起构建。");
+    Error = TEXT("缺少已编译的内容与世界契约。已批准的载荷与生成头文件必须一起构建。");
     return false;
 #endif
 }
@@ -295,8 +295,8 @@ bool LDDemoEntry::VerifyFileHash(const FString& File, const FString& ExpectedSHA
     FString Actual;
     if (!ValidDigest || !FileSHA256(File, Actual) || Actual != ExpectedSHA256)
     {
-        Error = TEXT("Demo 输入与本版本不一致：") + FPaths::GetCleanFilename(File)
-            + TEXT("。请运行 Demo 编译检查并重新构建；不要手改生成的哈希。");
+        Error = TEXT("游戏数据与本版本不一致：") + FPaths::GetCleanFilename(File)
+            + TEXT("。请运行内容编译检查并重新构建；不要手改生成的哈希。");
         return false;
     }
     return true;
@@ -309,8 +309,8 @@ bool LDDemoEntry::VerifyWorldPackages(FString& Error)
     {
         if (!FPackageName::DoesPackageExist(Package))
         {
-            Error = TEXT("缺少 Demo 世界资产：") + FString(Package)
-                + TEXT("。必须生成并校验已批准的 Demo 世界；旧地图不能作为替代。");
+            Error = TEXT("缺少对局地图资源：") + FString(Package)
+                + TEXT("。必须生成并校验已批准的对局地图；旧地图不能作为替代。");
             return false;
         }
     }
@@ -388,7 +388,7 @@ bool LDDemoEntry::ReadProductVersion(FString& Version, FString& Error)
     if (!GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version, GGameIni)
         || Version.IsEmpty())
     {
-        Error = TEXT("项目设置缺少产品版本，此版本无法加入 Demo 房间。");
+        Error = TEXT("项目设置缺少产品版本，无法加入房间。");
         return false;
     }
 #if WITH_DEV_AUTOMATION_TESTS
@@ -404,7 +404,7 @@ bool LDDemoEntry::ReadProductVersion(FString& Version, FString& Error)
     FRegexMatcher Matcher(Pattern, Version);
     if (!Matcher.FindNext() || Matcher.GetMatchEnding() != Version.Len())
     {
-        Error = TEXT("项目设置中的产品版本无效，此版本无法加入 Demo 房间。");
+        Error = TEXT("项目设置中的产品版本无效，无法加入房间。");
         Version.Reset();
         return false;
     }
@@ -441,7 +441,7 @@ bool LDDemoEntry::DescribeJoinRefusal(const FString& ServerMessage, FString& Out
     FString Code, Detail;
     if (!ServerMessage.Split(TEXT(": "), &Code, &Detail, ESearchCase::CaseSensitive)) { return false; }
     const auto Is = [&Code](const TCHAR* Known) { return Code.Equals(Known, ESearchCase::CaseSensitive); };
-    const TCHAR* const SameBuild = TEXT("请使用与房主相同的 Demo 版本。");
+    const TCHAR* const SameBuild = TEXT("请使用与房主相同的游戏版本。");
     const TCHAR* Reason = nullptr;
     const TCHAR* Hint = TEXT("");
     if (Is(JoinRefusal::MatchAlreadyStarted)) { Reason = TEXT("对局已开始，不能中途加入"); Hint = TEXT("请等房主回到房间后再加入。"); }

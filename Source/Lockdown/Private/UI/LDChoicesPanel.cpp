@@ -59,7 +59,8 @@ void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32
     // A later build command voids the last purchase's or sale's undo (the server keeps one undo, spec §3.13): say so once.
     if(UndoSentRevision!=0&&View.BuildRevision>UndoSentRevision){UndoSentRevision=0;}
     else{Tell(LDWorkshop::UndoLapsedLine(Latest,View,Content));}
-    Latest=View;LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
+    if(!LDHUD::SameProgression(Latest,View)){Latest=View;}
+    LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
     Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
 }
 const FLDCardOfferView* ULDChoicesPanel::OfferOf(const FGuid& Offer) const
@@ -242,9 +243,9 @@ ELDBuildCommandKind ULDChoicesPanel::UndoOffered(FString& OutLabel) const
     if(!Usable()||Latest.UndoKind==ELDBuildCommandKind::None){return ELDBuildCommandKind::None;}
     const FString First=Latest.UndoCards.IsEmpty()?FString():LDHUD::ContentName(LatestContent,Latest.UndoCards[0].ToString());
     if(Latest.UndoKind==ELDBuildCommandKind::ShopBuy)
-    {OutLabel=FString::Printf(TEXT("↶ 撤回购买「%s」 +%lld"),*First,Latest.UndoPoints);}
-    else if(Latest.UndoCards.Num()==1){OutLabel=FString::Printf(TEXT("↶ 撤回出售「%s」 −%lld"),*First,Latest.UndoPoints);}
-    else{OutLabel=FString::Printf(TEXT("↶ 撤回出售 %d 张 −%lld"),Latest.UndoCards.Num(),Latest.UndoPoints);}
+    {OutLabel=FString::Printf(TEXT("← 撤回购买「%s」 +%lld"),*First,Latest.UndoPoints);}
+    else if(Latest.UndoCards.Num()==1){OutLabel=FString::Printf(TEXT("← 撤回出售「%s」 −%lld"),*First,Latest.UndoPoints);}
+    else{OutLabel=FString::Printf(TEXT("← 撤回出售 %d 张 −%lld"),Latest.UndoCards.Num(),Latest.UndoPoints);}
     return Latest.UndoKind;
 }
 bool ULDChoicesPanel::UndoLast()

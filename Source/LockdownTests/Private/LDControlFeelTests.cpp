@@ -72,15 +72,20 @@ bool FLDControlFeelBlinkPressTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A ready key casts anew instead"), BlinkRecastReady(Now + 3000, Now, 1, 8000, Now));
     TestFalse(TEXT("A spare charge casts anew instead"), BlinkRecastReady(Now + 3000, Now + 1000, 2, 8000, Now));
     TestTrue(TEXT("A ground skill under QuickCast in the window blinks, never holding a slam preview"),
-        SkillPressStep(true, false, true, false, true, true) == ESkillPress::Blink);
+        SkillPressStep(true, false, true, false, true, true, false) == ESkillPress::Blink);
     TestTrue(TEXT("An aimed skill without QuickCast in the window blinks too, never arming"),
-        SkillPressStep(true, false, true, false, false, true) == ESkillPress::Blink);
-    TestTrue(TEXT("A self skill in the window blinks"), SkillPressStep(true, true, false, false, false, true) == ESkillPress::Blink);
-    TestTrue(TEXT("Outside it a QuickCast aimed skill holds"), SkillPressStep(true, false, true, false, true, false) == ESkillPress::Hold);
-    TestTrue(TEXT("Outside it a self skill holds"), SkillPressStep(true, true, false, false, false, false) == ESkillPress::Hold);
-    TestTrue(TEXT("Without QuickCast an aimed skill arms"), SkillPressStep(true, false, true, false, false, false) == ESkillPress::Activate);
-    TestTrue(TEXT("The D still fires on its press"), SkillPressStep(true, false, true, true, true, true) == ESkillPress::Activate);
-    TestTrue(TEXT("An empty slot goes to the server as before"), SkillPressStep(false, false, false, false, true, true) == ESkillPress::Activate);
+        SkillPressStep(true, false, true, false, false, true, false) == ESkillPress::Blink);
+    TestTrue(TEXT("A self skill in the window blinks"), SkillPressStep(true, true, false, false, false, true, false) == ESkillPress::Blink);
+    TestTrue(TEXT("A self skill in the window blinks under the hold switch too"),
+        SkillPressStep(true, true, false, false, false, true, true) == ESkillPress::Blink);
+    TestTrue(TEXT("Outside it a QuickCast aimed skill holds"), SkillPressStep(true, false, true, false, true, false, false) == ESkillPress::Hold);
+    TestTrue(TEXT("Outside it a self skill under 自施技能长按预览 holds"),
+        SkillPressStep(true, true, false, false, false, false, true) == ESkillPress::Hold);
+    TestTrue(TEXT("Outside it a self skill fires on its press by default"),
+        SkillPressStep(true, true, false, false, true, false, false) == ESkillPress::Activate);
+    TestTrue(TEXT("Without QuickCast an aimed skill arms"), SkillPressStep(true, false, true, false, false, false, true) == ESkillPress::Activate);
+    TestTrue(TEXT("The D still fires on its press"), SkillPressStep(true, false, true, true, true, true, true) == ESkillPress::Activate);
+    TestTrue(TEXT("An empty slot goes to the server as before"), SkillPressStep(false, false, false, false, true, true, true) == ESkillPress::Activate);
     return true;
 }
 
@@ -750,6 +755,25 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(LDDashCurve::ReleaseFraction(225., .09, 240.), Release, 1e-9)
         && LDDashCurve::ReleaseFraction(450., .18, 0.) == 1. && LDDashCurve::ReleaseFraction(30., 1., 240.) == 1.
         && LDDashCurve::ReleaseFraction(150., 1., 240.) == LDDashCurve::MinReleaseFraction);
+    // D2 (mechanics phase 0): a push planned into a wall ends its curve where the progress reaches the wall, so the body
+    // arrives still moving; TimeAtProgress inverts BlendedProgress for every start ratio.
+    {
+        bool bInverts = true, bMoving = true;
+        for (const double Ratio : {0., .3, 1.})
+        {
+            for (const double Share : {.05, .34, .7, .95})
+            {
+                const double At = LDDashCurve::TimeAtProgress(Share, Ratio);
+                bInverts &= At > 0. && At < 1. && FMath::IsNearlyEqual(LDDashCurve::BlendedProgress(At, Ratio), Share, 1e-6);
+                // The speed at the stop (the curve's slope there) is well above zero: it meets the wall moving.
+                const double Slope = (LDDashCurve::BlendedProgress(At + 1e-5, Ratio) - LDDashCurve::BlendedProgress(At - 1e-5, Ratio)) / 2e-5;
+                bMoving &= Slope > .1;
+            }
+        }
+        TestTrue(TEXT("TimeAtProgress inverts the push curve"), bInverts);
+        TestTrue(TEXT("A push stopped by a wall still moves when it reaches it"), bMoving);
+        TestTrue(TEXT("TimeAtProgress keeps its ends"), LDDashCurve::TimeAtProgress(0., 1.) == 0. && LDDashCurve::TimeAtProgress(1., 1.) == 1.);
+    }
 
     // UX-01 / INPUT-02 (#329 §3.1): Default bQuickCast == true + 0.10s (S0, was 0.18s) tap/hold release-cast & right-click kiting vs cancel.
     {
@@ -856,8 +880,10 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Releasing W sends W and leaves nothing armed"),
             PC->NextDirectSequence == 3 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
 
-        // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围"): a self key holds like an aimed one. Overlapping
+        // S0 (user-approved 2026-12-18 "长按技能键不松开的时候展示范围") under 自施技能长按预览: a self key holds like an aimed one. Overlapping
         // PressSkill(Q) -> Dash -> PressSkill(E) fires Dash (4) at once, holds E, then each release fires its own: Q (5), E (6).
+        TestFalse(TEXT("自施技能长按预览 is off by default"), PC->Controls->GetSelfCastHold() || GetDefault<ULDControlSettings>()->bSelfCastHold);
+        PC->Controls->bSelfCastHold = true;
         PC->QuickCastTestClockSec = 40.00;
         PC->PressSkill(ELDCombatEntry::Q);
         PC->QuickCastTestClockSec = 40.02;
@@ -976,6 +1002,20 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("S cancels a held self skill and its release sends nothing"),
             PC->NextDirectSequence == SeqBeforeSelf + 2 && PC->GetArmedCancelSerial() == SelfCancelBase + 2 && !PC->HasAnyQuickCastHold());
 
+        // The default (自施技能长按预览 off, the 2026-12-18 smoothness decision): a self key fires on its press, with no hold to
+        // wait on; a walk click right after it cancels nothing and the key's release sends nothing more.
+        PC->Controls->bSelfCastHold = false;
+        PC->QuickCastTestClockSec = 94.00;
+        PC->PressSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("By default a self skill is sent on its press, holding nothing"),
+            PC->NextDirectSequence == SeqBeforeSelf + 3 && !PC->HasAnyQuickCastHold() && !PC->ReadArmedCombatEntry(Armed));
+        PC->QuickCastTestClockSec = 94.20;
+        PC->V05Pressed(TEXT("Navigate"));
+        PC->QuickCastTestClockSec = 94.30;
+        PC->ReleaseSkill(ELDCombatEntry::E);
+        TestTrue(TEXT("A walk click after it cancels nothing and the release sends nothing more"),
+            PC->NextDirectSequence == SeqBeforeSelf + 3 && PC->GetArmedCancelSerial() == SelfCancelBase + 2);
+
         // (h) Overlapping dragged ground skills (a tape, a wall) keep their own pins: Q pinned at one point, W at another;
         // releasing W leaves Q armed on its own pin, and Q's release lays its line from there.
         for (FLDCombatEntryView& Each : PC->CombatView.Entries)
@@ -1021,6 +1061,43 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
 
     // DASH-02: Issuing MoveGround or AttackUnit while IsDashing() retains the order across the dash and pursues/attacks upon completion.
     return LDTestRunDashOrderRetention(*this);
+}
+
+// Mechanics phase 2 "快出、硬停" (PO-approved 2026-12-20): a push covers the same distance in the same time, leaves at its start
+// ratio's speed, never runs backwards, and still runs at KnockEndSpeedRatio of its mean speed at its end (a hard stop, no crawl).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDKnockHardStopCurveTest, "Lockdown.Rules.ControlFeel.KnockHardStopCurve",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDKnockHardStopCurveTest::RunTest(const FString& Parameters)
+{
+    bool bGood = true;
+    for (const double Ratio : {0., .25, .5, .8, 1.})
+    {
+        bool bMonotonic = true;
+        double Last = 0.;
+        for (int32 Step = 1; Step <= 200; ++Step)
+        {
+            const double Now = LDDashCurve::KnockProgress(Step / 200., Ratio);
+            bMonotonic &= Now >= Last - 1e-12;
+            Last = Now;
+        }
+        const double H = 1e-4;
+        const double EndSpeed = (LDDashCurve::KnockProgress(1., Ratio) - LDDashCurve::KnockProgress(1. - H, Ratio)) / H;
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: whole distance in whole time"), Ratio),
+            LDDashCurve::KnockProgress(0., Ratio) == 0. && FMath::IsNearlyEqual(LDDashCurve::KnockProgress(1., Ratio), 1., 1e-9));
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: never backwards"), Ratio), bMonotonic);
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: still moving at its end (%.3f x mean)"), Ratio, EndSpeed),
+            FMath::IsNearlyEqual(EndSpeed, LDDashCurve::KnockEndSpeedRatio(), 1e-2));
+        bool bInverts = true;
+        for (const double Share : {.1, .35, .6, .9})
+        {
+            bInverts &= FMath::IsNearlyEqual(LDDashCurve::KnockProgress(LDDashCurve::TimeAtProgress(Share, Ratio, true), Ratio), Share, 1e-4);
+        }
+        bGood &= TestTrue(FString::Printf(TEXT("ratio %.2f: TimeAtProgress inverts the hard-stop curve"), Ratio), bInverts);
+    }
+    // The plain (voluntary) dash curve is not the push's: its end crawls.
+    bGood &= TestTrue(TEXT("A voluntary dash keeps its own curve"),
+        !FMath::IsNearlyEqual(LDDashCurve::TimeAtProgress(.9, .5, false), LDDashCurve::TimeAtProgress(.9, .5, true), 1e-3));
+    return bGood;
 }
 
 #endif

@@ -58,6 +58,7 @@ P3-F：持续地面状态的内部特效（`ShowGround` 的循环系统）也计
 - 英雄焦点与复用：框内本人身体加离视角焦点最近的 `HeroFluidOthers`（4）个燃烧/腐蚀目标始终跑原版流体系统；第 5 个起改用已有的轻量层 `NS_状态_燃烧` / `NS_状态_腐蚀`（`ESystem::BurnState/RotState`，无 Grid3D），一有空位立即升回原版；已占位的目标只有在新目标近 `HeroStickCm`（300 cm）以上时才让位，避免两人距离相近时来回切换。状态刷新绝不对运行中的流体 `Activate(true)`；结束、降级或出框的流体实例暂停并隐藏，留在原身体上复用（不重新分配 Grid3D 数据，也不换身体，以免网格采样上一具身体的骨骼）；每种最多 `FluidPoolCap`（8）个实例，超出先释放停放最久的，停放超过 `FluidParkedSeconds`（20 秒）释放显存。复用实例从暂停处继续，不重新点燃。
 - 预载与预热：燃烧、腐蚀流体系统与全部 `特效_*` 层在世界开始时随其他特效异步预载；预热时两套流体系统在地下生成一帧后销毁（编译/PSO 预热，不白跑网格），其余系统沿用 1 秒预热。
 - 反应去重：元素反应的瞬时爆发走 `PlayReactionEvent`。只有真正重复（同一反应的同一部位，150 cm、80 ms 以内）合并为一次完整原版特效；同一次反应的不同部位（脚底 + 躯干）都显示。安全上限 `MaxReactionBursts`（32）远高于正常混战，到达时先结束视野外的、再最远的、再最旧的，本人或本人造成的最后才动。
+- 击杀反应：致死一击的反应随观察终止消息（`FLDObservedUnitTermination::RecentReaction*`）送达，死者不会再出现在观察帧里；客户端把它交给倒地木偶（`ALDObservedEntityProxy::PlayDeathFall`），木偶在开始倒下后 `KillingReactionSeconds`（0.35 s）内照常播放该反应。
 连珠炮等方向技能的飞行 Niagara 组件按代理复用（`ALDObservedProjectileProxy` 的备用组件）：收走时停止、隐藏并解绑，下一发同一系统时以 `Activate(true)` 重置并重设全部参数（期望年龄归零）；拖尾放完的代理回到闲置池，代理销毁时一并释放。长帧后单帧追赶飞行年龄最多 4 步（`MaxFlightCatchUpSteps`，总时长不变、步长变粗）。
 本人刚受直接伤害时，只有当前可见的攻击者会短暂显示橙色角标（最长 1.5 秒）；丢失视野即消失，不指向迷雾。
 重招危险框的两色、扫描与远处压暗规则见 §5「重招危险框」。
@@ -141,9 +142,73 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   P4 A6：本人被这次释放 C-12 锁定（本帧 `FLDWorldView::IncomingLocks` 列出施法者句柄，`LDCastLook::LocksObserver`）时，任何投送形状的距离都按 0 计（`DangerShapeOf` 的 `bLocksObserver`），世界层红框、蓄力声与 Tier 0 警报共用这一来源，4 m 外也满亮、不静音；
   ③ 框整体比普通地面墨线再抬高 `PRESENTATION.ThreatFrameLiftCm` 4 cm，盖过元素地面贴花。框只随施法者可见时的施法外观出现（观察规则不变：看不见施法者的观察者收不到）。
   未做实机截图验证。
+- **瞄准指示**（`ALDAimDecalsActor`，PO 2026-12-19 定稿 B 版，规格即原型 `Artifacts/ux-candidates/aim-vfx-redesign/targeting-v2/b.html`）：程序化后期材质 `M_LDAimTarget`
+  （`Scripts/ImportAimDecal.ps1 -Target` → `MakeAimTargetMaterial.py`，单独生成；着色代码在 `Scripts/AimTargetMaterial.hlsl`，逐函数移植原型片元着色器）。后期处理位置在色调映射之后：
+  原型是在显示空间里叠在引擎截图上，这里同样叠在色调映射后的画面上，用原型的合成公式 `底图·(1-SH·0.7)·(1-A·0.38)·(1+GL·1.15)+C·0.9`，颜色按原型的显示值原样落屏（地面光 GL 与原型一样是乘到底图上）。
+  单位是原型的 1920 宽屏幕像素：地面 cm × `PxPerCm`（0.93，按默认镜头下本人脚下 62 cm 圈在截图上半径 57 px 实测）；抗锯齿按该像素视线在地面上的足迹计算。
+  每帧所有标记写进一张小表纹理（每个标记一行、9 个 float4：形状 / 半径 / 半角 / 朝向、中心 / 长 / 宽、显现 / 蓄力 / 有效 / 出现秒数、锁定擦环 / 释放 / 灯丝 / 预警、涟漪 / 牵引线留空 / 脉冲、
+  颜色 + 地面高度、芯色 + 不透明度、次要 / 光幕 / 光柱高度 / 抛物线高度、抛物线起点），由挂在承载 Actor 上的无边界后期组件（`UPostProcessComponent`）带的 MID 读取，最多 32 个；无标记时关闭该后期。
+  地面层画在视线与该标记地面平面的交点上，且只画在场景表面就是该地面的像素（高出地面 12 cm 以上且非朝上平面的身体、墙、屋顶不着色）；立体层是三维的：光幕（16 层、高 72 px，约 77 cm）与 20 颗上升浮尘
+  立在每个主圆形范围、扇形、通道与准星的轮廓上，投掷落点另有从手部出发的 36 颗行进珠串（顶点 150 px）与落点上方的光柱和光球，锁定目标上方也有；被更近的场景表面挡住时不画。
+  多个标记重叠时各通道取最大值，不叠加亮度。
+  对应关系：投射落点与自身作用圈 = 圆形范围（本人：技能本色 + 暖白芯、活体灯丝；他人预警：蓄力前沿、燃烧裂纹、24 段倒计时；投掷落点另有从施法者出发的行进虚线）；天女散花的次要落点只画边界灯丝与淡地面光
+  （预警时画边界与裂纹，无倒计时与括角）；射程 = 细虚线环带 12 刻度；方向 = 通道（预警从起点蓄满）；锁定 = 精确准星（超出射程为无效样式，另有牵引线），锁定本人时准星为危险色并带顺时针前摇擦环与本人上方的光柱；
+  扇形预警 = 扇形；预警在蓄满后消失时原地播放 0.8 秒释放（不超过两帧的闪光，随后裂纹迸亮并按噪声溶解，冲击环离开边界）。
+  站位圈与 Boss 金圈（`EKind::Foot`）仍用美术贴花 `M_LDAimArt`（`MakeAimDecalMaterial.py`）。本人颜色来自 `LDHudNext::OwnSkillInk`（无元素为白，见下），芯色恒为暖白；本人火在指示里取橙 1/.34/.05（`AimOwnFire`：火墨水按通常的提纯会落到预警的红橙上，琥珀 1/.48/.08 又与本人电的黄太近）；
+  预警为深红 1/.07/.045、芯为红热 1/.34/.20（从不用本人的暖白芯），与本人火相差约 16° 色相（火与电约 29°）；无效红。
+  近白的本人标记（无元素）在浅色铺地上会把所有通道一起抬亮成一片奶白：pass 按标记下方画面亮度（`PalePlate`，亮度 .28→.62）只对近白标记削弱弱于线条强度的软光（光晕、填充、光幕）、去掉约 85% 地面光并加深暗底（`WhiteOnPale`；扇形的次要落点只靠软灵丝成形，保留灵丝、只减半地面光），靠暖白实线与暗底取对比；有色标记与暗地面不变。
+  本人与预警首先靠结构区分（第 4 轮，所有元素与色盲玩家都成立）：预警的边界是断开的危险虚线外缘（每 18 px 一段、亮 60%）加紧贴内侧、向前流动的斜纹警示带（`hazardEdge`），并有裂纹蓄力与 24 段倒计时，
+  不画本人的 12 刻度环与环绕火花；本人永远是连续干净的外缘、活体灵丝、轨迹与暖白芯。预警首帧即满强度（不渐显），出现后约 0.15 s 有一道从外向内收拢到边界的弹入环（`POP`，表第 2 列 w 为预警的出现秒数）。
+  蓄力按真实时长驱动并提前一帧画（`FMark::RunSeconds`：前摇整段 `FGroundWindup::WindupSeconds`、落点为本端首次看到的整段预警 `ReadGroundIndicator` 的 `OutSpanSeconds`），
+  所以只有 5–6 帧的前摇也从近空单调扫到满，最后一帧正好满、下一帧播释放；落点从出现起一次扫完整段预警（不再只在最后一秒才开始、不跳）。
+  释放只在真正打击的形状上播放：投掷 / 方向技能前摇时施法者脚下的点缀环与重击环不播（`FMark::bRelease`，自施技能的环照播），落点在落地处播，锁定在被锁者脚下播。
+  精确准星的核心光降为 .06，本人灵丝的地面光在准星内侧只延伸 14 px（`FIN`），白色准星在最亮的路面上也看得出括角、十字与中心点。
+  开发版控制台变量实时调参：`ld.Aim.PxPerCm`、`ld.Aim.Opacity`、`ld.Aim.Gain`、`ld.Aim.LineWidth`、`ld.Aim.Halo`、`ld.Aim.RimGlow`、`ld.Aim.Fill`、`ld.Aim.Underlay`、`ld.Aim.Margin`、`ld.Aim.Curtain`、`ld.Aim.Motes`、
+  `ld.Aim.ForceCharge`（-1 无，0–1 强制蓄力，小于 -1.5 关闭）、`ld.Aim.OwnAsThreat`（把本人施法按他人预警显示）。
+  他人的预警贴花沿用地面线框的视野规则（`Footprint.CurrentBits`）：通道裁到最后一个在视野内的点，作用圈与扇形只在圆心 / 顶点可见时画出。
+  本地角色长按瞄准或前摇期间双手骨骼挂点（`hand_r`/`hand_l`）各挂一个 0.2 倍 `NS_Electric_Orb`（`ULDHumanoidVisualComponent::UpdateHandCharge`），松手后自然熄灭。
+  松键后本人前摇的地面预警与本人飞行中弹体的落点同样画成这些贴花（`LDWorldLabels::CollectOwnGroundMarks`），贴花生效时地面层不再为它们画屏幕线框。
+  全部挂在本机独立的可见表现 Actor（不复制、不碰撞、不影响导航、不投影；控制器隐藏所以不能挂在它上面），在 `TG_PostUpdateWork` 同帧更新；材质缺失或贴花不渲染时退回 `LDWorldIndicatorStyle::BandedLines` 屏幕线。
+  实机截图与视频：`Scripts/CaptureAimPreview.ps1`（PNG、`AimShowcase.mp4`，以及四种投送各两种视角、亮路面与阴影各一遍的 30 fps 序列：瞄准→前摇→出手→释放；
+  他人视角由 `LDWorldLabels::bDevOwnAsThreat` 把本人前摇与落点按预警画出，锁定预警按同一标记手放在目标脚下）；`-Review` 生成不含 NoAI 与禁止 AI 输入素材的审阅集。
+  快速检查（默认只出关键帧 JPEG，不录序列、不做 showcase、不调 ffmpeg；每个单元格单独判定，前提不满足记为 skipped 不拖累其他格，报告 `AimCapture.json` 含各阶段与各格耗时）：
+  ① 改一个指示改动后只看一格：`.\Scripts\CaptureAimPreview.ps1 -Review -Only ground_own`（格名：四种投送 `ground|directional|targeted|self` × `_own|_enemy`，加 `_dark`、`_enemy_real`、`self_own_real`；
+  `q_fan`、`e_corridor`、`attack_move`、`q_cast`、`w_self`、`cone`、`reticle_invalid`、`palette`、`objectives`、`idle`；`element_fire|water|shock|chill|rot`、`reaction_fog`、`reaction_overload`、`icons`、`board`）；
+  `palette` 一张图并排比较本人六色（白与五元素）与同形预警，下方一行白色四种投送，再到阴影里拍一张白色一行与火 / 预警一对；
+  `_enemy_real` 把首帧抓到的预警按各自真实时长（`FMark::RunSeconds`，30 fps）重放到消失与释放：定步长截图时中继的播放时钟走墙钟，现场预警会快进闪烁，不能拿来看时序；
+  `self_own_real` 走真实按键（`PressSkill`），看自施范围在施法期间的保持与淡出；
+  ② 交付前门禁：`-Smoke`（固定 8 张：四种投送本人视角、他人视角的地面预警蓄力到 35%（裂纹）、指示亮着时被打死单位的起雾与活着单位的过载、技能栏裁切；总是 `-Review`，覆盖写入 `Artifacts/AimSmoke/` 与 `smoke.html`）；
+  ③ 给 PO 的完整视频：`-Video`（全部 30 fps 序列、8 s showcase 与 mp4，可配 `-Only`）。不带开关时是全部格的关键帧。
+  `-Smoke` 每次都与本机已接受的一组（`Artifacts/AimSmoke-Accepted`，`Scripts/AimSmokeCompare.py`）比较：超出两次同构建运行噪声的静帧判为变化、旁边出热力图并让本次失败；人看过确认是预期改动后用 `-AcceptSmoke` 接受。为让各次运行可比，探针固定热点为传染（不动视野与身体），并在截图期间不显示个人通知行（DEV 请求的“测试模式”提示）；过载爆发的粒子每次随机，探针在其旁写 `22_Reaction_Overload.mask.json`（爆发的屏幕框），比较时剔除该框，爆发是否出现由该格自身的层检查（`N_ExplosionAir`）把关。整帧均值看不出单个指示的色相或缺失，所以探针在每张投送关键帧旁写 `<名>.marks.json`（该帧每个指示的屏幕框，不含脚下站位圈；反应两格的爆发与雾每次随机，不写），`-AcceptSmoke` 一并接受；比较时在每个已接受的框内对比平均色的色相 / 饱和度 / 明度与边缘能量（`MARK_LIMITS`），指示数量、种类变了或框移动也算变化（同种指示按最近的框配对，扇形落点的顺序每次可能不同）。
+  `Verify.ps1` 在改到指示 / 反应 / 技能栏图标相关路径（`LocalVerification.py` 的 `AIM_LOOK`）时自动加跑 `-Smoke`；只改 `AimTargetMaterial.hlsl` 时先用 `Scripts/CheckAimShader.ps1`（Windows SDK 的 dxc 编 SM6，再用 fxc 按打包时 D3D11 / SM5 的编译器编一次，约 3 秒，不开编辑器）编译检查（fxc 曾在整条 pass 上栈溢出、拖垮打包烘焙；SM5 下描边内部的流纹因此不画，见 `AimTargetMaterial.hlsl` 的 `fringe`），
+  材质比源旧时重生成（`ImportAimDecal.ps1 -Target`），不做 C++ 构建。
+  ④ 帧开销：`-Perf [-Width 3840 -Height 2160]`（不限帧、关 vsync，固定镜头下各场景采样并各做一次 ProfileGPU，得出本 pass 自身的 GPU 时间）；改着色器时加 `-AimReference <参考材质包>`
+  （`ImportAimDecal.ps1 -Target -TargetName M_LDAimTarget_Ref -TargetHlsl <旧代码>` 生成），在关掉时域来源的暂停帧上逐像素对比新旧材质。
+  任一模式加 `-Rhi dx11` 跑 D3D11 / SM5 回退（只有 DX11 显卡的玩家走这条；2026-12-20 打包版实测：指示正常显示，pass 自身 GPU 时间约为 DX12 的 1.6 倍）。结果与方法见 `Artifacts/ux-candidates/aim-vfx-redesign/perf/README.md`。
+- **飞行物、目标与回馈的立体表现**（AAA 去白模，PO 2026-12-19）：普通飞行物不再是横躺的引擎圆柱，而是一颗 0.32 倍 `NS_Electric_Orb` 能量球；`ULDFlightTrailComponent` 的拖尾不再是一串实心球，
+  而是一条按原 `LDFlightTrail::Layout` 长度与粗细拉伸、向后流动的发光丝带（`SM_LDAimRibbon` + `M_LDAimWall` 丝带模式）；飞行物区域轮廓与扇形改由 `M_LDAimArt` 贴花（Cobalt 细环，扇形按半角裁剪）印出，
+  贴花不可用时才退回方块折线。出手时手部的实心小球（`Burst`）不再显示。空投预告的方柱换成天降光柱（`SM_LDAimCylinder` 半径 38 cm、高 900 cm，向下流动、向上淡出），
+  空投圈与决战 / 交章 / 闸门等地面圈换成 Cobalt 细环贴花加 60–70 cm 能量光墙；原方块弦线组件保留布局与可见性规则（规则与检查读取它们），只是不再渲染。
+  本地 3D 冲击特效可用时（`ULDImpactFxSubsystem` 存在且可渲染），升级的屏幕折线圈 / 光柱与普攻命中的放射折线不再绘制，由 Niagara 升级特效与命中火花承担。
+  技能飞行物（`NS_Perfect_Projectile1`）的 `Core_Light` 发射器在每个飞行物组件上关闭（`SetEmitterEnable`，不改资产）：它的点光半径是粒子半径的 500 倍，
+  出手头一两帧把整片路面洗白、只被墙影截断（E / 定向技能出手时的白色闪屏）；飞行物仍由核心网格、辉光、火花与烟呈现。
+- **本人技能单一颜色**（PO 2026-12-19「基础技能需要consistency，如果带元素属性则可以考虑变色」）：本人一个技能从长按瞄准（地面法阵、抛物线弧、光墙、双手聚能）、快按快印 / 自施瞬闪、
+  松键后的前摇地面预警与头顶吟唱条，到飞行中的落点法阵，全程只用 `LDHudNext::OwnSkillInk(元素)` 一种颜色：瞄准指示无元素为白色（`LDAimDecals.cpp` 的 `AimOwnWhite`；其余无元素部件仍为基础奥术青 `LDInk::AimPlain`），火橙红、水深蓝、电亮金、冰淡冰青、
+  腐毒绿；元素取该技能能力自带元素，否则取已装卡牌的主元素（`LDHUD::OwnSkillElement`，前摇与落点经权威 `ActionEntry` 与最近一次本人施法取同一元素），无元素时绝不出现阵营绿。
+  Cobalt 光晕 / 新星按同色选系：无元素、水、冰用蓝色 Seraph，火、电用金色 Radiant，只有腐用绿色 Dawn；双手聚能无元素与水冰用 Cobalt 青色闪光、火用红宝石闪光、电用 `NS_Electric_Orb`、
+  腐用毒刺。他人与野怪的危险预警（如扇形威胁）保持原威胁色，不受本人技能色影响。
+- **前摇聚能与出手脉冲**（`ULDHumanoidVisualComponent::UpdateWindup`）：前摇至少 0.2 s（`WindupGatherMinSeconds`）的公开施法在施法者脚下播 Cobalt VFX Starter 的 Niagara 光环，
+  按施法者技能的单一颜色选 Holy 光环（无元素 / 水 / 冰 `_Seraph`、火 / 电 `_Radiant`、腐 `_Dawn`；重招 0.85 倍，其余 0.6 倍），随前摇进度从 0.8 倍长到满并乘混战 `EffectScale`（下限 0.5）；出手、取消或被替换时
+  `Deactivate()` 让已有粒子自然消散，不硬切。短于 0.2 s 的即发施法（如 127 ms 自施 Q、150 ms 自施 W）在出手那一帧于脚下播一次同色系的 `NS_CVX_Holy_Holy_Nova_*`（
+  0.45 / 0.6 倍乘同一混战倍率）。该包是 Fab 标准许可，只放本机（`fab-cobalt-vfx-starter`）：这些系统不引用任何 Sound，包内音效不会播放（§0 第 4 条）；
+  缺失时不显示并记一次 `LD_WINDUP_FX_LOCAL_ONLY`。
+- **吟唱读条**（`LDHudNext::PaintCastBar` / `PaintCastRelease` / `PaintCastSnap`，本人头顶与别人头顶共用）：斜切双层金属暗框与四角 L 形卡扣、暗槽、元素 / 读条色三段渐变填充、
+  两条斜向扫光带（重招更快）、25/50/75% 暗刻线、顶部玻璃高光线与呼吸脉冲的亮前沿刀锋；墨色为施法读条色向主元素色偏 65%（`CastBarInk`）。重招按公开 `Commit` 标记判定（与别人头顶一致）；
+  本人读条从服务器的真实起手时刻（`FLDCombatCueFacts::ActingStartedAtMs`）起算、110 ms 以上就显示，读条显示中服务器确实释放了这次技能（`ReleasedAtMs` 变化且不是普攻）才白闪 0.24 s，
+  换命或离开世界清零；被冲刺取消时沿斜缝裂成两截旋转下坠，裂缝先白闪并飞出三颗火花。均为 Slate 手绘 UI（非世界特效）。
 - **钉墙火花与闷响**（Phase 2C，`ELDObservedBodyHitFx::WallPin*`，只发给看得见被钉身体的观察者 `ForEachBodyFxViewer`）：都播撞墙身体事件 `PlayerWallImpact`，
-  再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（挡人不挡视线的阻挡）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
-  材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf`）。未实机验证。
+  再按材质叠一层现有素材（`LDSliceVfx::WallPinLookOf`）：水泥墙 `DustRing` ×0.3 灰尘，栏杆（金属栏杆、铁栅、铁门、灯杆、篮架、集装箱、船）`LightningHit` ×0.3 火花，筑墙 / 书包 `DustRing` ×0.22 碎屑。
+  材质由被撞组件判定（`ULDCharacterMovementComponent::SurfaceOf` → `LDCombatSourceRules::WallSurfaceOf`）：书包阻挡体算筑墙；被撞组件或其 Actor 带 `LDSurface:Rail` / `LDSurface:Concrete` 标签时按标签；否则按静态网格名的整词（按 `_` 与小写转大写处切分）含 fence、rail、railing、guardrail、gate、iron、metal、steel、lamp、pole、hoop、container、ship、grille、grate、hydrant、car、sedan、van、truck、bus 算栏杆（碰撞盒取其 Actor 根网格的名字），其余（楼房、围墙、石头、地面、无网格的阻挡体积）算水泥墙。挡不挡视线与材质无关（L_Demo 的楼房不挡 LDVision 通道，视线靠地形高度）。未实机验证。
 - **免控霸体与抵抗火花**（P1-D，`ULDHumanoidVisualComponent::UpdateImmuneStance`，挂在 `UpdateStates` 的 Guards 循环之后）：身体处于「急眼了」守护期或 ST-01 预算免控期
   （公开 `CueFlags` 的 `ProtoAgencyGuard` / `ControlImmune`，本人读 `OwnProtoFlags`，`LDObservation::HoldsControlImmunity`）时，
   每 0.25 s 叠一层持续 0.5 s 的琥珀金 `bShell` 边光壳（`LDHitVfx::ImmuneLookOf`，复用 `BodyGlowMaterial`，两层交叠不留空档），脚下贴地一块 130 cm 的六边形重锚底座
@@ -165,6 +230,11 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   绝不画成别人会误读为加速垫或区域的地面绿圈。“向内收拢上升”的虚线运动需要改 `RingNext` 资产，当前只复用其静态虚线；`ULDHumanoidVisualComponent` 改用这个重载之前仍按旧外观绘制。
   本人的「重锤」小标、操作条青色电弧与瞄准预览金色刻线见[视野与界面手册](VISION_AND_UI.md)。表现参数在 `LDHitVfx`（`CardFxLookOf`、`CardAuraLookOf`、`CrossStroke*`）与 `LDHUD.cpp`（`HudQuickWitArc*`、`HudSweetTick*`）。
   `Scripts\CaptureDemoArt.ps1 -VfxProof cardlooks` 在演示图舞台身体上检查两种环出现、随身体移动、碎裂即消失与「×」4 s 后释放（只是表现探针，不是画面验收）。未实机验证画面。
+- **反弹窗口与反伤**（schema 51，2026-12 手感包，`ld.Feel.Legacy 1` 时两者都不画，与其他 `LDMechanicFeel` 表现一致）：
+  反弹窗口由公开 `CueFlags` / 本人 `OwnProtoFlags` 的 `ReflectWindow` 驱动，`ULDHumanoidVisualComponent` 与回春、补一脚同一套脚下循环（`LDHitVfx::CardAuraLookOf(ReflectWindow)`）：
+  碰瓷 / 打回去同色的冷白 `RingBand` 环带，半径 85 cm（比回春翠绿环宽），他人身上 ×0.75 亮度，窗口结束那一帧消失。
+  反伤回敬攻击者时（攻击者身上提交了 `bReflect` 命中且掉血或掉盾），服务器 `ALDCombatDirector::NoteThornReturn` 发 `ELDMechanicFx::ThornReturn`（`ALDGameMode::ShowBodyMechanicFx`，只发给看得见攻击者的观察者，持刺者本人按「推动者」得聚焦外观）：
+  攻击者胸口背离持刺者方向迸一簇锈红 `RamHit` 短条纹和一点 `CritBurst` 火花（不用 `ShardBurst`：它不吃染色，晶片散满半条街）、一声短促 `HitBasic`、身体短停；大小随回敬伤害占攻击者最大生命的千分比（`LDObservation::ThornStrengthOf`，约 8% 起满档），只有攻击者本人有镜头小抖。未实机验证画面。
 - **方向技能弹道的速度外观**（`FLDObservedProjectileView::FlightVisual` 第 2–3 位，服务器按整段弹速比该槽白板裸速与 `PRESENTATION.Flight*` 分档，`LDSkillCraft::FlightTierOf`）：
   只用现有资源参数化（`LDSliceVfx::FlightTierLookOf`，代理 `ALDObservedProjectileProxy::PresentFlightTier`）——重慢（低于 0.8×）飞行体横向加粗、沿途每 70 ms 在地面落一个小 `DustRing` 尘烟；标准（0.8×–1.25×）是原样的 `特效_方向技能_飞行`；
   破风（1.25× 起）飞行体变细、身后拖一段金色 `DashWake`；超音速（1.6× 起）更细、拖白金尾迹，出手处（从起点看见时）横向爆一圈 `DustRing` 烟环。

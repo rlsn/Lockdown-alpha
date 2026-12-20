@@ -83,8 +83,8 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
 // P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).
 // Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
-// 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..137,
-// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 214, 225, 235..237, 252, 254, 256..262, 269, 274..275,
+// 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..145,
+// 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 214, 225, 235..237, 252, 254, 256..262, 268..269, 274..275,
 // 282, 285, 292, 297, 299, 302, 306, 314, 316..317, 328, 330.
 enum class ELDDemoEffectOp : uint16
 {
@@ -92,7 +92,7 @@ enum class ELDDemoEffectOp : uint16
     Stun=21, EmpowerBasic=22, Thorns=24, TriggeredShield=31, DispelSlow=37, Knockback=40, Zone=50, ZoneSlow=52,
     ZoneDamage=54, Breach=70, Burn=71, ZoneBurn=77, GroundImpact=79,
     ContactTrap=81, Wet=90, Electrify=91, ChainBounce=92, ZoneWet=94,
-    BasicElement=101, IdleReadyAmp=103, KnockbackImpact=138, SkillLifesteal=146, ProjectilePierce=153,
+    BasicElement=101, IdleReadyAmp=103, SkillLifesteal=146, ProjectilePierce=153,
     HitHasteOther=156, SetupMark=157, ReactionHaste=158,
     Pull=164, MomentumGain=172, MomentumSteal=173,
     DashBack=176, SelfBuff=177,
@@ -109,7 +109,7 @@ enum class ELDDemoEffectOp : uint16
     BasicProjectile=243, ComboSweep=244, ComboCast=245, SpeedFactor=246, HitGrowth=247, ControlAmp=248, Reshape=249,
     ShieldSpend=250, RecentCastAmp=251, DashRam=253, Tally=255,
     BrainSpeed=263, SpellbladeEcho=264, HeavyMallet=265, ProjectileFlightAmp=266, EagleStance=267,
-    RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
+    SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
     IronHedgehog=273, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
     CraftCost=279, Heal=280,
     DeliveryAmp=281, BagBurst=283, CritHeal=284, ArmorToAd=286,

@@ -12,8 +12,7 @@ import sys
 import tempfile
 
 from DemoContent import (DATA, OUTPUT_PATHS, WORLD_OUTPUT, WORLD_CONTRACT,
-                         ROOT, ContentError, build_outputs, check_outputs, compile_content,
-                         require, verify_runtime_files)
+                         ROOT, ContentError, check_outputs, compile_content, require)
 
 
 def _windows_api():

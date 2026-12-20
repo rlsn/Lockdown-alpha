@@ -92,3 +92,30 @@ const LDActionMotion::FOwnMotion* LDActionMotion::OwnMotionOf(uint8 Delivery)
     for (const FOwnMotion& Motion : Motions) { if (Delivery != 0 && Motion.Delivery == Delivery) { return &Motion; } }
     return nullptr;
 }
+
+const LDActionMotion::FOwnMotion* LDActionMotion::ParagonMotionOf(uint8 Delivery)
+{
+    // Releases measured by Scripts/ImportParagonAnimations.py (hand_peak: the right hand's furthest reach from the chest);
+    // Dekker's throw peaks inside the skipped wind-in, so its release is read off the clip (the arm comes through ~.4 s).
+    static const FOwnMotion Motions[] = {
+        {uint8(uint8(ELDDemoTargetMode::Unit) + 1), TEXT("PG_Crunch_Ability_GutPunch"), 0.f, .31f, .7f, false},
+        {uint8(uint8(ELDDemoTargetMode::DirectionProjectile) + 1), TEXT("PG_Dekker_Ability_Q_V2"), 0.f, .4f, .9f, false},
+        {uint8(uint8(ELDDemoTargetMode::GroundPoint) + 1), TEXT("PG_Dekker_Ability_Q_V2"), 0.f, .4f, .9f, false},
+        {uint8(uint8(ELDDemoTargetMode::Self) + 1), TEXT("PG_Crunch_Cast"), 0.f, .14f, .7f, false},
+    };
+    for (const FOwnMotion& Motion : Motions) { if (Delivery != 0 && Motion.Delivery == Delivery) { return &Motion; } }
+    return nullptr;
+}
+
+const TCHAR* LDActionMotion::ParagonAimClipOf(uint8 Delivery)
+{
+    if (Delivery == 0) { return nullptr; }
+    // A ground landing raises the rift-targeting stance; everything else holds Dekker's aiming loop.
+    return Delivery == uint8(uint8(ELDDemoTargetMode::GroundPoint) + 1) ? TEXT("PG_Gideon_Cosmic_Rift_Targeting")
+        : TEXT("PG_Dekker_Ability_Q_V2_Targeting_Loop");
+}
+
+LDActionMotion::FBlend LDActionMotion::OwnBlendOf(bool bMoving)
+{
+    return bMoving ? FBlend{0.f, 1.f, 1.f} : FBlend{1.f, 0.f, 0.f};
+}

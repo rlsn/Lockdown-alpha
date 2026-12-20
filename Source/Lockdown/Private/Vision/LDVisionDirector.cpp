@@ -13,6 +13,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Region/LDMapRegistry.h"
 #include "Region/LDMapGeometry.h"
+#include "Art/LDArtCatalog.h"
 #include "World/LDCampDirector.h"
 #include "World/LDBreakableProp.h"
 #include "World/LDFieldEcology.h"
@@ -976,6 +977,24 @@ ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const F
             const FVector2D At = FMath::Lerp(FVector2D(From), FVector2D(To), T);
             const FVector Next = Step == Steps ? To + FVector(0, 0, SampleHeightCm)
                 : FVector(At, GroundAt(At, FMath::Lerp(From.Z, To.Z, T)) + SampleHeightCm);
+            // A flight meets a building's wall (PO 2026-12-20): a static part the camera fades (LDFadeable: the map's
+            // buildings and trees) that is not see-through (NoViewBlock: the trees) and not ground, met on the line at eye
+            // height. Sight and a targeted skill's reach keep ignoring buildings; only a flight stops at them.
+            if (bFlightEnds)
+            {
+                FCollisionQueryParams WallQuery(SCENE_QUERY_STAT(LDFlightBuildingWall), false);
+                FHitResult Wall;
+                for (int32 Retry = 0; Retry < 16
+                    && Native->LineTraceSingleByObjectType(Wall, Previous, Next, FCollisionObjectQueryParams(ECC_WorldStatic), WallQuery); ++Retry)
+                {
+                    UPrimitiveComponent* Part = Wall.GetComponent();
+                    if (Part && Part->ComponentHasTag(ULDArtCatalog::FadeableTag) && !LDSceneTags::NoViewBlock(*Part)
+                        && !LDSceneTags::NoCollision(*Part) && !IsGround(Part))
+                    { return ELDSightResult::Blocked; }
+                    if (!Part) { break; }
+                    WallQuery.AddIgnoredComponent(Part);
+                }
+            }
             FHitResult Hit;
             for (int32 Retry = 0; Retry < 16
                 && Native->LineTraceSingleByChannel(Hit, Previous, Next, ECC_GameTraceChannel2, Own.IsSet() ? *Own : Shared); ++Retry)
@@ -1476,6 +1495,9 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.Elements = Fact->Elements;
         View.FlightVisual = Fact->FlightVisual;
         View.bRecipe = Fact->bRecipe;
+        View.Creation = Fact->Creation;
+        View.HealthQ = Fact->HealthQ;
+        View.TimeQ = Fact->TimeQ;
         View.Cue = Fact->Cue;
         View.CueAgePlusOneMs = Fact->Cue != 0 ? Fact->CueAgePlusOneMs : 0;
         View.CueFromCm = Fact->Cue == 0 ? FVector::ZeroVector
@@ -2617,6 +2639,15 @@ bool ALDVisionDirector::RecordObservedDeath(const FLDGameplayWritePermit& Permit
             FLDObservedTerminationNotice Notice;
             Notice.MatchGeneration = ActiveMatch.Generation;
             Notice.Termination = Fact.Wire;
+            // The killing blow's reaction rides on the termination: the dead body is in no later frame.
+            const FLDBodyCombatState* Dying = Core->Combat ? Core->Combat->StateFor(VictimBody) : nullptr;
+            if (Dying && Dying->Cues.LastReaction != 0 && Dying->Cues.LastReactionAtMs > 0 && Dying->Cues.LastReactionAtMs <= OccurredAtMs
+                && OccurredAtMs - Dying->Cues.LastReactionAtMs < LDObservation::RecentReactionWindowMs)
+            {
+                Notice.Termination.RecentReaction = Dying->Cues.LastReaction;
+                Notice.Termination.RecentReactionElement = Dying->Cues.LastReactionElement;
+                Notice.Termination.RecentReactionAgeMs = uint16(OccurredAtMs - Dying->Cues.LastReactionAtMs);
+            }
             if (!Observer.Ledger.AllocateRevision(Notice.Revision, Error)) { return false; }
             Relay->ClientTermination(Notice);
         }

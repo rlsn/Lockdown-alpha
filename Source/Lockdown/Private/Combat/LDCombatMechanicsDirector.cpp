@@ -25,20 +25,7 @@ namespace LDCombatMechanicsDetail
     // One damage-carrying hit from a body to a target, with the body's current AD/AP as its source values.
     FLDCombatHit MakeHit(const FLDBodyCombatState& Source, const FLDCombatSourceRef& Ref, const FLDCombatBodyRef& Target,
         const FGuid& EffectId)
-    {
-        FLDCombatHit Hit;
-        Hit.HitId=FGuid::NewGuid();
-        Hit.EffectId=EffectId.IsValid() ? EffectId : FGuid::NewGuid();
-        Hit.Target=Target;
-        Hit.SourceBody={Source.Victim,Source.Identity};
-        Hit.SourceEntity=Source.Victim.EntityId;
-        Hit.CreditOwner=Source.Victim.Kind==ELDVictimKind::Contender ? Source.Victim.EntityId : FGuid();
-        Hit.Source=Ref;
-        Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.SourceADP2=Source.AttributeProjection.Final.ADP2;
-        Hit.SourceAPP2=Source.AttributeProjection.Final.APP2;
-        return Hit;
-    }
+    { return LDCombatSourceRules::AbilityHitOf(Source,Ref,Target,EffectId.IsValid() ? EffectId : FGuid::NewGuid()); }
 }
 
 ALDCharacter* ALDCombatDirector::ActorOf(const FLDBodyCombatState& Body) const
@@ -113,7 +100,6 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     // The grant joins the one shield; a grant after the previous shield ended starts a new one (an earlier rune's hold on
     // the shield ended with it; ApplyRune sets its own again).
     if (bFresh) { ++Body.ShieldPoolSerial; Body.RuneShieldUntilMs=0; }
-    Body.ShieldGrantedP2=Body.Resources.ShieldP2;
     Body.LastShieldGrantP2=AmountP2;
     ++Body.Resources.Revision;
     ++Body.StateRevision;
@@ -176,7 +162,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // Crowd protection: another body's pushes and pulls diminish in a shared window and miss a steady body.
     FLDDisplacementChain Displacement=Body.Displacement;
     bool bPushShortened=false;
-    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    if (Hit.SourceEntity!=Body.Victim.EntityId && !Hit.bKnockbackLeg)
     {
         // 扎马步: a body that cannot be moved takes no push or pull at all (no interruption either).
         if (DisplacementKeepBp(Body,NowMs)<=0)
@@ -261,7 +247,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     // 重装接盘 (Phase 2F): the push before and after the keep, when another body's push got through a stance.
     double HeavyFullCm=-1., HeavyKeptCm=0.;
-    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    if (Hit.SourceEntity!=Body.Victim.EntityId && !Hit.bKnockbackLeg)
     {
         const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         const double FullCm=PushCm;
@@ -269,7 +255,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs,Hit.SourceEntity); }
         else { HeavyFullCm=FullCm; HeavyKeptCm=PushCm; }
     }
-    if (Body.bOnEnemyIce)
+    if (Body.bOnEnemyIce && !Hit.bKnockbackLeg)
     {
         FLDGroundTerms Ground;
         if (!GroundTerms(Ground,Error)) { return false; }
@@ -341,8 +327,11 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
         Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs+PushMs});
     }
-    UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),
-        *Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0);
+    // cm: the push as its hit asked (after the displacement chain); moved_cm/move_ms: what the body is really sent (slide,
+    // passive keep and ice included); from/way: where it starts and along what.
+    UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK t=%lld victim=%s source=%s cm=%.0f ms=%lld pull=%d moved_cm=%.0f move_ms=%lld from=%s way=%s leg=%d"),
+        NowMs,*Body.Victim.EntityId.ToString(),*Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0,PushCm,PushMs,
+        *FootOf(Target).ToCompactString(),*FVector(Direction.X,Direction.Y,0.).GetSafeNormal().ToCompactString(),Hit.bKnockbackLeg ? 1 : 0);
     return true;
 }
 
@@ -511,7 +500,7 @@ void ALDCombatDirector::FillMechanicsTemplate(const FLDDemoAbilityValues& Values
 
 bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
     const FVector& OriginFoot, const FVector& TargetPoint, const FVector& ReleaseDirection, const FGuid& EffectId, uint64 Token,
-    TSharedPtr<FLDCombatCastLedger> CastLedger, FString& Error)
+    TSharedPtr<FLDCombatCastLedger> CastLedger, FString& Error, const FVector* FanOrigin)
 {
     using namespace LDCombatMechanicsDetail;
     ILDLifeAuthority* Mode=Authority();
@@ -530,9 +519,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     // caster's foot, so the line runs from the caster to it.
     if (const FLDDemoEffectDefinition* Line=FindOp(Values,ELDDemoEffectOp::LinkLine); Line && !bLandingDelivery)
     {
-        const bool bBeside=FindOp(Values,ELDDemoEffectOp::Bag) || FindOp(Values,ELDDemoEffectOp::ContactTrap)
-            || FindOp(Values,ELDDemoEffectOp::Zone) || FindOp(Values,ELDDemoEffectOp::Tape);
-        const bool bAtPoint=!bBeside && (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint || Terms.Target.Mode==ELDDemoTargetMode::Unit);
+        // The owner's aim preview reads the same rule (FLDCombatEntryView::bStakeAtFeet).
+        const bool bAtPoint=!LDCombatSourceRules::StakeAtCasterFoot(Terms.Target.Mode,Values);
         // A locked target's feet keep their own height (it may stand above or below its caster).
         const double SpotZ=Terms.Target.Mode==ELDDemoTargetMode::Unit ? TargetPoint.Z : OriginFoot.Z;
         const FVector Spot=bAtPoint ? FVector(TargetPoint.X,TargetPoint.Y,SpotZ) : OriginFoot;
@@ -576,6 +564,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
         Zone.Source=Source;
         Zone.bRecipe=bRecipe;
+        Zone.bFollowsWall=bRecipe && FindOp(Values,ELDDemoEffectOp::Bag)!=nullptr;
         // A ground point zone sits at the requested point (its height taken from the caster's foot); a dash leaves
         // its zone at the start foot and a self cast whose hits name a self area (a crafted skill's zone) around the caster's
         // release foot. The self area is part of the test: no fixed active leaves a zone from a self area, so fixed releases
@@ -658,8 +647,12 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         if (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint && !Zone.bAttach && CasterActor)
         {
             TArray<FVector> Landings;
-            GroundFanSpots(OriginFoot,Zone.CentreCm,FindOp(Values,ELDDemoEffectOp::ProjectileFan),Landings);
-            if (!LandFanSpots(*CasterActor,Landings,nullptr,Error)) { return false; }
+            // The fan opens by the throw against the release reach (U05 eagle stance included), as StartSkillDelivery's.
+            double FanReachCm=Cm(Terms.Target.RangeCm);
+            if (!CastRangeCm(Body,Terms.Target,FanReachCm,Error)) { return false; }
+            const FVector& FanFrom=FanOrigin ? *FanOrigin : OriginFoot;
+            GroundFanSpots(FanFrom,Zone.CentreCm,FindOp(Values,ELDDemoEffectOp::ProjectileFan),FanReachCm,Landings);
+            if (!LandFanSpots(*CasterActor,Landings,nullptr,Error,&FanFrom)) { return false; }
             for (int32 Landing=1; Landing<Landings.Num(); ++Landing)
             {
                 FLDCombatZone Fanned=Zone;

@@ -52,17 +52,28 @@ namespace LDObservation
     // 47 adds a camp unit's bRestDummy (Phase 2B 弹簧假人) after bPeddler.
     // 48 adds the Reconnecting cue flag (P4-B 脱战保护: a disconnected contender parked untargetable after its settlement window).
     // 49 adds an area's recipe mark (FLDObservedProjectileView::bRecipe, S3: a completed recipe laid it).
-    constexpr uint32 Schema = 49;
+    // 50 adds a creation's kind, health and life shares (FLDObservedProjectileView::Creation/HealthQ/TimeQ), a returning
+    // flight's bit (ReturningSkillFlight) and the forced push cue flag (Shoved).
+    // 51 widens the cue flags and the observer's own flags to 16 bits (the byte was full) and adds the ReflectWindow cue flag
+    // (reflect_stance, also own); a unit's high cue byte travels only when set (the event byte's HasHighCues bit).
+    constexpr uint32 Schema = 51;
     constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
     constexpr double SkillFlightEntryAgeSeconds = .05;
-    enum EFlightVisual : uint8 { ExtendedSkillFlight = 1, OngoingSkillFlight = 2 };
+    // ReturningSkillFlight (bit 4): the flight is on its way back (projectile_return) and wears the return look.
+    enum EFlightVisual : uint8 { ExtendedSkillFlight = 1, OngoingSkillFlight = 2, ReturningSkillFlight = 16 };
     // FlightVisual bits 2-3: the flight's look by its speed over its slot's blank (LDSkillCraft::EFlightTier: 0 standard,
     // 1 heavy, 2 fast, 3 supersonic).
     constexpr uint8 FlightTierShift = 2;
     constexpr uint8 FlightTierMask = 3 << FlightTierShift;
-    constexpr uint8 FlightVisualMask = ExtendedSkillFlight | OngoingSkillFlight | FlightTierMask;
+    constexpr uint8 FlightVisualMask = ExtendedSkillFlight | OngoingSkillFlight | FlightTierMask | ReturningSkillFlight;
+    // FLDObservedProjectileView::Creation: what a bag or a line look stands for (a wall, a board, a stake; a tape, a link
+    // line). Presentation only: a board and a stake never block a body (the authority's blockers ignore pawns for them).
+    enum ECreationKind : uint8 { CreationPlain = 0, CreationBoard = 1, CreationStake = 2, CreationTape = 3, CreationLinkLine = 4 };
+    constexpr uint8 MaxCreationKind = CreationLinkLine;
+    // A creation's health and life left as shares of 255 (0 = none shown).
+    constexpr uint8 CreationShareFull = 255;
     constexpr uint8 FlightTierOf(uint8 FlightVisual) { return uint8((FlightVisual & FlightTierMask) >> FlightTierShift); }
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
@@ -135,15 +146,20 @@ namespace LDObservation
     // contender only), ChaseRing while 补一脚's chase mark is open (any body kind). Both also own.
     // P4-B Reconnecting: a disconnected contender parked after its settlement window (untargetable, undamageable, out of
     // every crowd and objective); the public overhead 重连中. A contender only, never own (the owner is the one offline).
-    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8, MendAura = 16, ChaseRing = 32,
-        Reconnecting = 64 };
-    constexpr uint8 CardAuraMask = MendAura | ChaseRing;
-    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask | Reconnecting;
+    // Shoved: another body's forced push (a guard burst, a shove, a fling, a tether drag; no control and no knockback row) moves
+    // this body now, so it is shown pushed, never dashing. Presentation only.
+    // ReflectWindow (schema 51): the body's reflect_stance window is open (FLDBodyCombatState::ReflectUntilMs), so enemy flights
+    // reaching it turn back. Any body kind (it changes how others play against it); also own.
+    enum ECueFlags : uint16 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8, MendAura = 16, ChaseRing = 32,
+        Reconnecting = 64, Shoved = 128, ReflectWindow = 256 };
+    constexpr uint16 CardAuraMask = MendAura | ChaseRing;
+    constexpr uint16 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask | Reconnecting | Shoved
+        | ReflectWindow;
     // The bits FLDWorldView::OwnProtoFlags may carry about the observer's own body.
-    constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask;
+    constexpr uint16 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady | CardAuraMask | Shoved | ReflectWindow;
     // P1-D 免控霸体: a body whose new hard controls do not take hold now (the C-10 prototype's 急眼了 guard or the ST-01 budget
     // immunity), from its cue flags or the observer's own flags. Presentation reads it; no new wire bit.
-    constexpr bool HoldsControlImmunity(uint8 CueFlags) { return (CueFlags & (ProtoAgencyGuard | ControlImmune)) != 0; }
+    constexpr bool HoldsControlImmunity(uint16 CueFlags) { return (CueFlags & (ProtoAgencyGuard | ControlImmune)) != 0; }
     // The public elements of one skill or cast in a byte: its main element (ELDDemoElement 1..5, 0 = none) in bits 0..2 and
     // every other element it carries at bit 2 + element. Never the cards that bring them (LDCastLook::ElementsOf).
     inline uint8 MainElementOf(uint8 Packed) { return Packed & 7; }
@@ -168,6 +184,27 @@ UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpa
     CardRapidFire, CardHpLead, CardRefreshMark, CardQuickWit,
     // 补一脚's chase ring spent by the follow-up it waited for.
     CardJuggleBreak };
+// Mechanic presentation events (LDMechanicFeel, ALDPlayerController::ClientMechanicFx): where a push, a flight or a creation
+// did something worth seeing. Presentation only; never a rule, never sent for what the observer cannot see.
+// WallSlam / WallBump: a pushed body met a wall at the contact (Other = the push's way, Elements = ELDWallSurface, Strength =
+// what the push had left / 4 cm). BodyCrash: two bodies met (Strength the same). FlightBounce: a flight turned off terrain
+// (Other = its way out). FlightReflect: a board or stance sent a flight back. FlightReturn: a returning flight turned home.
+// ChainHop: a chain hop between two bodies (At -> Other, Elements its payload's). BodyTurned: a board or stance turned a body.
+// ThornReturn: thorns (反伤) dealt a direct hit's share back to its attacker, on the attacker's body (At = its chest, Other = the
+// thorn holder's, Strength = LDObservation::ThornStrengthOf the returned damage).
+UENUM() enum class ELDMechanicFx : uint8 { WallSlam, WallBump, BodyCrash, FlightBounce, FlightReflect, FlightReturn, ChainHop, BodyTurned,
+    ThornReturn };
+namespace LDObservation
+{
+    // ELDMechanicFx::ThornReturn's Strength: the returned damage in per mille of the attacker's maximum HP, 1..255 (a quarter
+    // of its health or more is 255). Presentation only.
+    inline uint8 ThornStrengthOf(int64 DamageP2, int64 MaxHpP2)
+    {
+        if (DamageP2 <= 0 || MaxHpP2 <= 0) { return 1; }
+        const int64 PerMille = DamageP2 >= MAX_int64 / 1000 ? 255 : DamageP2 * 1000 / MaxHpP2;
+        return uint8(FMath::Clamp<int64>(PerMille, 1, 255));
+    }
+}
 // Declared before the wire projectile record that carries it; Combat maps each projectile source to one look.
 UENUM() enum class ELDObservedProjectileLook : uint8
 {
@@ -299,7 +336,7 @@ struct FLDObservedUnitView
     // The element that set that reaction off (ELDCombatElement 1..6); 0 with no reaction.
     UPROPERTY() uint8 RecentReactionElement = 0;
     // LDObservation::ECueFlags.
-    UPROPERTY() uint8 CueFlags = 0;
+    UPROPERTY() uint16 CueFlags = 0;
     // LDObservation::EBodyEvent and 1 + its age; 0 = none within the window.
     UPROPERTY() uint8 EventCue = 0;
     UPROPERTY() uint16 EventCueAgePlusOneMs = 0;
@@ -335,6 +372,11 @@ struct FLDObservedUnitTermination
     UPROPERTY() uint32 TerminationSequence = 0;
     UPROPERTY() int64 OccurredAtServerMs = 0; // display/archive only
     UPROPERTY() ELDObservedTerminationKind Kind = ELDObservedTerminationKind::ObservedDeath;
+    // The killing blow's reaction (ELDCombatReaction, 0 = none) with its incoming element and its age at the death: the dead
+    // body leaves no further frame, so the falling copy shows it from here.
+    UPROPERTY() uint8 RecentReaction = 0;
+    UPROPERTY() uint8 RecentReactionElement = 0;
+    UPROPERTY() uint16 RecentReactionAgeMs = 0;
 };
 
 // One visible flight or placed skill effect. Only public geometry/look, never its caster, rank, cooldown or target.
@@ -361,6 +403,11 @@ struct FLDObservedProjectileView
     UPROPERTY() uint8 Cue = 0;
     UPROPERTY() uint16 CueAgePlusOneMs = 0;
     UPROPERTY() FVector_NetQuantize10 CueFromCm = FVector::ZeroVector;
+    // Bag, BagWall and CordonTape only (schema 50): LDObservation::ECreationKind, and the health and life left as shares of
+    // CreationShareFull (0 when it has none to show).
+    UPROPERTY() uint8 Creation = 0;
+    UPROPERTY() uint8 HealthQ = 0;
+    UPROPERTY() uint8 TimeQ = 0;
 };
 
 // Spec §8.3/§14: one public ground state in sight: its kind (ELDGroundStateKind 1..6), footprint, owner's seat and remaining
@@ -436,7 +483,7 @@ struct LOCKDOWN_API FLDWorldView
     UPROPERTY() TArray<FName> WitnessedEmptyCamps;
     UPROPERTY() TArray<FLDObservedIncomingLock> IncomingLocks;
     // The observer's own LDObservation::OwnFlagsMask bits: the C-10 prototype guard, control immunity, push steadiness.
-    UPROPERTY() uint8 OwnProtoFlags = 0;
+    UPROPERTY() uint16 OwnProtoFlags = 0;
     UPROPERTY() uint8 OwnRuneFlags = 0;
     // Not on the wire: the bytes this view took when a connection delivered it; 0 for a view built or delivered locally.
     int32 ReceivedWireBytes = 0;
@@ -505,7 +552,7 @@ struct FLDObservedPublicFacts
     int64 LastReactionAtMs = 0;
     uint8 LastReactionElement = 0;
     // LDObservation::ECueFlags of this body now.
-    uint8 CueFlags = 0;
+    uint16 CueFlags = 0;
     // The last LDObservation::EBodyEvent within RecentHitWindowMs, and when.
     uint8 EventCue = 0;
     int64 EventCueAtMs = 0;
@@ -550,6 +597,9 @@ struct FLDObservedProjectileFact
     uint8 Cue = 0;
     uint16 CueAgePlusOneMs = 0;
     FVector CueFromCm = FVector::ZeroVector;
+    uint8 Creation = 0;
+    uint8 HealthQ = 0;
+    uint8 TimeQ = 0;
 };
 
 USTRUCT()
@@ -586,6 +636,13 @@ namespace LDObservation
     {
         return Look == ELDObservedProjectileLook::AreaFire || Look == ELDObservedProjectileLook::AreaWater
             || Look == ELDObservedProjectileLook::AreaMagic || Look == ELDObservedProjectileLook::AreaPlain;
+    }
+
+    // The looks that carry a creation's kind, health and life (schema 50).
+    constexpr bool IsCreationLook(ELDObservedProjectileLook Look)
+    {
+        return Look == ELDObservedProjectileLook::Bag || Look == ELDObservedProjectileLook::BagWall
+            || Look == ELDObservedProjectileLook::CordonTape;
     }
 
     LOCKDOWN_API bool DecodeCoverageRuns(TConstArrayView<uint8> Runs, TArray<uint8>& Bits);

@@ -71,6 +71,10 @@ bool LDHUD::FReadModelGate::ShouldRebuild(const FReadModelKey& Key) const
 {
     return !bHas||bLive||bSettle||Key.Clock!=Last.Clock||!Key.SameInputs(Last);
 }
+bool LDHUD::FReadModelGate::OnlyLive(const FReadModelKey& Key) const
+{
+    return bHas&&bLive&&!bSettle&&Key.Clock==Last.Clock&&Key.SameInputs(Last);
+}
 void LDHUD::FReadModelGate::Rebuilt(const FReadModelKey& Key,bool bBuiltLive)
 {
     // A clock tick alone moves no layout; any other change is built once more after Slate laid out this build.
@@ -821,10 +825,10 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
         if(In.OwnCommission)
         {
             const FLDCommissionView& Own=*In.OwnCommission;
-            TArray<FName> Camps;int32 MidDone=0,Void=0,MidCount=0,MidVoid=0;bool bEliteVoid=false;FGuid EliteBy,MidBy;
+            int32 Void=0,MidCount=0,MidVoid=0;bool bEliteVoid=false;FGuid EliteBy,MidBy;
             for(const FLDCommissionCampView& Camp:Own.Camps)
             {
-                Camps.Add(Camp.CampId);MidDone+=!Camp.bElite&&Camp.bDone?1:0;Void+=Camp.bVoid?1:0;
+                Void+=Camp.bVoid?1:0;
                 if(Camp.bElite){bEliteVoid|=Camp.bVoid;}else{++MidCount;MidVoid+=Camp.bVoid?1:0;}
                 if(Camp.bVoid&&Camp.VoidedBy.IsValid()){(Camp.bElite?EliteBy:MidBy)=Camp.VoidedBy;}
             }
@@ -861,7 +865,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 else if(Own.Phase==ELDCommissionPhase::Open&&Void>CommissionVoid)
                 {Prompts.Add(bEliteJustLost||bMidVoid?LDTerms::CommissionLost(bEliteVoid,bMidVoid,LostBy):LDTerms::CommissionMidStolen(LostBy));}
             }
-            CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
+            CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
         OvertimeDaily=Public.Daily.SecondaryActive;
@@ -2001,7 +2005,6 @@ LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 
             View.Rows.Add(HudDamageEntry(SourceName,Line.DamageP2));
             FDamageShareRow& Share=View.Shares.AddDefaulted_GetRef();
             Share.Name=SourceName;
-            Share.ValueText=FString::Printf(TEXT("%lld"),HudWholePoints(Line.DamageP2,true));
             Share.Share=AllP2>0?float(FMath::Clamp(double(Line.DamageP2)/double(AllP2),0.,1.)):0.f;
             Share.PercentText=FString::Printf(TEXT("%.0f%%"),Share.Share*100.f);
             Share.Glyph=IconGlyph(SourceName);
@@ -2036,7 +2039,6 @@ LDHUD::FDamageListView HudDamageShares(const TArray<FLDDamageLine>& Lines,int64 
         View.Rows.Add(HudDamageEntry(TEXT("其他"),RestP2));
         FDamageShareRow& Share=View.Shares.AddDefaulted_GetRef();
         Share.Name=TEXT("其他");
-        Share.ValueText=FString::Printf(TEXT("%lld"),HudWholePoints(RestP2,true));
         Share.Share=AllP2>0?float(FMath::Clamp(double(RestP2)/double(AllP2),0.,1.)):0.f;
         Share.PercentText=FString::Printf(TEXT("%.0f%%"),Share.Share*100.f);
         Share.Glyph=TEXT("其");
@@ -2257,8 +2259,9 @@ LDHUD::FSlotFaceLayout LDHUD::SlotFaceLayout(float FaceSide,float Rule)
     Layout.Cost=FBox2D(FVector2D(Side-SlotCostW,Side-SlotCostH),FVector2D(Side,Side));
     Layout.Centre=FBox2D(FVector2D(SlotInsetPx,SlotInsetPx+SlotBadgePx+SlotZoneGap),
         FVector2D(Side-SlotInsetPx,FMath::Min(Side-SlotInsetPx-SlotBadgePx,Side-SlotCostH)-SlotZoneGap));
-    const double Above=double(Rule)+SlotRefusalCapsuleGap;
-    Layout.Refusal=FBox2D(FVector2D(Side*.5-SlotRefusalCapsuleW*.5,-Above-SlotRefusalCapsuleH),FVector2D(Side*.5+SlotRefusalCapsuleW*.5,-Above));
+    const double Above=double(Rule)+DashCancelCapsuleGap;
+    Layout.DashCancelCapsule=FBox2D(FVector2D(Side*.5-DashCancelCapsuleW*.5,-Above-DashCancelCapsuleH),
+        FVector2D(Side*.5+DashCancelCapsuleW*.5,-Above));
     return Layout;
 }
 
@@ -2386,7 +2389,7 @@ TArray<LDHUD::FObservedCard::FStatusChip> LDHUD::KeyStatusChips(const FObservedC
         const bool bProtection=Chip.StatusId==uint8(ELDDemoStatusId::Braced)||Chip.StatusId==uint8(ELDDemoStatusId::RespawnProtection);
         (bProtection?Key:Rest).Add(Chip);
     }
-    const auto Cue=[&Key,&Card](uint8 Flag,const TCHAR* Name,const TCHAR* Glyph)
+    const auto Cue=[&Key,&Card](uint16 Flag,const TCHAR* Name,const TCHAR* Glyph)
     {
         if((Card.CueFlags&Flag)==0){return;}
         FChip& Chip=Key.AddDefaulted_GetRef();
@@ -2707,8 +2710,8 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return TEXT("受到伤害时（内置冷却 ")+HudSeconds(Effect.IntervalMs)+TEXT("）获得")
             +LDTerms::Shield+TEXT(" ")+HudScaling(Effect)+TEXT("，持续 ")+HudSeconds(Effect.DurationMs);
     case ELDDemoEffectOp::ContactTrap:
-        return TEXT("地雷：触发半径 ")+HudRationalMeters(Effect.DistanceCm)+TEXT(" 米 · 爆炸半径 ")
-            +HudRationalMeters(Effect.RadiusCm)+TEXT(" 米 · 爆炸延迟 ")+HudSeconds(Effect.DelayMs)+TEXT(" · 伤害为技能载荷的 ")
+        return TEXT("弹簧陷阱：踩中半径 ")+HudRationalMeters(Effect.DistanceCm)+TEXT(" 米 · 弹起后 ")+HudSeconds(Effect.DelayMs)
+            +TEXT(" 把半径 ")+HudRationalMeters(Effect.RadiusCm)+TEXT(" 米内的人朝设定方向弹飞 · 命中为技能载荷的 ")
             +HudPercent(Effect.SecondaryRatioBp)+TEXT(" · 存在 ")+HudSeconds(Effect.DurationMs);
     case ELDDemoEffectOp::ShieldStore:
         return TEXT("额外结算：破盾 ")+HudPercent(Effect.RatioBp)+TEXT(" · 到期 ")+HudPercent(Effect.SecondaryRatioBp)
@@ -2719,7 +2722,7 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return FString::Printf(TEXT("摆件结束时，对最多 %d 个敌人结算技能载荷的 %s，范围 %s 米"),
             Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm));
     case ELDDemoEffectOp::Demolish:
-        return TEXT("引爆敌我的墙、书包和布好的地雷，只炸敌人。敌方区域直接消失，这次刚放的摆件不引爆。");
+        return TEXT("范围里敌我的墙、桩和布好的地雷都当场引爆，只炸敌人；飞行物只引爆撞上的敌方墙和桩。敌方区域直接消失，这次刚放的摆件不引爆。");
     case ELDDemoEffectOp::AllIn:
         return TEXT("技能载荷倍率 = min（实际付出的劲 ÷ 技能劲耗，上限 ")+HudPercent(Effect.MultiplierBp)
             +TEXT("）；用生命付（血契）或劲不够走脑力「分期」时不生效");
@@ -3043,9 +3046,9 @@ LDHUD::FStatRowView LDHUD::StatRow(const FLDDemoStatDefinition& Stat,int32 Point
     Row.Glyph=IconGlyph(Row.Name);
     Row.IconId=ContentIconId(Content,Stat.Id);
     const FLDDemoDisplayDefinition* Display=Content?Content->FindDisplay(Stat.Id):nullptr;
-    if(!Display){Row.PerPoint=Row.PerPointRich=TEXT("内容目录中找不到该属性");return Row;}
+    if(!Display){Row.PerPoint=TEXT("内容目录中找不到该属性");return Row;}
     const FCardText Text=StatCardText(Display->DescriptionText,Stat);
-    Row.PerPoint=Text.Plain;Row.PerPointRich=Text.Rich;
+    Row.PerPoint=Text.Plain;
     Row.bKnown=Text.bComplete;
     return Row;
 }
@@ -3699,11 +3702,6 @@ LDHUD::EStorageColumn LDHUD::BoardColumn(int32 Position)
         EStorageColumn::SlotE,EStorageColumn::Dash,EStorageColumn::Body};
     return Order[FMath::Clamp(Position,0,StorageColumnCount-1)];
 }
-int32 LDHUD::BoardPosition(EStorageColumn Column)
-{
-    for(int32 Position=0;Position<StorageColumnCount;++Position){if(BoardColumn(Position)==Column){return Position;}}
-    return 0;
-}
 FString LDHUD::ColumnLabel(EStorageColumn Column)
 {
     switch(Column)
@@ -3879,26 +3877,6 @@ TArray<LDHUD::FCardDrop> LDHUD::ColumnReplaceDrops(FName Key,EStorageColumn Colu
         Drop.Host=CardKey(Replaced.DefinitionId,Replaced.Serial);
         Drop.Replacing=Drop.Host;
         Out.Add(MoveTemp(Drop));
-    }
-    return Out;
-}
-LDHUD::FCardConnections LDHUD::CardConnections(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
-{
-    FCardConnections Out;
-    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Key);
-    if(!Definition||!Content||Definition->VocabMask==0){return Out;}
-    const FName Self=CardDefinition(Key);
-    for(const FLDActiveSlotView& Active:Progression.Actives)
-    {
-        const FString Id=Active.DefinitionId.ToString();
-        const FLDDemoAbilityDefinition* Ability=Content->FindAbility(Id);
-        if(Ability&&(Ability->VocabMask&Definition->VocabMask)!=0){Out.Actives.AddUnique(Active.DefinitionId);}
-    }
-    for(const FLDCardInstanceView& Owned:Progression.Cards)
-    {
-        if(Owned.DefinitionId==Self){continue;}
-        const FLDDemoCardDefinition* Other=CardDefinitionOf(Content,Owned.DefinitionId);
-        if(Other&&(Other->VocabMask&Definition->VocabMask)!=0){Out.Cards.AddUnique(Owned.DefinitionId);}
     }
     return Out;
 }
@@ -4306,6 +4284,15 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
     if(LDUIIcons::IsPendingArt(Out.BaseIconId)){Out.BaseIconId=DeliveryPlaceholderIcon(Crafted->Target.Mode);}
     return Out;
+}
+uint8 LDHUD::OwnSkillElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId)
+{
+    if(!Content||DefinitionId.IsNone()){return 0;}
+    if(const FLDDemoAbilityDefinition* Ability=Content->FindAbility(DefinitionId.ToString());Ability&&Ability->Element!=ELDDemoSkillElement::None)
+    {return uint8(Ability->Element);}
+    if(!Progression||!Progression->bValid){return 0;}
+    const FInstalledBuild Held=InstalledBuild(*Progression,DefinitionId,Content);
+    return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Held.Definitions)));
 }
 FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
 {
@@ -5328,9 +5315,12 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::ContactTrap:
             // One mine per copy, each with one copy's life.
-            Out.Lines.Add(FString::Printf(TEXT("地雷：%lld 颗 · 触发半径 %s 米 · 爆炸半径 %s 米 · 延迟 %s · 伤害为技能载荷的 %s · 每颗存在 %s"),
-                int64(FMath::Max<int64>(N,1)),*HudRationalMeters(Effect.DistanceCm),*HudRationalMeters(Effect.RadiusCm),*HudSeconds(Effect.DelayMs),
+            Out.Lines.Add(FString::Printf(TEXT("弹簧陷阱：%lld 个 · 踩中半径 %s 米 · 弹起延迟 %s · 弹飞半径 %s 米内的人 %s 米（%s 内，走正常击退） · 命中为技能载荷的 %s · 每个存在 %s"),
+                int64(FMath::Max<int64>(N,1)),*HudRationalMeters(Effect.DistanceCm),*HudSeconds(Effect.DelayMs),*HudRationalMeters(Effect.RadiusCm),
+                *HudRationalMeters(Content->Parameters.Grammar.TrapLaunchCm),*HudSeconds(Content->Parameters.Grammar.TrapLaunchMs),
                 *HudPercent(Effect.SecondaryRatioBp),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("按住拖动定弹飞方向，不拖就顺着扔出的方向 · 再放不会引爆旧的，同一招每份最多留 %d 个，超出时最早的消失"),
+                FMath::Max(Content->Parameters.Grammar.CreationLiveCap,1)));
             break;
         case ELDDemoEffectOp::ShieldStore:
         {
@@ -5348,7 +5338,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 N*Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm)));
             break;
         case ELDDemoEffectOp::Demolish:
-            Out.Lines.Add(TEXT("打中墙、书包或布好的地雷就能引爆，不管是谁放的。爆炸只伤敌人，还会带上这招的全部效果。"));
+            Out.Lines.Add(TEXT("范围里的墙、桩和布好的地雷，不管是谁放的都当场引爆。爆炸只伤敌人，还会带上这招的全部效果。"));
+            Out.Lines.Add(TEXT("飞行物一路上只引爆撞上的敌方墙和桩，引不了地雷，也拆不了你自己的墙。"));
             Out.Lines.Add(TEXT("敌人铺的区域会直接消失，不会爆炸。这次出手刚放下的摆件不会被一起引爆。"));
             break;
         case ELDDemoEffectOp::AllIn:
@@ -5648,14 +5639,24 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             const FLDDemoEffectDefinition* AuthoredBag=Definition->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
                 {return Row.GetOp()==ELDDemoEffectOp::Bag;});
             const FLDDemoEffectDefinition& Wall=AuthoredBag?*AuthoredBag:Effect;
-            Out.Lines.Add(FString::Printf(TEXT("立墙：存在 %s · 生命 %s + 每级 %s%s · 长 %s · 厚 %s · 炸开半径 %s · 最多 %d 个"),
+            // The blocker as PlaceBag shapes it: the run plus the half-thickness at each end, twice the half-thickness across.
+            // Walls are not counted: each stands for its own life (PlaceBag).
+            const double ThickCm=2.*Effect.DistanceCm.ToDouble();
+            Out.Lines.Add(FString::Printf(TEXT("立墙：存在 %s · 生命 %s + 每级 %s + %s %s%s · 长 %s 米 · 厚 %s 米 · 炸开半径 %s"),
                 *HudSeconds(N*Effect.DurationMs),*HudPoints(N*Wall.BaseP2),*HudPoints(N*Wall.LimitP2),
+                *HudPercent(FMath::Min<int64>(N*Wall.MaxHPRatioBp,10000)),*LDTerms::MaxHealth(),
                 *(Wall.RatioBp>0?FString::Printf(TEXT("，再 ×%s"),*Times(Wall.RatioBp)):FString()),
-                *Meters(Effect.ExtraDistanceCm,1),*Meters(Effect.DistanceCm,1),*Meters(Effect.RadiusCm,1),Effect.Count));
+                *HudMeters(Effect.ExtraDistanceCm.ToDouble()+ThickCm),*HudMeters(ThickCm),*Meters(Effect.RadiusCm,1)));
+            if(Effect.ExtraDistanceCm.Numerator>0)
+            {
+                Out.Lines.Add(FString::Printf(TEXT("墙升起 %s，站在墙线上的人被挤到近的一侧 · 立好后挡住所有飞行物（自己的也挡）和墙后的范围伤害 · 近战普攻和冲刺能打墙（冲刺一下 %s 攻击力） · 同一招每份最多 %d 面，多立时最早的沉下"),
+                    *HudSeconds(Content->Parameters.Grammar.WallRiseMs),*HudPercent(Content->Parameters.Grammar.DashWallStrikeADRatioBp),
+                    FMath::Max(Content->Parameters.Grammar.CreationLiveCap,1)));
+            }
             break;
         }
         case ELDDemoEffectOp::ChainBounce:
-            Out.Lines.Add(FString::Printf(TEXT("跳向附近敌人：%lld 跳 · 每跳保留 %s · 搜索 %s · 每跳间隔 %s"),N*int64(Effect.Count),
+            Out.Lines.Add(FString::Printf(TEXT("跳向附近敌人：%lld 跳 · 每跳伤害是上一跳的 %s · 搜索 %s · 每跳间隔 %s"),N*int64(Effect.Count),
                 *HudPercent(Effect.RatioBp),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.IntervalMs)));
             break;
         case ELDDemoEffectOp::ProjectilePierce:
@@ -5665,12 +5666,13 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("飞行物分成 %d 个，扇面 %s° · 每多一份再 +%d 个 · 每个都带完整效果"),Effect.Count,
                 *HudRational(Effect.AngleDegrees),Effect.BasicCount));
             break;
-        case ELDDemoEffectOp::WallBounce: Out.Lines.Add(FString::Printf(TEXT("飞行物撞墙反弹 %lld 次"),N*int64(Effect.Count)));break;
+        case ELDDemoEffectOp::WallBounce: Out.Lines.Add(FString::Printf(TEXT("飞行物撞上地形、地图边缘或任何人立的墙反弹 %lld 次"),N*int64(Effect.Count)));break;
         case ELDDemoEffectOp::PushRebound:
             Out.Lines.Add(FString::Printf(TEXT("被推的敌人撞墙弹回，保留剩余推距的 %s，最多 %lld 次"),*HudPercent(Effect.RatioBp),N*int64(Effect.Count)));
             break;
         case ELDDemoEffectOp::PushTransfer:
-            Out.Lines.Add(FString::Printf(TEXT("被推的敌人撞到别人：把剩余推距的 %s 传给对方"),*HudPercent(FMath::Min<int64>(N*Effect.RatioBp,10000))));
+            Out.Lines.Add(FString::Printf(TEXT("被推的敌人撞到别人：把剩余推距的 %s 传给对方（不装也会传 %s）"),*HudPercent(FMath::Min<int64>(N*Effect.RatioBp,10000)),
+                *HudPercent(Content->Parameters.Grammar.BodyCarryBp)));
             break;
         case ELDDemoEffectOp::SlideOn: Out.Lines.Add(FString::Printf(TEXT("被推或被拉的敌人之后再滑 %s"),*Meters([&Effect,N]{FLDDemoRational Long=Effect.DistanceCm;Long.Numerator*=N;return Long;}(),1)));break;
         case ELDDemoEffectOp::Flight:
@@ -5785,13 +5787,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *Meters(Effect.DistanceCm,1),*Meters(Effect.RadiusCm,1)));
             break;
         case ELDDemoEffectOp::Tape:
-            Out.Lines.Add(FString::Printf(TEXT("封条长 %s · 存在 %s · 敌人跨过：%s %s，%s %s %s（每条一次）"),*Meters([&Effect,N]{FLDDemoRational Long=Effect.DistanceCm;Long.Numerator*=N;return Long;}(),1),
+            Out.Lines.Add(FString::Printf(TEXT("封条长 %s · 存在 %s · 敌人跨过：吃这招的完整效果，另%s %s，%s %s %s（每人每条一次）"),*Meters([&Effect,N]{FLDDemoRational Long=Effect.DistanceCm;Long.Numerator*=N;return Long;}(),1),
                 *HudSeconds(Effect.DurationMs),LDTerms::Stun,*HudSeconds(Effect.SecondaryDurationMs),LDTerms::Slow,*HudPercent(Effect.RatioBp),
                 *HudSeconds(Effect.ExtraDurationMs)));
             break;
         case ELDDemoEffectOp::EscortBag:
-            Out.Lines.Add(FString::Printf(TEXT("身后 %s 跟 %lld 块小墙：生命 %s · 半径 %s · 持续 %s，挡飞行物"),*Meters(Effect.DistanceCm,1),N,
-                *HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("%lld 块板立在你面前 %s 处（并排，按住拖动定板面朝向）：每块生命 %s · 宽 %s · 持续 %s"),N,*Meters(Effect.DistanceCm,1),
+                *HudPoints(Effect.BaseP2),*Meters([&Effect]{FLDDemoRational Wide=Effect.RadiusCm;Wide.Numerator*=2;return Wide;}(),1),
+                *HudSeconds(N*Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("敌方飞行物碰到板按板面角度弹开，改归你，伤害留 %s · 同一飞行物最多被反弹 %d 次，之后板挡下它并掉血 · 被击退撞上板的人也按板面弹开"),
+                *HudPercent(ALDCombatDirector::ReflectKeepBp),ALDCombatDirector::MaxFlightReflections));
             break;
         case ELDDemoEffectOp::Flop:
             Out.Lines.Add(FString::Printf(TEXT("%s内下一次被技能或冲刺打中、被推：免掉，回 %s %s，%s内的出手者%s %s"),*HudSeconds(N*Effect.DurationMs),
@@ -5807,7 +5812,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(TEXT("桩会连到你放的其他摆件上。没有摆件可连，就连到你身上。"));
             Out.Lines.Add(FString::Printf(TEXT("敌人跨过线，会吃到这招 %s 的效果。桩有 %s 点生命，半径 %s，持续 %s。"),
                 *HudPercent(N*Effect.RatioBp),*HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
-            Out.Lines.Add(TEXT("得让敌人跨线，别指望甩着线扫中站着不动的人。"));
+            Out.Lines.Add(TEXT("桩像墙一样挡下敌方飞行物并掉血；你自己的命中、连锁和推不会打掉或推动它，结束时不爆炸。"));
+            Out.Lines.Add(TEXT("线扫过站着不动的人不算跨线。"));
             break;
         case ELDDemoEffectOp::Tab:
             Out.Lines.Add(FString::Printf(TEXT("命中照常生效，另把这次伤害的 %s 记在每个敌人身上 %s；你普攻打中他时兑现，到期没打也自动兑现"),
@@ -8201,28 +8207,26 @@ FString LDHUD::CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TCo
     }
     return CombatRejectText(Receipt.Reject);
 }
-FString LDHUD::RefusalFlashLabel(ELDCombatReject Reject)
+bool LDHUD::ShouldShakeSlotOnRefusal(ELDCombatReject Reject)
 {
     switch(Reject)
     {
-    case ELDCombatReject::Cooldown: return TEXT("冷却");
-    case ELDCombatReject::ControlBlocked: return TEXT("被控");
-    case ELDCombatReject::MomentumShort: return TEXT("缺劲");
-    case ELDCombatReject::HealthShort: return TEXT("缺血");
+    case ELDCombatReject::Cooldown:
+    case ELDCombatReject::ControlBlocked:
+    case ELDCombatReject::MomentumShort:
+    case ELDCombatReject::HealthShort:
     case ELDCombatReject::Busy:
-    case ELDCombatReject::PreInputExpired: return TEXT("忙碌");
-    case ELDCombatReject::OutOfRange: return TEXT("太远");
-    case ELDCombatReject::Blocked: return TEXT("受阻");
-    case ELDCombatReject::InvalidDirection: return TEXT("方向");
+    case ELDCombatReject::PreInputExpired:
+    case ELDCombatReject::OutOfRange:
+    case ELDCombatReject::Blocked:
+    case ELDCombatReject::InvalidDirection:
     case ELDCombatReject::TargetUnavailable:
-    case ELDCombatReject::TargetUnlockable: return TEXT("无靶");
+    case ELDCombatReject::TargetUnlockable:
     case ELDCombatReject::LockMissOutOfRange:
     case ELDCombatReject::LockMissBlocked:
-    case ELDCombatReject::LockMissBroken: return TEXT("打空");
-    case ELDCombatReject::SourceUnavailable:
-    case ELDCombatReject::StaleSource: return FString();
-    case ELDCombatReject::Dead: return TEXT("阵亡");
-    default: return FString();
+    case ELDCombatReject::LockMissBroken:
+    case ELDCombatReject::Dead: return true;
+    default: return false;
     }
 }
 bool LDHUD::StepSlotPrime(FSlotPrime& Prime,const FLDCombatActionReceipt& Receipt,double Now)

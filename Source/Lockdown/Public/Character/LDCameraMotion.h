@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 
 // The owner camera's short moves (presentation only, on the local client): the push-in of an own kill, the nudge of a heavy
 // hit taken, the step back while the own delivery reads and the glide to whoever struck the own body down. Pure curves over
@@ -73,5 +74,69 @@ namespace LDCameraMotion
         void Decline(uint32 InMatch, uint32 InLife);
         bool Answered(uint32 InMatch, uint32 InLife) const { return Match == InMatch && Life == InLife; }
         void Stop() { StartedAt = -1.; }
+    };
+
+    // 进场片花 (HUD motion batch 3, bold): as the bumper opens on the field the picture settles from EntryZoom closer over
+    // EntrySeconds (ease-out cubic); exactly 1 outside it.
+    inline constexpr double EntrySeconds = LDMotionTokens::Moment;
+    inline constexpr float EntryZoom = 1.05f;
+    LOCKDOWN_API float EntryArmFactor(double AgeSeconds);
+
+    // 复活回场 (HUD motion batch 3, bold): the server-confirmed respawn of the own body. The camera drops from RespawnArmShare
+    // higher with a small lead along the view over RespawnSeconds (ease-out cubic), lightly motion-blurred over its first
+    // RespawnBlurSeconds; the colour comes back as a circle growing from the body to the screen's diagonal, its front ring lit.
+    inline constexpr double RespawnSeconds = .75;
+    inline constexpr double RespawnBlurSeconds = .3;
+    inline constexpr float RespawnArmShare = .25f;
+    // The mock's 40 px lead at 1080 p, as ground centimetres at the default zoom.
+    inline constexpr float RespawnLeadCm = 60.f;
+    // The motion blur amount at the drop's start (the engine default is .5).
+    inline constexpr float RespawnBlurAmount = .6f;
+    inline constexpr double SweepDelaySeconds = .06;
+    inline constexpr double SweepSeconds = .6;
+    inline constexpr float SweepFeatherPx = 260.f;
+    inline constexpr float SweepFrontLift = .28f;
+    // The front ring's light fades over this tail of the sweep.
+    inline constexpr double SweepFrontFadeFrom = .42;
+    // The grey of a downed view (the saturation it keeps).
+    inline constexpr float DownedSaturation = .45f;
+    // The importer-built post-process material that greys the view outside the coloured circle (LDDemoPostProcessImport,
+    // ImportDemoArt.ps1 -Mode ImportPostProcess). Without it the view falls back to the camera's whole-screen saturation.
+    inline constexpr const TCHAR* SweepMaterial = TEXT("/Game/Lockdown/Art/PostProcess/M_RespawnSweep");
+    // Its parameters: how much of the downed grey shows outside the circle (0..1), the body's place in viewport UV (RG),
+    // the circle's radius and feather in viewport pixels and the front ring's brightening.
+    inline constexpr const TCHAR* SweepGreyParameter = TEXT("Grey");
+    inline constexpr const TCHAR* SweepCentreParameter = TEXT("Centre");
+    inline constexpr const TCHAR* SweepRadiusParameter = TEXT("Radius");
+    inline constexpr const TCHAR* SweepFeatherParameter = TEXT("Feather");
+    inline constexpr const TCHAR* SweepLiftParameter = TEXT("Lift");
+    // The viewport's size in pixels (RG), so radius and feather stay round on any aspect.
+    inline constexpr const TCHAR* SweepViewportParameter = TEXT("Viewport");
+    // The arm length factor of the drop (Strength 1 the full drop, .45 reduced effects, 0 none); exactly 1 outside it.
+    LOCKDOWN_API float RespawnArmFactor(double AgeSeconds, float Strength = 1.f);
+    // How far along the view the drop still leads the body, 1 at its start down to 0.
+    LOCKDOWN_API float RespawnLead(double AgeSeconds);
+    // The motion blur share of the drop, 1 at its start down to 0 at RespawnBlurSeconds.
+    LOCKDOWN_API float RespawnBlur(double AgeSeconds);
+    struct FSweep
+    {
+        // The coloured circle's radius as a share of the screen's diagonal, 0..1.
+        float Reach = 0.f;
+        // The brightening of its front ring.
+        float Lift = 0.f;
+        bool bDone = false;
+    };
+    LOCKDOWN_API FSweep SweepAt(double AgeSeconds);
+    // Sees the own life go from Dead to Alive in the same match on the accepted owner state; nothing is predicted.
+    struct LOCKDOWN_API FRespawnWatch
+    {
+        double At = -1.;
+        // True on the sample the body stood up again.
+        bool Observe(uint32 InMatch, bool bDead, bool bAlive, double Now);
+        // Seconds since then, negative before any.
+        double Age(double Now) const { return At >= 0. ? Now - At : -1.; }
+    private:
+        uint32 Match = 0;
+        bool bWasDead = false;
     };
 }

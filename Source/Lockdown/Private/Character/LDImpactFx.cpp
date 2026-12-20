@@ -1,4 +1,6 @@
 #include "Character/LDImpactFx.h"
+#include "Art/LDArtCatalog.h"
+#include "Art/LDArtSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCombatVfxCatalog.h"
@@ -20,13 +22,17 @@
 #include "TimerManager.h"
 #include "Engine/AssetManager.h"
 #include "Framework/LDPlayerController.h"
+#include "UI/LDAimDecals.h"
 #include "UI/LDControlSettings.h"
+#include "World/LDCaptureMarker.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialShared.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterHandle.h"
@@ -122,24 +128,192 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
         for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Paths.Add(FSoftObjectPath(LDSliceVfx::EditablePackPath(LDSliceVfx::EPack(Pack)))); }
         // The health pack's presentation (ALDRecoveryOrbMarker::PresentationClass), so the first pack in sight does not load it.
         Paths.Add(ALDRecoveryOrbMarker::PresentationPath());
+        // Assets a first cast, flight, outline or fog loads by name on its first use (LDHumanoidVisualComponent's windup orb and
+        // Cobalt hands, LDWorldViewRelay's core orb, LDFlightTrailComponent, LDNavigationComponent's outline, the ground fog's
+        // mist): in memory before then, so those loads resolve at once. The Fab hands exist only in a local store.
+        for (const TCHAR* Package : {TEXT("/Game/ElectricFX/Niagara/Electric/NS_Electric_Orb"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Arcane/NS_CVX_Arcane_Twinkle_Hit_Ruby"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Nature/NS_CVX_Nature_Thorn_Explosion_Toxic"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Arcane/NS_CVX_Arcane_Twinkle_Hit_Ethereal"),
+            TEXT("/Game/Lockdown/Art/VFX/Aim/M_LDAimWall"), LDHitVfx::OutlineMaterial, TEXT("/Game/Lockdown/Art/Fog/MI_FogMist"),
+            // The windup auras and release novas (LDHumanoidWindupDetail::HolyOf) and the skill motions of
+            // LDActionMotion's delivery table (ULDBasketballAnimInstance::OwnClipOf), first loaded by a cast.
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Seraph"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Radiant"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Healing_Aura_Dawn"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Holy_Nova_Seraph"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Holy_Nova_Radiant"),
+            TEXT("/Game/ThirdParty/Fab/CobaltVFXStarter/Niagara/Holy/NS_CVX_Holy_Holy_Nova_Dawn"),
+            TEXT("/Game/Lockdown/Art/Characters/hooper/Quaternius/Hooper/QN_Melee_Hook"),
+            TEXT("/Game/Lockdown/Art/Characters/hooper/Quaternius/Hooper/QN_OverhandThrow"),
+            TEXT("/Game/Lockdown/Art/Characters/hooper/Quaternius/Hooper/QN_Sword_Block")})
+        {
+            if (FPackageName::DoesPackageExist(Package)) { Paths.AddUnique(ObjectOf(Package)); }
+        }
+        // The own spawn plays on a match's first frame: its layers stream first, as their own request (EventLayersNow).
+        TArray<FSoftObjectPath> SpawnLayers;
+        RuntimeLabelLayers(LDImpactFxDetail::BodyEventNames[int32(LDSliceVfx::EBodyEvent::PlayerSpawn)], SpawnLayers);
+        // With the spawn protection's loop (ShowLoop's GeneratedNow).
+        SpawnLayers.Add(ObjectOf(LDSliceVfx::EditableSystemPackage(LDSliceVfx::ESystem::ProtectedState)));
+        if (!SpawnLayers.IsEmpty())
+        {
+            EarlyHandle = Streamable.RequestAsyncLoad(MoveTemp(SpawnLayers), FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority);
+        }
+        RequestCreationPreload(World);
+        if (!SyncLoadWatch.IsValid())
+        {
+            SyncLoadWatch = FCoreDelegates::OnSyncLoadPackage.AddWeakLambda(this, [this](const FString& Package)
+            {
+                if (!IsInGameThread() || SyncLoadsLogged >= 64) { return; }
+                ++SyncLoadsLogged;
+                UE_LOG(LogLDContent, Display, TEXT("LD_SYNC_LOAD package=%s since_world_ms=%.0f"), *Package,
+                    1000. * (FPlatformTime::Seconds() - LoadRequestedAt));
+            });
+        }
     }
+    LoadRequestedAt = FPlatformTime::Seconds();
     LoadHandle = Streamable.RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this]() { FinishLoad(); }),
         FStreamableManager::AsyncLoadHighPriority);
-    if (!LoadHandle.IsValid()) { FinishLoad(); }
+    if (!LoadHandle.IsValid()) { FinishLoad(); return; }
+    // The engine's extra async-loading slice while the load runs (the editor loads on the game thread, a few ms a frame
+    // otherwise): bounded frames instead of one stall on the first effect.
+    AWorldSettings* Settings = World.GetWorldSettings(false, false);
+    if (!bAssetsLoaded && Settings && !Settings->bHighPriorityLoadingLocal)
+    {
+        Settings->bHighPriorityLoadingLocal = true;
+        bBoostedLoading = true;
+    }
 }
 
-void ULDImpactFxSubsystem::EnsureLoaded() const
+void ULDImpactFxSubsystem::RequestCreationPreload(const UWorld& World)
+{
+    TArray<FSoftObjectPath> Paths;
+    // The creation props (lockdown-creations: barrier, board, stake, tape, rope, trap plates, wall chips) and the thrown
+    // props, with their materials: the catalog holds them hard, so this keeps them and completes at once once it is in.
+    if (const FLDArtResolved* Art = ULDArtSubsystem::Get(&World))
+    {
+        for (const TPair<FString, const FLDArtProp*>& Each : Art->PropsById)
+        {
+            if (!Each.Value || !Each.Value->Mesh || !(Each.Key.StartsWith(TEXT("creation_")) || Each.Key.StartsWith(TEXT("p5a_thrown_")))) { continue; }
+            const UStaticMesh* Mesh = Each.Value->Mesh.Get();
+            Paths.AddUnique(FSoftObjectPath(Mesh));
+            for (const FStaticMaterial& Used : Mesh->GetStaticMaterials())
+            {
+                if (Used.MaterialInterface) { Paths.AddUnique(FSoftObjectPath(Used.MaterialInterface.Get())); }
+            }
+        }
+    }
+    // The proxies' tint parent (ALDObservedProjectileProxy::Apply, the zone skirt and fence), the aim and outline decal art
+    // (LDAimDecal: a trap's and board's rings, the standing walls) and the runway decal with its chevrons.
+    for (const TCHAR* Object : {TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character"), LDGroundRing::RunwayDecalMaterialPath(),
+        LDGroundRing::RunwayChevronTexturePath()})
+    {
+        const FSoftObjectPath Path(Object);
+        if (FPackageName::DoesPackageExist(Path.GetLongPackageName())) { Paths.AddUnique(Path); }
+    }
+    LDAimDecal::AddPreloadPaths(Paths);
+    if (Paths.IsEmpty()) { return; }
+    CreationRequestedAt = FPlatformTime::Seconds();
+    const int32 Count = Paths.Num();
+    CreationHandle = Streamable.RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this, Count]()
+    {
+        UE_LOG(LogLDContent, Display, TEXT("LD_CREATION_PRELOADED ms=%.0f assets=%d"), 1000. * (FPlatformTime::Seconds() - CreationRequestedAt), Count);
+    }), FStreamableManager::AsyncLoadHighPriority);
+}
+
+void ULDImpactFxSubsystem::EndLoadingBoost()
+{
+    if (!bBoostedLoading) { return; }
+    bBoostedLoading = false;
+    if (AWorldSettings* Settings = GetWorld() ? GetWorld()->GetWorldSettings(false, false) : nullptr) { Settings->bHighPriorityLoadingLocal = false; }
+}
+
+void ULDImpactFxSubsystem::EnsureLoaded(const TCHAR* Need) const
 {
     if (bAssetsLoaded) { return; }
     ULDImpactFxSubsystem* Self = const_cast<ULDImpactFxSubsystem*>(this);
-    if (Self->LoadHandle.IsValid() && Self->LoadHandle->IsLoadingInProgress()) { Self->LoadHandle->WaitUntilComplete(); }
+    const double Began = FPlatformTime::Seconds();
+    const bool bWaited = Self->LoadHandle.IsValid() && Self->LoadHandle->IsLoadingInProgress();
+    if (bWaited) { Self->LoadHandle->WaitUntilComplete(); }
     Self->FinishLoad();
+    if (bWaited)
+    {
+        UE_LOG(LogLDContent, Display, TEXT("LD_VFX_LATE_SYNC need=%s waited_ms=%.0f since_request_ms=%.0f"), Need,
+            1000. * (FPlatformTime::Seconds() - Began), 1000. * (Began - LoadRequestedAt));
+    }
+}
+
+void ULDImpactFxSubsystem::FinishLoadingNow(const TCHAR* Need)
+{
+    EnsureLoaded(Need);
+    if (WarmNext >= WarmQueue.Num()) { return; }
+    const double Began = FPlatformTime::Seconds();
+    const int32 Left = WarmQueue.Num() - WarmNext;
+    StepWarmUp(TNumericLimits<double>::Max());
+    UE_LOG(LogLDContent, Display, TEXT("LD_VFX_LATE_SYNC need=%s warm_steps=%d warm_ms=%.0f"), Need, Left, 1000. * (FPlatformTime::Seconds() - Began));
+}
+
+TConstArrayView<TObjectPtr<UNiagaraSystem>> ULDImpactFxSubsystem::EventLayersNow(int32 Event)
+{
+    if (bAssetsLoaded) { return BodyEventLayers(Event); }
+    // Before the whole set is in: this event's layers alone (already in memory from the early request, else loaded now).
+    if (!bEarlyEventTried[Event])
+    {
+        bEarlyEventTried[Event] = true;
+        const double Began = FPlatformTime::Seconds();
+        TArray<FSoftObjectPath> Layers;
+        RuntimeLabelLayers(LDImpactFxDetail::BodyEventNames[Event], Layers);
+        bool bLoaded = false;
+        EarlyEventFirst[Event] = EarlyEventSystems.Num();
+        for (const FSoftObjectPath& Layer : Layers)
+        {
+            UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.ResolveObject());
+            if (!System)
+            {
+                System = Cast<UNiagaraSystem>(Layer.TryLoad());
+                bLoaded = true;
+            }
+            if (System) { EarlyEventSystems.Add(System); }
+        }
+        EarlyEventNum[Event] = EarlyEventSystems.Num() - EarlyEventFirst[Event];
+        if (bLoaded)
+        {
+            UE_LOG(LogLDContent, Display, TEXT("LD_VFX_LATE_SYNC need=%s layers=%d waited_ms=%.0f since_request_ms=%.0f"), LDImpactFxDetail::BodyEventNames[Event],
+                Layers.Num(), 1000. * (FPlatformTime::Seconds() - Began), 1000. * (Began - LoadRequestedAt));
+        }
+    }
+    return TConstArrayView<TObjectPtr<UNiagaraSystem>>(EarlyEventSystems.GetData() + EarlyEventFirst[Event], EarlyEventNum[Event]);
+}
+
+UNiagaraSystem* ULDImpactFxSubsystem::GeneratedNow(LDSliceVfx::ESystem System)
+{
+    const int32 Index = int32(System);
+    if (bAssetsLoaded || Index < 0 || Index >= int32(LDSliceVfx::ESystem::Count)) { return GetSystem(System); }
+    // Before the whole set is in: this one generated system (in memory from the early request, else loaded now).
+    if (EarlyGenerated.Num() != int32(LDSliceVfx::ESystem::Count)) { EarlyGenerated.SetNum(int32(LDSliceVfx::ESystem::Count)); }
+    if (!EarlyGenerated[Index])
+    {
+        const FString Package = LDSliceVfx::EditableSystemPackage(System);
+        const FSoftObjectPath Path(Package + TEXT(".") + FPackageName::GetShortName(Package));
+        EarlyGenerated[Index] = Cast<UNiagaraSystem>(Path.ResolveObject());
+        if (!EarlyGenerated[Index])
+        {
+            const double Began = FPlatformTime::Seconds();
+            EarlyGenerated[Index] = Cast<UNiagaraSystem>(Path.TryLoad());
+            UE_LOG(LogLDContent, Display, TEXT("LD_VFX_LATE_SYNC need=%s waited_ms=%.0f since_request_ms=%.0f"), *Package,
+                1000. * (FPlatformTime::Seconds() - Began), 1000. * (Began - LoadRequestedAt));
+        }
+    }
+    return EarlyGenerated[Index];
 }
 
 void ULDImpactFxSubsystem::FinishLoad()
 {
     if (bAssetsLoaded || !GetWorld()) { return; }
     bAssetsLoaded = true;
+    LoadDoneAt = FPlatformTime::Seconds();
+    EndLoadingBoost();
+    EarlyHandle.Reset();
     // Every path is in memory now: the loads below resolve at once.
     Catalog = LoadObject<ULDCombatVfxCatalog>(nullptr, ULDCombatVfxCatalog::AssetPath);
     BurstSystem = Catalog && Catalog->Burst ? Catalog->Burst.Get() : LoadObject<UNiagaraSystem>(nullptr, ULDCombatVfxCatalog::DefaultBurst);
@@ -160,11 +334,7 @@ void ULDImpactFxSubsystem::FinishLoad()
     BodyGlowMaterial = LoadObject<UMaterialInterface>(nullptr, *(FString(LDSliceVfx::BodyGlowMaterial) + TEXT(".") + FPackageName::GetShortName(LDSliceVfx::BodyGlowMaterial)));
     if (!BodyGlowMaterial) { UE_LOG(LogLDContent, Error, TEXT("LD_CHAIN_FX asset=missing %s (run Scripts\\ImportDemoArt.ps1 -Mode ImportVFX)"), LDSliceVfx::BodyGlowMaterial); }
 #if WITH_EDITOR
-    // Start editor-only Niagara compilation during world startup rather than on the first swing.
-    if (Catalog && Catalog->SwingTrail) { Catalog->SwingTrail->RequestCompile(false); }
-    if (BurstSystem) { BurstSystem->RequestCompile(false); }
-    if (ZoneSystem) { ZoneSystem->RequestCompile(false); }
-    for (UNiagaraSystem* Generated : GeneratedSystems) { if (Generated) { Generated->RequestCompile(false); } }
+    // Editor-only Niagara compilation starts in the warm-up's steps (WarmUp), not on the first swing.
     // The rim shell first draws on a struck body; finish its shaders now rather than skip its first hits.
     if (BodyGlowMaterial && BodyGlowMaterial->GetMaterial())
     {
@@ -172,7 +342,12 @@ void ULDImpactFxSubsystem::FinishLoad()
     }
 #endif
     WarmUp();
-    UE_LOG(LogLDContent, Display, TEXT("LD_VFX_LOADED async=%d"), LoadHandle.IsValid() ? 1 : 0);
+    UE_LOG(LogLDContent, Display, TEXT("LD_VFX_LOADED async=%d load_ms=%.0f"), LoadHandle.IsValid() ? 1 : 0, 1000. * (LoadDoneAt - LoadRequestedAt));
+    for (const TWeakObjectPtr<const USkeletalMeshComponent>& Pending : PendingGhosts)
+    {
+        if (const USkeletalMeshComponent* Mesh = Pending.Get()) { WarmGhost(*Mesh); }
+    }
+    PendingGhosts.Reset();
     if (!BurstSystem || !ZoneSystem)
     {
         UE_LOG(LogLDContent, Error, TEXT("LD_PARTICLE_KIT asset=missing burst=%s zone=%s"),
@@ -195,6 +370,17 @@ void ULDImpactFxSubsystem::Deinitialize()
 {
     if (LoadHandle.IsValid()) { LoadHandle->CancelHandle(); }
     LoadHandle.Reset();
+    if (EarlyHandle.IsValid()) { EarlyHandle->CancelHandle(); }
+    EarlyHandle.Reset();
+    if (CreationHandle.IsValid()) { CreationHandle->CancelHandle(); }
+    CreationHandle.Reset();
+    if (SyncLoadWatch.IsValid()) { FCoreDelegates::OnSyncLoadPackage.Remove(SyncLoadWatch); }
+    SyncLoadWatch.Reset();
+    EndLoadingBoost();
+    WarmQueue.Reset();
+    WarmNext = 0;
+    for (const FWarming& Warmed : Warming) { if (UNiagaraComponent* Effect = Warmed.Effect.Get()) { Effect->DestroyComponent(); } }
+    Warming.Reset();
     while (!Live.IsEmpty()) { Release(Live.Num() - 1); }
     while (!Reactions.IsEmpty()) { EndReaction(Reactions.Num() - 1); }
     for (const FFluidWearer& Wearer : Wearers)
@@ -260,7 +446,7 @@ void ULDImpactFxSubsystem::Kit(const FVector& At, const LDHitVfx::FBurst& Burst,
 
 UNiagaraComponent* ULDImpactFxSubsystem::SpawnKit(const FVector& At, const LDHitVfx::FBurst& Burst)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("SpawnKit"));
     if (!FApp::CanEverRender() || !BurstSystem || Burst.IsEmpty() || At.ContainsNaN()) { return nullptr; }
     MakeRoom();
     UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), BurstSystem, At,
@@ -610,29 +796,12 @@ void ULDImpactFxSubsystem::FogSilhouette(const USkeletalMeshComponent& Source, c
 
 int32 ULDImpactFxSubsystem::TakeGhostSlot(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("TakeGhostSlot"));
     if (!FApp::CanEverRender() || !Ghosts.bShow || !Source.GetSkinnedAsset() || !LoadLayerAssets()) { return INDEX_NONE; }
     if (LiveGhosts.Num() >= MaxGhosts) { ReleaseGhost(0); }
     int32 Slot = INDEX_NONE;
     if (!FreeGhosts.IsEmpty()) { Slot = FreeGhosts.Pop(EAllowShrinking::No); }
-    else
-    {
-        auto* Copy = NewObject<UPoseableMeshComponent>(LayerHost, NAME_None, RF_Transient);
-        Copy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Copy->SetGenerateOverlapEvents(false);
-        Copy->SetCanEverAffectNavigation(false);
-        Copy->SetCastShadow(false);
-        Copy->bReceivesDecals = false;
-        Copy->SetUsingAbsoluteLocation(true);
-        Copy->SetUsingAbsoluteRotation(true);
-        Copy->SetUsingAbsoluteScale(true);
-        Copy->SetHiddenInGame(true);
-        Copy->RegisterComponent();
-        // A pooled copy ticks only while it is shown; registration activated its tick.
-        Copy->SetComponentTickEnabled(false);
-        Slot = GhostSlots.Add(Copy);
-        GhostPaints.Add(UMaterialInstanceDynamic::Create(GhostMaterial, this));
-    }
+    else { Slot = AddGhostSlot(); }
     UPoseableMeshComponent* Copy = GhostSlots[Slot];
     UMaterialInstanceDynamic* Paint = PaintOf(Slot, Ghosts.bShell);
     if (!IsValid(Copy) || !Paint) { return INDEX_NONE; }
@@ -650,7 +819,7 @@ int32 ULDImpactFxSubsystem::TakeGhostSlot(const USkeletalMeshComponent& Source, 
 
 UMaterialInstanceDynamic* ULDImpactFxSubsystem::MakeLayerPaint(UObject& Outer, LDHitVfx::EMask Mask)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("MakeLayerPaint"));
     if (!LoadLayerAssets() || !LayerMaterial || !Masks.IsValidIndex(int32(Mask)) || !Masks[int32(Mask)]) { return nullptr; }
     UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(LayerMaterial, &Outer);
     if (Paint) { Paint->SetTextureParameterValue(LDHitVfx::MaskParameter, Masks[int32(Mask)]); }
@@ -659,7 +828,7 @@ UMaterialInstanceDynamic* ULDImpactFxSubsystem::MakeLayerPaint(UObject& Outer, L
 
 UStaticMesh* ULDImpactFxSubsystem::LayerPlane()
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("LayerPlane"));
     return LoadLayerAssets() ? PlaneMesh.Get() : nullptr;
 }
 
@@ -812,7 +981,7 @@ int32 ULDImpactFxSubsystem::TakeSlot(uint8 Kind)
 void ULDImpactFxSubsystem::Layers(const ULDHumanoidVisualComponent* Source, const FVector& Chest, const FVector& Feet,
     const LDHitVfx::FRecipe& Recipe, float AgeSeconds)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("Layers"));
     if (!FApp::CanEverRender() || Recipe.Layers.IsEmpty() || Chest.ContainsNaN() || Feet.ContainsNaN() || !FMath::IsFinite(AgeSeconds)
         || (Source && !Source->CanShowImpact()) || !LoadLayerAssets())
     { return; }
@@ -907,7 +1076,7 @@ void ULDImpactFxSubsystem::ReleaseLayer(int32 Index)
 
 void ULDImpactFxSubsystem::FlashScreen(const LDHitVfx::FScreenFlash& InFlash)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("FlashScreen"));
     if (InFlash.Seconds <= 0.f || !GetWorld()) { return; }
     if (FlashAt >= 0. && !LDHitVfx::ScreenFlashReplaces(Flash, float(GetWorld()->GetRealTimeSeconds() - FlashAt), InFlash)) { return; }
     // The edge mask may be needed before any visible hit has loaded the layer assets.
@@ -934,13 +1103,17 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
     const float Step = FMath::IsFinite(DeltaTime) ? FMath::Max(DeltaTime, 0.f) : 0.f;
     if (!Warming.IsEmpty())
     {
+        // Each warm-up instance plays for a second after its spawn, then goes.
         WarmSeconds += Step;
-        if (WarmSeconds >= 1.f)
+        int32 Done = 0;
+        while (Done < Warming.Num() && WarmSeconds - Warming[Done].At >= 1.f)
         {
-            for (const TWeakObjectPtr<UNiagaraComponent>& Effect : Warming) { if (UNiagaraComponent* Warmed = Effect.Get()) { Warmed->DestroyComponent(); } }
-            Warming.Reset();
+            if (UNiagaraComponent* Warmed = Warming[Done].Effect.Get()) { Warmed->DestroyComponent(); }
+            ++Done;
         }
+        if (Done) { Warming.RemoveAt(0, Done, EAllowShrinking::No); }
     }
+    if (bAssetsLoaded && WarmNext < WarmQueue.Num()) { StepWarmUp(LDImpactFx::WarmStepBudgetSeconds); }
     // The fluid warm-ups run until their systems are ready and their GPU grids have ticked a few frames (the PSOs of a Grid3D
     // pass compile on its first dispatches), at most FluidWarmMaxFrames.
     const auto FluidReady = [this]()
@@ -1085,7 +1258,7 @@ UMaterialInstanceDynamic* ULDImpactFxSubsystem::PaintOf(int32 Slot, bool bShell)
 
 LDHitVfx::FLayerTuning ULDImpactFxSubsystem::LayerTuning() const
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("LayerTuning"));
     return LDHitVfx::TuningOf(LDHitFeel::Read(), Catalog ? Catalog->LayerSize : 1.f, Catalog ? Catalog->LayerSeconds : 1.f,
         Catalog ? Catalog->LayerGlow : 1.f);
 }
@@ -1106,7 +1279,7 @@ float ULDImpactFxSubsystem::LocalEffectScale() const
 UNiagaraComponent* ULDImpactFxSubsystem::ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing,
     ELDObservedProjectileLook Look, float RadiusCm, const FRotator& Heading, uint8 Elements)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("ShowEffect"));
     if (!FApp::CanEverRender()) { return Existing; }
     const float Thin = LocalEffectScale();
     FLinearColor Ink;
@@ -1162,7 +1335,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowEffect(USceneComponent& Owner, UNia
 
 void ULDImpactFxSubsystem::MoveEffect(UNiagaraComponent* Effect, const FVector& At, const FRotator& Heading) const
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("MoveEffect"));
     if (!IsValid(Effect) || At.ContainsNaN() || !GeneratedSystems.Contains(Effect->GetAsset())) { return; }
     const bool bArea = IsGround(Effect) || Effect->GetAsset() == GetSystem(LDSliceVfx::ESystem::AreaPlain);
     const FVector Start = bArea ? FloorUnder(At) : At;
@@ -1173,7 +1346,7 @@ void ULDImpactFxSubsystem::MoveEffect(UNiagaraComponent* Effect, const FVector& 
 UNiagaraComponent* ULDImpactFxSubsystem::ShowZone(USceneComponent& Owner, UNiagaraComponent* Existing, const LDHitVfx::FZone& Zone,
     float RadiusCm, const FVector& Velocity, const FVector& Offset)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("ShowZone"));
     if (!FApp::CanEverRender() || !ZoneSystem || !Zone.bShow)
     {
         if (IsValid(Existing)) { Existing->DestroyComponent(); }
@@ -1215,22 +1388,31 @@ void ULDImpactFxSubsystem::WarmUp()
     {
         for (uint8 Kind = SlotQuad; Kind < SlotSlash + uint8(LDSliceVfx::SlashMeshCount); ++Kind) { FreeSlots.Add(TakeSlot(Kind)); }
     }
-    const FVector Under(0., 0., -20000.);
     TArray<UNiagaraSystem*> Systems{BurstSystem.Get(), ZoneSystem.Get()};
+    // Editor builds compile the catalog's and generated systems in the warm-up steps (also the cues that never play here).
+    TSet<UNiagaraSystem*> Compiled{BurstSystem.Get(), ZoneSystem.Get()};
+    TArray<UNiagaraSystem*> CompileOnly;
     using ES = LDSliceVfx::ESystem;
     for (int32 Index = 0; Index < GeneratedSystems.Num(); ++Index)
     {
         const ES System = ES(Index);
+        UNiagaraSystem* Generated = GeneratedSystems[Index].Get();
+        if (Generated) { Compiled.Add(Generated); }
         // Slate supplies these cues. OwnMark remains available for the short attachment burst.
         if (System == ES::Tell1 || System == ES::Tell2 || System == ES::Tell3 || System == ES::HoseTell
             || System == ES::ZapCharge || System == ES::SeetheTell || System == ES::ColaTell
             || System == ES::CastAim || System == ES::CastBrace || System == ES::OwnMark)
         {
+            if (Generated) { CompileOnly.Add(Generated); }
             continue;
         }
-        if (UNiagaraSystem* Generated = GeneratedSystems[Index].Get()) { Systems.Add(Generated); }
+        if (Generated) { Systems.Add(Generated); }
     }
-    if (Catalog) { Systems.Add(Catalog->SwingTrail.Get()); }
+    if (Catalog)
+    {
+        Systems.Add(Catalog->SwingTrail.Get());
+        Compiled.Add(Catalog->SwingTrail.Get());
+    }
     // The shipped packs (a landing's dust) load and compile here too, not in the first landing's frame.
     for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Systems.Add(LoadPack(LDSliceVfx::EPack(Pack))); }
     BodyEventSystems.Reset();
@@ -1262,39 +1444,102 @@ void ULDImpactFxSubsystem::WarmUp()
         PlayerDeathSystem = DeathLayers.Num() == 1 ? LDImpactFxDetail::LayerSystem(DeathLayers[0]) : nullptr;
         if (!PlayerDeathSystem) { UE_LOG(LogLDContent, Error, TEXT("Empty combat effect binding: %s"), LDImpactFxDetail::PlayerDeathLabel); }
     }
+    // Every system plays once far under the ground, a few per frame (StepWarmUp); the cues only compile.
+    WarmQueue.Reset();
+    WarmNext = 0;
     for (UNiagaraSystem* System : Systems)
     {
         if (!System) { continue; }
-        UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Under, FRotator::ZeroRotator,
-            FVector(1.f), false, true, ENCPoolMethod::None, false);
-        if (!Effect) { continue; }
-        Warming.Add(Effect);
-        ++WarmedCount;
+        FWarmStep& Added = WarmQueue.AddDefaulted_GetRef();
+        Added.System = System;
+        Added.bCompile = Compiled.Contains(System);
+    }
+    for (UNiagaraSystem* System : CompileOnly)
+    {
+        FWarmStep& Added = WarmQueue.AddDefaulted_GetRef();
+        Added.System = System;
+        Added.bCompile = true;
+        Added.bSpawn = false;
     }
     // The worn fluid systems (Grid3D) warm for a few frames only, out of sight like the rest: their shaders and PSOs are what a
     // first burn or rot would otherwise wait for, and a longer warm-up would only run their grids for nothing.
     for (UNiagaraSystem* Fluid : {BurnBody.Get(), RotBodySmoke.Get()})
     {
         if (!Fluid || Systems.Contains(Fluid)) { continue; }
-        UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Fluid, Under, FRotator::ZeroRotator,
-            FVector(1.f), false, true, ENCPoolMethod::None, false);
-        if (!Effect) { continue; }
-        WarmingFluid.Add(Effect);
-        ++WarmedCount;
+        FWarmStep& Added = WarmQueue.AddDefaulted_GetRef();
+        Added.System = Fluid;
+        Added.bFluid = true;
     }
-    WarmFluidFrame = GFrameCounter;
-    UE_LOG(LogLDContent, Display, TEXT("LD_VFX_WARMUP systems=%d layers=%d slices=%d"), WarmedCount, bLayers ? 2 : 0,
-        bSlices ? 1 + LDSliceVfx::SlashMeshCount : 0);
+    bWarmLayers = bLayers;
+    bWarmSlices = bSlices;
+    WarmBeganAt = FPlatformTime::Seconds();
+    WarmLongestStep = 0.;
+    WarmFrames = 0;
+}
+
+void ULDImpactFxSubsystem::StepWarmUp(double BudgetSeconds)
+{
+    if (!GetWorld()) { return; }
+    const FVector Under(0., 0., -20000.);
+    const double Began = FPlatformTime::Seconds();
+    ++WarmFrames;
+    do
+    {
+        const double StepBegan = FPlatformTime::Seconds();
+        const FWarmStep Next = WarmQueue[WarmNext++];
+        UNiagaraSystem* System = Next.System.Get();
+        if (!System) { continue; }
+#if WITH_EDITOR
+        if (Next.bCompile) { System->RequestCompile(false); }
+#endif
+        if (Next.bSpawn || Next.bFluid)
+        {
+            UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Under, FRotator::ZeroRotator,
+                FVector(1.f), false, true, ENCPoolMethod::None, false);
+            if (Effect)
+            {
+                ++WarmedCount;
+                if (Next.bFluid)
+                {
+                    if (WarmingFluid.IsEmpty()) { WarmFluidFrame = GFrameCounter; }
+                    WarmingFluid.Add(Effect);
+                }
+                else { Warming.Add({Effect, WarmSeconds}); }
+            }
+        }
+        WarmLongestStep = FMath::Max(WarmLongestStep, FPlatformTime::Seconds() - StepBegan);
+    }
+    while (WarmNext < WarmQueue.Num() && FPlatformTime::Seconds() - Began < BudgetSeconds);
+    if (WarmNext >= WarmQueue.Num())
+    {
+        UE_LOG(LogLDContent, Display, TEXT("LD_VFX_WARMUP systems=%d layers=%d slices=%d frames=%d warm_ms=%.0f longest_step_ms=%.1f"), WarmedCount,
+            bWarmLayers ? 2 : 0, bWarmSlices ? 1 + LDSliceVfx::SlashMeshCount : 0, WarmFrames, 1000. * (FPlatformTime::Seconds() - WarmBeganAt),
+            1000. * WarmLongestStep);
+    }
 }
 
 void ULDImpactFxSubsystem::WarmGhost(const USkeletalMeshComponent& Source)
 {
-    EnsureLoaded();
+    // A body shown before the effects have loaded (a match's spawn) registers its copy once they have (FinishLoad).
+    if (!bAssetsLoaded)
+    {
+        PendingGhosts.AddUnique(&Source);
+        return;
+    }
     const UObject* Asset = Source.GetSkinnedAsset();
-    Bodies.AddUnique(&Source);
     if (!FApp::CanEverRender() || !Asset || WarmedMeshes.Contains(Asset) || !LoadLayerAssets() || GhostSlots.Num() >= MaxGhosts) { return; }
     WarmedMeshes.Add(Asset);
     // One hidden copy with the ghost material: its PSOs precache at registration, and the slot serves the first dash.
+    const int32 Slot = AddGhostSlot();
+    UPoseableMeshComponent* Copy = GhostSlots[Slot];
+    UMaterialInstanceDynamic* Paint = GhostPaints[Slot];
+    Copy->SetSkinnedAssetAndUpdate(Source.GetSkinnedAsset());
+    for (int32 Index = 0; Index < Copy->GetNumMaterials(); ++Index) { Copy->SetMaterial(Index, Paint); }
+    FreeGhosts.Add(Slot);
+}
+
+int32 ULDImpactFxSubsystem::AddGhostSlot()
+{
     auto* Copy = NewObject<UPoseableMeshComponent>(LayerHost, NAME_None, RF_Transient);
     Copy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Copy->SetGenerateOverlapEvents(false);
@@ -1306,17 +1551,16 @@ void ULDImpactFxSubsystem::WarmGhost(const USkeletalMeshComponent& Source)
     Copy->SetUsingAbsoluteScale(true);
     Copy->SetHiddenInGame(true);
     Copy->RegisterComponent();
+    // A pooled copy ticks only while it is shown; registration activated its tick.
     Copy->SetComponentTickEnabled(false);
-    UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(GhostMaterial, this);
-    Copy->SetSkinnedAssetAndUpdate(Source.GetSkinnedAsset());
-    for (int32 Index = 0; Index < Copy->GetNumMaterials(); ++Index) { Copy->SetMaterial(Index, Paint); }
-    FreeGhosts.Add(GhostSlots.Add(Copy));
-    GhostPaints.Add(Paint);
+    const int32 Slot = GhostSlots.Add(Copy);
+    GhostPaints.Add(UMaterialInstanceDynamic::Create(GhostMaterial, this));
+    return Slot;
 }
 
 UStaticMesh* ULDImpactFxSubsystem::PropMesh(LDSliceVfx::EMesh Mesh)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("PropMesh"));
     return FApp::CanEverRender() && LoadSliceAssets() && SlashMeshes.IsValidIndex(int32(Mesh)) ? SlashMeshes[int32(Mesh)].Get() : nullptr;
 }
 
@@ -1368,7 +1612,7 @@ FVector ULDImpactFxSubsystem::GroundUnder(const FVector& At, FVector& OutNormal)
 
 void ULDImpactFxSubsystem::Slice(const ULDHumanoidVisualComponent* Source, const LDSliceVfx::FRecipe& Recipe, float AgeSeconds)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("Slice"));
     if (!FApp::CanEverRender() || Recipe.Layers.IsEmpty() || !FMath::IsFinite(AgeSeconds) || (Source && !Source->CanShowImpact())
         || !LoadLayerAssets() || !LoadSliceAssets())
     { return; }
@@ -1511,7 +1755,7 @@ void ULDImpactFxSubsystem::PlaceSlice(FLiveSlice& Shown)
 
 LDSliceVfx::FLook ULDImpactFxSubsystem::SliceLook(ESliceTuning Kind, bool bOwn, bool bFocus) const
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("SliceLook"));
     LDSliceVfx::FLook Look;
     Look.bOwn = bOwn;
     Look.bFocus = bFocus || bOwn;
@@ -1671,7 +1915,7 @@ void ULDImpactFxSubsystem::FinishMiasma(const AActor& Owner)
 
 void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat, const FVector4& Layout)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("ShowGround"));
     const LDSliceVfx::ESystem System = GroundSystem(Kind);
     const bool bMiasma = System == LDSliceVfx::ESystem::MiasmaGround;
     const bool bFire = System == LDSliceVfx::ESystem::FireGround;
@@ -1770,7 +2014,7 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
 
 UNiagaraComponent* ULDImpactFxSubsystem::ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("ShowFireRim"));
     UNiagaraSystem* Jet = FApp::CanEverRender() ? FireGroundJet.Get() : nullptr;
     if (IsValid(Existing) && (!Jet || Existing->GetAsset() != Jet || At.ContainsNaN()))
     {
@@ -1799,7 +2043,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowFireRim(USceneComponent& Owner, UNi
 
 void ULDImpactFxSubsystem::Bite(const UNiagaraComponent& Field)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("Bite"));
     // The field's arcs reach for up to three visible bodies standing in it: a short, reduced chain hop from the floor
     // nearest the body's side of the field to its knees, with the chain's own (others') body crawl and sparks.
     const FNiagaraParameterStore& Parameters = Field.GetOverrideParameters();
@@ -1834,14 +2078,14 @@ void ULDImpactFxSubsystem::Bite(const UNiagaraComponent& Field)
 UNiagaraComponent* ULDImpactFxSubsystem::SpawnGenerated(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint,
     float Width, float Intensity, float Seconds, bool bFocus)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("SpawnGenerated"));
     return SpawnConfigured(GetSystem(System), Start, End, Tint, Width, Intensity, Seconds, bFocus);
 }
 
 UNiagaraComponent* ULDImpactFxSubsystem::SpawnConfigured(UNiagaraSystem* Asset, const FVector& Start, const FVector& End,
     const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus, const FVector4& Layout)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("SpawnConfigured"));
     if (!FApp::CanEverRender() || !Asset || Start.ContainsNaN() || End.ContainsNaN() || !FMath::IsFinite(Width) || !FMath::IsFinite(Intensity)) { return nullptr; }
     MakeRoom();
     UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Asset, End, FRotator::ZeroRotator, FVector(1.f),
@@ -1865,7 +2109,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::SpawnConfigured(UNiagaraSystem* Asset, 
 
 void ULDImpactFxSubsystem::PlayPickup(const FVector& Foot, const FVector& Chest, bool bReduced)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("PlayPickup"));
     constexpr float Seconds = .65f;
     if (UNiagaraComponent* Effect = SpawnConfigured(RecoveryPickupSystem, Foot, Chest, FLinearColor(.18f, 1.f, .3f),
         65.f, bReduced ? .65f : 1.2f, Seconds, true))
@@ -1877,7 +2121,7 @@ void ULDImpactFxSubsystem::PlayPickup(const FVector& Foot, const FVector& Chest,
 
 void ULDImpactFxSubsystem::PlayZapRelease(const FVector& Hand, const LDSliceVfx::FLook& Look, float AgeSeconds)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("PlayZapRelease"));
     const float Seconds = .3f * Look.Seconds;
     if (AgeSeconds >= Seconds || Look.EffectScale <= 0.f) { return; }
     if (UNiagaraComponent* Effect = SpawnConfigured(ZapReleaseSystem, Hand, Hand, FLinearColor(1.f, .78f, .36f),
@@ -1891,7 +2135,7 @@ void ULDImpactFxSubsystem::PlayZapRelease(const FVector& Hand, const LDSliceVfx:
 void ULDImpactFxSubsystem::SwingTell(const ULDHumanoidVisualComponent& Owner, uint8 Step, const FVector& Feet, const FVector& Facing,
     float WindupSeconds, const LDSliceVfx::FLook& Look, float AgeSeconds)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("SwingTell"));
     // Too short a windup to read (or one already past) draws nothing rather than a flash.
     if (Step == 0 || !Owner.CanShowImpact() || !FMath::IsFinite(WindupSeconds) || WindupSeconds < .08f || !FMath::IsFinite(AgeSeconds)
         || AgeSeconds >= WindupSeconds || Look.Size <= 0.f || Look.EffectScale <= 0.f) { return; }
@@ -1910,7 +2154,7 @@ void ULDImpactFxSubsystem::SwingTell(const ULDHumanoidVisualComponent& Owner, ui
 void ULDImpactFxSubsystem::Swing(const ULDHumanoidVisualComponent& Owner, uint8 Step, const FVector& Centre, const FVector& Facing,
     const LDSliceVfx::FLook& Look, float AgeSeconds)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("Swing"));
     if (Step == 0 || !Owner.CanShowImpact() || !FMath::IsFinite(AgeSeconds) || Look.Size <= 0.f || Look.EffectScale <= 0.f) { return; }
     const LDSliceVfx::ESystem System = Step >= 3 ? LDSliceVfx::ESystem::Swing3 : Step == 2 ? LDSliceVfx::ESystem::Swing2 : LDSliceVfx::ESystem::Swing1;
     const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
@@ -1925,7 +2169,7 @@ void ULDImpactFxSubsystem::Swing(const ULDHumanoidVisualComponent& Owner, uint8 
 void ULDImpactFxSubsystem::Hit(const ULDHumanoidVisualComponent& Victim, const FVector& From, const FVector& Chest, bool bFinisher,
     const LDSliceVfx::FLook& Look, float AgeSeconds)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("Hit"));
     if (!Victim.CanShowImpact() || !FMath::IsFinite(AgeSeconds) || Look.Size <= 0.f || Look.EffectScale <= 0.f) { return; }
     UNiagaraComponent* Effect = SpawnGenerated(bFinisher ? LDSliceVfx::ESystem::HitFinisher : LDSliceVfx::ESystem::HitBasic, From, Chest,
         LDSliceVfx::StrikeTint(Look), 70.f * Look.Size, 2.2f * Look.Glow * (Look.bFocus ? 1.f : .7f), .5f * Look.Seconds, Look.bFocus);
@@ -1938,7 +2182,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::Play(LDSliceVfx::ESystem System, const 
     const FVector& End, const FLinearColor& Tint, float Width, float Seconds, const LDSliceVfx::FLook& Look, float AgeSeconds, bool bTelegraph,
     LDImpactFx::EBudget Budget, bool bDecor)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("Play"));
     if (!FApp::CanEverRender() || !Owner.CanShowImpact() || Start.ContainsNaN() || End.ContainsNaN() || !FMath::IsFinite(AgeSeconds)
         || !FMath::IsFinite(Seconds) || Seconds <= 0.f || AgeSeconds >= Seconds || Look.Size <= 0.f || Look.Seconds <= 0.f || Look.Glow <= 0.f
         || Look.EffectScale <= 0.f) { return nullptr; }
@@ -1971,12 +2215,13 @@ UNiagaraComponent* ULDImpactFxSubsystem::Play(LDSliceVfx::ESystem System, const 
 UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiagaraComponent* Existing, LDSliceVfx::ESystem System,
     const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus, bool bBodyStatus)
 {
-    EnsureLoaded();
     const bool bRotSmoke = bBodyStatus && System == LDSliceVfx::ESystem::RotState;
     const bool bBurn = bBodyStatus && System == LDSliceVfx::ESystem::BurnState;
     const bool bChill = bBodyStatus && System == LDSliceVfx::ESystem::ChillState;
     const bool bAtBodyCentre = bBodyStatus && System == LDSliceVfx::ESystem::ShockState;
-    UNiagaraSystem* Wanted = bBurn ? BurnBody.Get() : bChill ? ChillBody.Get() : bRotSmoke ? RotBodySmoke.Get() : GetSystem(System);
+    // A worn fluid or chill needs the whole set; a plain loop (a spawn's protection, a marker's glow) only its own system.
+    if (bBurn || bChill || bRotSmoke) { EnsureLoaded(TEXT("ShowLoop")); }
+    UNiagaraSystem* Wanted = bBurn ? BurnBody.Get() : bChill ? ChillBody.Get() : bRotSmoke ? RotBodySmoke.Get() : GeneratedNow(System);
     if (!FApp::CanEverRender()) { Wanted = nullptr; }
     if ((bBurn || bRotSmoke) && Wanted)
     {
@@ -2326,7 +2571,7 @@ void ULDImpactFxSubsystem::EndReaction(int32 Index)
 bool ULDImpactFxSubsystem::PlayReactionEvent(uint8 Reaction, LDSliceVfx::EBodyEvent Part, const FVector& At, bool bPriority, float AgeSeconds)
 {
     if (!FApp::CanEverRender() || !GetWorld() || At.ContainsNaN() || uint8(Part) >= uint8(LDSliceVfx::EBodyEvent::Count) || !FMath::IsFinite(AgeSeconds)) { return false; }
-    EnsureLoaded();
+    EnsureLoaded(TEXT("PlayReactionEvent"));
     PruneReactions();
     const LDImpactFx::FViewVolume& View = CurrentView();
     LDImpactFx::FReactionBurst Arrived;
@@ -2363,7 +2608,7 @@ bool ULDImpactFxSubsystem::PlayReactionEvent(uint8 Reaction, LDSliceVfx::EBodyEv
 UNiagaraComponent* ULDImpactFxSubsystem::PlayFree(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint,
     float Width, float Seconds, const LDSliceVfx::FLook& Look)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("PlayFree"));
     if (!FApp::CanEverRender() || Start.ContainsNaN() || End.ContainsNaN() || !FMath::IsFinite(Seconds) || Seconds <= 0.f || Look.Size <= 0.f
         || Look.Glow <= 0.f || Look.EffectScale <= 0.f) { return nullptr; }
     const float Thin = FMath::Clamp(Look.EffectScale, 0.f, 1.f);
@@ -2413,21 +2658,21 @@ TConstArrayView<TObjectPtr<UNiagaraSystem>> ULDImpactFxSubsystem::BodyEventLayer
 
 UNiagaraSystem* ULDImpactFxSubsystem::GetChargeSystem() const
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("GetChargeSystem"));
     const TConstArrayView<TObjectPtr<UNiagaraSystem>> Charge = BodyEventLayers(int32(LDSliceVfx::EBodyEvent::PlayerCharge));
     return Charge.Num() == 1 ? Charge[0].Get() : nullptr;
 }
 
 UNiagaraSystem* ULDImpactFxSubsystem::GetSkillProjectileFlight() const
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("GetSkillProjectileFlight"));
     const TConstArrayView<TObjectPtr<UNiagaraSystem>> Flight = BodyEventLayers(int32(LDSliceVfx::EBodyEvent::SkillProjectileFlight));
     return Flight.Num() == 1 ? Flight[0].Get() : nullptr;
 }
 
 UNiagaraSystem* ULDImpactFxSubsystem::GetPlayerDeathSystem() const
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("GetPlayerDeathSystem"));
     return PlayerDeathSystem;
 }
 
@@ -2460,7 +2705,7 @@ void ULDImpactFxSubsystem::ApplyFogAndFreezeVisualSize(UNiagaraComponent& Effect
 void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest)
 {
     if (!FApp::CanEverRender() || !Body.CanShowImpact() || Chest.ContainsNaN()) { return; }
-    EnsureLoaded();
+    EnsureLoaded(TEXT("PlayFreezeOrb"));
     const TConstArrayView<TObjectPtr<UNiagaraSystem>> OrbLayers = BodyEventLayers(int32(LDSliceVfx::EBodyEvent::FreezeOrb));
     if (OrbLayers.Num() != 1 || LocalEffectScale() <= 0.f) { return; }
     UNiagaraSystem* Orb = OrbLayers[0].Get();
@@ -2488,8 +2733,7 @@ void ULDImpactFxSubsystem::PlayBodyEventLayers(LDSliceVfx::EBodyEvent Event, con
     const int32 Index = int32(Event);
     if (!FApp::CanEverRender() || At.ContainsNaN() || Index < 0 || Index >= int32(LDSliceVfx::EBodyEvent::Count)) { return; }
     if (CastSource && (!CastSource->CanShowImpact() || !FMath::IsFinite(AgeSeconds) || AgeSeconds >= .2f)) { return; }
-    EnsureLoaded();
-    const TConstArrayView<TObjectPtr<UNiagaraSystem>> EventLayers = BodyEventLayers(Index);
+    const TConstArrayView<TObjectPtr<UNiagaraSystem>> EventLayers = EventLayersNow(Index);
     const float Strength = FMath::Clamp(LocalEffectScale(), 0.f, 1.f);
     if (EventLayers.IsEmpty() || Strength <= 0.f) { return; }
     using EEvent = LDSliceVfx::EBodyEvent;
@@ -2651,7 +2895,7 @@ void ULDImpactFxSubsystem::PlayBodyEventLayers(LDSliceVfx::EBodyEvent Event, con
 
 UNiagaraComponent* ULDImpactFxSubsystem::PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("PlayPack"));
     const int32 Index = int32(Pack);
     if (!FApp::CanEverRender() || Index < 0 || Index >= int32(LDSliceVfx::EPack::Count) || At.ContainsNaN() || !FMath::IsFinite(Scale) || Scale <= 0.f) { return nullptr; }
     LoadPack(Pack);
@@ -2687,7 +2931,7 @@ float ULDImpactFxSubsystem::FreezeRootSeconds()
 void ULDImpactFxSubsystem::Chain(const ULDHumanoidVisualComponent& Victim, const FVector& From, const FVector& To, bool bChained,
     const LDSliceVfx::FLook& Look, float AgeSeconds)
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("Chain"));
     if (!FApp::CanEverRender() || !Victim.CanShowImpact() || From.ContainsNaN() || To.ContainsNaN() || !FMath::IsFinite(AgeSeconds)) { return; }
     const float Thin = FMath::Clamp(Look.EffectScale, 0.f, 1.f);
     if (Thin <= 0.f || Look.Size <= 0.f || Look.Seconds <= 0.f || Look.Glow <= 0.f) { return; }
@@ -2702,7 +2946,7 @@ void ULDImpactFxSubsystem::Chain(const ULDHumanoidVisualComponent& Victim, const
 }
 void ULDImpactFxSubsystem::ForEachGenerated(TFunctionRef<void(UNiagaraComponent&)> Visit) const
 {
-    EnsureLoaded();
+    EnsureLoaded(TEXT("ForEachGenerated"));
     for (const FLive& Shown : Live)
     {
         UNiagaraComponent* Effect = Shown.Effect.Get();

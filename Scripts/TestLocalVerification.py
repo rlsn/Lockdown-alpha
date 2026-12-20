@@ -109,6 +109,36 @@ class LocalVerificationTests(unittest.TestCase):
         docs = verify.make_plan(self.root, ["docs/DEVELOPMENT.md"])
         self.assertNotIn("CheckOfflineContracts", [step["id"] for step in docs["steps"]])
 
+    def test_shader_only_change_compiles_regenerates_and_smokes_without_a_build(self):
+        self.write(verify.AIM_SHADER, "return 0;\n")
+        plan = verify.make_plan(self.root, [verify.AIM_SHADER])
+        self.assertEqual([step["id"] for step in plan["steps"]], ["docs", "aim-shader", "aim-material", "aim-smoke"])
+        self.assertEqual(plan["steps"][2]["outputs"], [verify.AIM_MATERIAL])
+        self.assertNotIn("No automatic local check", " ".join(plan["deferred"]))
+        # A material newer than its sources is not regenerated; a HUD source still smokes after the build.
+        self.write(verify.AIM_MATERIAL, "asset")
+        fresh = verify.make_plan(self.root, [verify.AIM_SHADER])
+        self.assertNotIn("aim-material", [step["id"] for step in fresh["steps"]])
+        hud = verify.make_plan(self.root, ["Source/Lockdown/Private/UI/LDHUD.cpp"])
+        ids = [step["id"] for step in hud["steps"]]
+        self.assertLess(ids.index("editor"), ids.index("aim-smoke"))
+        other = verify.make_plan(self.root, ["Source/Lockdown/Private/AI/LDOpponentPolicy.cpp"])
+        self.assertNotIn("aim-smoke", [step["id"] for step in other["steps"]])
+
+    def test_ui_root_change_runs_the_fault_bumper_page_after_the_build(self):
+        plan = verify.make_plan(self.root, ["Source/Lockdown/Private/UI/LDUIRoot.cpp"])
+        ids = [step["id"] for step in plan["steps"]]
+        self.assertLess(ids.index("editor"), ids.index("fault-bumper"))
+        step = plan["steps"][ids.index("fault-bumper")]
+        self.assertEqual(step["command"][-3:], ["Scripts/CaptureUICoverage.ps1", "-Pages", "Match_Fault"])
+        self.assertIn("Binaries", step["inputs"])
+        self.assertNotIn("aim-smoke", ids)
+        script = verify.make_plan(self.root, ["Scripts/CaptureUICoverage.ps1"])
+        self.assertIn("fault-bumper", [s["id"] for s in script["steps"]])
+        self.assertNotIn("No automatic local check", " ".join(script["deferred"]))
+        hud = verify.make_plan(self.root, ["Source/Lockdown/Private/UI/LDHUD.cpp"])
+        self.assertNotIn("fault-bumper", [s["id"] for s in hud["steps"]])
+
     def test_executed_steps_are_marked_orchestrated(self):
         seen = {}
 

@@ -5,6 +5,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
+#include "UObject/ObjectKey.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "NavigationData.h"
@@ -146,26 +147,69 @@ namespace LDPathSteering
             return ByY <= ByX ? FVector2D(P.X, (P.Y >= 0. ? 1. : -1.) * (Wide + 1.)) : FVector2D((P.X >= 0. ? 1. : -1.) * (Long + 1.), P.Y);
         }
 
+        // The creation actors of a world, listed by actor iteration and kept while the world's scene stamp holds (no actor
+        // joined, no level came or went): every mover of every step reads the same list, and each entry's state (collision,
+        // a break, its footprint) is read live below. One destroyed since drops out as the iteration would skip it.
+        struct FCandidates
+        {
+            LDNativeGround::FSceneStamp Stamp;
+            bool bBuilt = false;
+            TArray<TWeakObjectPtr<ALDCombatBagBlocker>> Blockers;
+            TArray<TWeakObjectPtr<ALDObservedProjectileProxy>> Proxies;
+            TArray<TWeakObjectPtr<ALDBreakableProp>> Props;
+        };
+
+        const FCandidates& CandidatesOf(UWorld& World)
+        {
+            check(IsInGameThread());
+            static TMap<TObjectKey<UWorld>, FCandidates> Memo;
+            const LDNativeGround::FSceneStamp Stamp = LDNativeGround::SceneStamp(World);
+            const TObjectKey<UWorld> Key(&World);
+            FCandidates* Found = Memo.Find(Key);
+            if (!Found)
+            {
+                for (auto It = Memo.CreateIterator(); It; ++It) { if (!It.Key().ResolveObjectPtr()) { It.RemoveCurrent(); } }
+                Found = &Memo.Add(Key);
+            }
+            if (!Found->bBuilt || !(Found->Stamp == Stamp))
+            {
+                Found->Blockers.Reset();
+                Found->Proxies.Reset();
+                Found->Props.Reset();
+                for (TActorIterator<ALDCombatBagBlocker> It(&World); It; ++It) { Found->Blockers.Add(*It); }
+                for (TActorIterator<ALDObservedProjectileProxy> It(&World); It; ++It) { Found->Proxies.Add(*It); }
+                for (TActorIterator<ALDBreakableProp> It(&World); It; ++It) { Found->Props.Add(*It); }
+                Found->Stamp = Stamp;
+                Found->bBuilt = true;
+            }
+            return *Found;
+        }
+
         void Collect(UWorld& World, TArray<FLDCreationFootprint>& Out)
         {
-            for (TActorIterator<ALDCombatBagBlocker> It(&World); It; ++It)
+            const FCandidates& Candidates = CandidatesOf(World);
+            for (const TWeakObjectPtr<ALDCombatBagBlocker>& Weak : Candidates.Blockers)
             {
-                if (It->GetActorEnableCollision()) { Out.Add(It->Footprint()); }
+                const ALDCombatBagBlocker* Blocker = Weak.Get();
+                if (Blocker && Blocker->GetActorEnableCollision()) { Out.Add(Blocker->Footprint()); }
             }
-            for (TActorIterator<ALDObservedProjectileProxy> It(&World); It; ++It)
+            for (const TWeakObjectPtr<ALDObservedProjectileProxy>& Weak : Candidates.Proxies)
             {
+                const ALDObservedProjectileProxy* Proxy = Weak.Get();
                 FLDCreationFootprint Print;
-                if (It->CollidesLocally() && It->ReadFootprint(Print)) { Out.Add(Print); }
+                if (Proxy && Proxy->CollidesLocally() && Proxy->ReadFootprint(Print)) { Out.Add(Print); }
             }
             // Phase 4R: a whole street prop (L_Demo's runtime layout, LDPropLayout) blocks like a creation; its debris does not.
-            for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
+            for (const TWeakObjectPtr<ALDBreakableProp>& Weak : Candidates.Props)
             {
-                if (It->IsBroken() || !It->bSolidWhenIntact || !It->GetActorEnableCollision()) { continue; }
-                const FBox Box = It->Bounds();
+                const ALDBreakableProp* Prop = Weak.Get();
+                if (!Prop || Prop->IsBroken() || !Prop->bSolidWhenIntact || !Prop->GetActorEnableCollision()) { continue; }
+                const FBox Box = Prop->Bounds();
                 if (!Box.IsValid) { continue; }
                 const FVector Half = Box.GetExtent();
                 FLDCreationFootprint Print;
-                Print.Centre = It->FootCm();
+                // ALDBreakableProp::FootCm of the same bounds.
+                Print.Centre = FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
                 Print.Along = Half.X >= Half.Y ? FVector2D(1, 0) : FVector2D(0, 1);
                 Print.HalfLengthCm = FMath::Max(Half.X, Half.Y);
                 Print.HalfWidthCm = FMath::Min(Half.X, Half.Y);
@@ -204,8 +248,14 @@ namespace LDPathSteering
         const FVector Foot = Body.GetNavAgentLocation();
         const double Radius = Capsule->GetScaledCapsuleRadius();
         // The full body width, kept off the floor as the detour's sweeps are; a corner needs walkable ground of its own.
-        FCollisionQueryParams Query = LDNativeGround::Query(*World);
-        Query.AddIgnoredActor(&Body);
+        // The query's ignore list is the world's shared one (LDNativeGround::SharedQuery); this call's copy with the body
+        // ignored is made only once a sweep or overlap needs it (most calls find no creation on the walk).
+        TOptional<FCollisionQueryParams> QueryMemo;
+        const auto Query = [&]() -> const FCollisionQueryParams&
+        {
+            if (!QueryMemo) { QueryMemo.Emplace(LDNativeGround::SharedQuery(*World)); QueryMemo->AddIgnoredActor(&Body); }
+            return *QueryMemo;
+        };
         const FVector Height(0., 0., Capsule->GetScaledCapsuleHalfHeight());
         const FCollisionShape Shape = FCollisionShape::MakeCapsule(float(FMath::Max(1., Radius - DetourContactSkinCm)),
             float(FMath::Max(1., Capsule->GetScaledCapsuleHalfHeight() - DetourContactSkinCm)));
@@ -233,7 +283,7 @@ namespace LDPathSteering
             {
                 FVector Ground;
                 if (!LDCreationGround::GroundNear(*World, FVector(Exit, Path[Index].Z), Ground) || Covering(Ground)
-                    || LDNativeGround::Overlaps(*World, Ground + Height, Shape, Query))
+                    || LDNativeGround::Overlaps(*World, Ground + Height, Shape, Query()))
                 { continue; }
                 Path[Index] = Ground;
                 bChanged = true;
@@ -295,7 +345,7 @@ namespace LDPathSteering
         const auto LegClear = [&](const FVector& LegFrom, const FVector& LegTo)
         {
             FHitResult Blocked;
-            if (LDNativeGround::Sweep(*World, Blocked, LegFrom + Height, LegTo + Height, Shape, Query)) { return false; }
+            if (LDNativeGround::Sweep(*World, Blocked, LegFrom + Height, LegTo + Height, Shape, Query())) { return false; }
             const int32 Steps = FMath::Clamp(FMath::CeilToInt(FVector::Dist2D(LegFrom, LegTo) / Radius), 1, 8);
             for (int32 Step = 1; Step <= Steps && Registry; ++Step)
             {
@@ -406,7 +456,7 @@ namespace LDPathSteering
         // leg leading away from it pass.
         const FCollisionShape Shape = FCollisionShape::MakeCapsule(float(FMath::Max(1., Radius - DetourContactSkinCm)),
             float(FMath::Max(1., Capsule->GetScaledCapsuleHalfHeight() - DetourContactSkinCm)));
-        FCollisionQueryParams Query = LDNativeGround::Query(*World);
+        FCollisionQueryParams Query = LDNativeGround::SharedQuery(*World);
         Query.AddIgnoredActor(&Body);
 
         // Only static blockers stall a walk: bodies pass each other while walking (soft collision), so none is gone round.
@@ -503,7 +553,7 @@ namespace LDPathSteering
         const FVector Centre = Body.GetActorLocation();
         const FCollisionShape Shape = Capsule->GetCollisionShape();
         const double Radius = Shape.GetCapsuleRadius();
-        FCollisionQueryParams Query = LDNativeGround::Query(World);
+        FCollisionQueryParams Query = LDNativeGround::SharedQuery(World);
         Query.AddIgnoredActor(&Body);
         FVector SweepStart = Centre;
         FCollisionShape Departure = Shape;

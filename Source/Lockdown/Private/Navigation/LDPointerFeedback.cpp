@@ -208,11 +208,11 @@ void ALDPointerFeedback::ReadMarks(TArray<FStroke>& Strokes, TArray<FRing>& Ring
         const float Progress = AttackAge / AttackSeconds;
         const float Fade = 1.f - FMath::Square(Progress);
         const float Radius = FMath::Lerp(92.f, 62.f, 1.f - FMath::Square(1.f - Progress));
-        Rings.Add({Feet + FVector(0, 0, 3), Radius, AttackColor.CopyWithNewOpacity(Fade), 2.f, true, true});
+        Rings.Add({Feet + FVector(0, 0, 3), Radius, AttackColor.CopyWithNewOpacity(Fade), 2.f, true, true, AttackHandle});
     }
     if ((!bAttacking || AttackHandle != HoverHandle || AttackEpoch != HoverEpoch) && TargetFeet(HoverHandle, HoverEpoch, Feet))
     {
-        Rings.Add({Feet + FVector(0, 0, 3), 74., AttackColor.CopyWithNewOpacity(.78f), 1.7f, true, true});
+        Rings.Add({Feet + FVector(0, 0, 3), 74., AttackColor.CopyWithNewOpacity(.78f), 1.7f, true, true, HoverHandle});
     }
     if (TargetFeet(SelectedHandle, SelectedEpoch, Feet))
     {

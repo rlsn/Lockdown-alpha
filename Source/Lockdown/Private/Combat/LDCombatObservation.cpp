@@ -47,6 +47,8 @@ namespace
     constexpr int64 CreationBurstMs=400;
 }
 
+uint8 ALDCombatDirector::PublicElementsOf(const FLDCombatHit& Hit) { return ElementsOfHit(Hit); }
+
 void ALDCombatDirector::CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs)
 {
     if (!Key.IsValid() || Cue==0 || Cue>LDObservation::MaxCreationCue) { return; }
@@ -167,7 +169,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     { InOut.CueFlags|=LDObservation::ProtoAgencyGuard; }
     InOut.CueFlags|=ControlWindowFlags(*State,NowMs);
     InOut.CueFlags|=CardAuraFlagsOf(*State,&Body,NowMs)
-        &(State->Victim.Kind==ELDVictimKind::Contender ? LDObservation::CardAuraMask : uint8(LDObservation::ChaseRing));
+        &(State->Victim.Kind==ELDVictimKind::Contender ? LDObservation::CardAuraMask : uint16(LDObservation::ChaseRing));
     if (State->Cues.LastHitAtMs>0 && NowMs>=State->Cues.LastHitAtMs
         && NowMs-State->Cues.LastHitAtMs<LDCombatCues::HitHoldMs)
     {
@@ -268,16 +270,38 @@ bool ALDCombatDirector::PublicCastLook(const FLDBodyCombatState& Body, const FLD
     return true;
 }
 
-uint8 ALDCombatDirector::ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs)
+uint16 ALDCombatDirector::ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs)
 {
     // ST-01: public while the window lasts, on every body kind.
-    uint8 Flags=0;
+    uint16 Flags=0;
     if (NowMs<Body.ControlBudget.ImmuneUntilMs) { Flags|=LDObservation::ControlImmune; }
     if (NowMs<Body.Displacement.SteadyUntilMs) { Flags|=LDObservation::PushSteady; }
+    if (NowMs<Body.ForcedPushUntilMs) { Flags|=LDObservation::Shoved; }
+    // reflect_stance: enemy flights reaching it now turn back, so everyone who sees it is told.
+    if (NowMs<Body.ReflectUntilMs) { Flags|=LDObservation::ReflectWindow; }
     return Flags;
 }
 
-uint8 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
+void ALDCombatDirector::NoteThornReturn(const FLDCombatHit& Reflect, const FLDBodyCombatState& Attacker, const ALDCharacter& AttackerActor,
+    int64 DamageP2)
+{
+    ++ThornReturnsShown;
+    LastThornReturn.Attacker=Reflect.Target;
+    LastThornReturn.Holder=Reflect.SourceBody;
+    LastThornReturn.Strength=LDObservation::ThornStrengthOf(DamageP2,Attacker.Resources.MaxHpP2);
+    ALDGameMode* FxMode=Core();
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_THORN_RETURN t=%lld attacker=%s holder=%s damage=%lld strength=%d"),FxMode ? FxMode->GetAuthorityNowMs() : int64(-1),
+        *LDLog::Id(Reflect.Target.Victim.EntityId),*LDLog::Id(Reflect.SourceEntity),DamageP2,int32(LastThornReturn.Strength));
+    if (!FxMode) { return; }
+    const FVector At=FootOf(AttackerActor);
+    ALDCharacter* HolderActor=nullptr;
+    FindBody(Reflect.SourceBody,&HolderActor);
+    const FVector From=HolderActor ? FootOf(*HolderActor) : At;
+    FxMode->ShowBodyMechanicFx(Reflect.Target,AttackerActor,ELDMechanicFx::ThornReturn,At,From,0,LastThornReturn.Strength,
+        Reflect.SourceEntity);
+}
+
+uint16 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
 {
     const auto* Mode=Core();
     if (!Mode) { return 0; }
@@ -286,7 +310,7 @@ uint8 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
     {
         const FLDBodyCombatState& Body=Pair.Value;
         if (Body.Victim.EntityId!=Entity || Body.bPendingDeath) { continue; }
-        uint8 Flags=ControlWindowFlags(Body,NowMs)|CardAuraFlagsOf(Body,Pair.Key.Get(),NowMs);
+        uint16 Flags=ControlWindowFlags(Body,NowMs)|CardAuraFlagsOf(Body,Pair.Key.Get(),NowMs);
         if (Proto.bAgency && NowMs<Body.Agency.GuardUntilMs) { Flags|=LDObservation::ProtoAgencyGuard; }
         return Flags;
     }
@@ -427,6 +451,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             if (Projectile.PriorTravelCm+Projectile.TravelledCm >= Projectile.SpeedCmPerSec * LDObservation::SkillFlightEntryAgeSeconds)
             { Fact.FlightVisual |= LDObservation::OngoingSkillFlight; }
             Fact.FlightVisual |= uint8((Projectile.Payload.FlightTier & 3) << LDObservation::FlightTierShift);
+            // The way back wears the return look (its trail's return dust).
+            if (Projectile.bReturned) { Fact.FlightVisual |= LDObservation::ReturningSkillFlight; }
         }
         // A crafted flight carries its hit's elements, so its body takes their ink.
         if (!bSpellWave && !bMonster && !bFlyingBasic) { Fact.Elements=ElementsOfHit(Projectile.Payload); }
@@ -434,13 +460,18 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
     const auto* Mode=Authority();
     if (!Mode) { Error=TEXT("Observed skill effects require the current match."); return false; }
     const int64 NowMs=Mode->GetAuthorityNowMs();
+    // Mechanics phase 2: a wall's rise, and a tape or link line's first moments, warn everyone where it stands.
+    const FLDDemoContentSnapshot* LayContent=Catalog();
+    const int64 LayWarnMs=LayContent ? FMath::Max<int64>(LayContent->Get().Parameters.Grammar.WallRiseMs,0) : 0;
+    const auto WarnLeft=[NowMs](int64 UntilMs) { return UntilMs>NowMs ? uint32(FMath::Min<int64>(UntilMs-NowMs,MAX_uint32)) : uint32(0); };
     for (const auto& Ground : GroundEffects)
     {
         FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
         Fact.Key=Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId;
         Fact.SourceEntity=Ground.Payload.SourceEntity;
         Fact.PositionCm=Ground.CentreCm;
-        Fact.Heading=FVector2D(1,0);
+        // A spring trap faces the way it launches.
+        Fact.Heading=Ground.bTrap && !Ground.LaunchDir.IsNearlyZero() ? FVector2D(Ground.LaunchDir.X,Ground.LaunchDir.Y).GetSafeNormal() : FVector2D(1,0);
         Fact.Look=Ground.bTrap
             ? (Ground.bTriggered && NowMs<Ground.ReadyAtMs ? ELDObservedProjectileLook::FlyerArming : ELDObservedProjectileLook::FlyerArmed)
             : Ground.Origin==ELDCombatGroundOrigin::Impact
@@ -456,15 +487,18 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         const FLDBodyCombatState& Body=Pair.Value;
         if (Body.bPendingDeath || !Body.Action.IsSet() || !Body.Action->Landing.IsSet()) { continue; }
         const FLDCombatLandingPreview& Landing=Body.Action->Landing.GetValue();
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Landing.ObservedKey;
-        Fact.SourceEntity=Body.Victim.EntityId;
-        Fact.PositionCm=Landing.CentreCm;
-        Fact.Heading=FVector2D(1,0);
-        Fact.Look=ELDObservedProjectileLook::BookShadow;
-        Fact.RadiusCm=float(Landing.RadiusCm);
-        Fact.InnerRadiusCm=float(Landing.InnerRadiusCm);
-        Fact.WarningRemainingMs=uint32(FMath::Clamp<int64>(Landing.ImpactAtMs-NowMs,0,MAX_uint32));
+        for (int32 Spot=-1; Spot<Landing.FanCentresCm.Num(); ++Spot)
+        {
+            FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
+            Fact.Key=Spot<0 ? Landing.ObservedKey : Landing.FanKeys[Spot];
+            Fact.SourceEntity=Body.Victim.EntityId;
+            Fact.PositionCm=Spot<0 ? Landing.CentreCm : Landing.FanCentresCm[Spot];
+            Fact.Heading=FVector2D(1,0);
+            Fact.Look=ELDObservedProjectileLook::BookShadow;
+            Fact.RadiusCm=float(Landing.RadiusCm);
+            Fact.InnerRadiusCm=float(Landing.InnerRadiusCm);
+            Fact.WarningRemainingMs=uint32(FMath::Clamp<int64>(Landing.ImpactAtMs-NowMs,0,MAX_uint32));
+        }
     }
     for (const FLDCombatZone& Zone : Zones)
     {
@@ -500,18 +534,32 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.PositionCm=Bag.CentreCm;
         Fact.RadiusCm=float(Bag.BodyRadiusCm);
         Fact.Elements=Bag.bEscort || Bag.bStake ? 0 : ElementsOfHit(Bag.Payload);
+        // Presentation: what it is, and how much of its health and life is left (a wall's bar and clock).
+        Fact.Creation=Bag.bEscort ? LDObservation::CreationBoard : Bag.bStake ? LDObservation::CreationStake : LDObservation::CreationPlain;
+        {
+            const int64 MaxHp=FMath::Max(Bag.MaxHpP2,Bag.HpP2);
+            const int64 Life=Bag.ExpiresAtMs-Bag.PlacedAtMs;
+            const auto Share=[](int64 Part, int64 Whole)
+            { return Whole>0 ? uint8(FMath::Clamp<int64>((FMath::Clamp<int64>(Part,0,Whole)*255+Whole-1)/Whole,1,255)) : uint8(0); };
+            Fact.HealthQ=Bag.HpP2>0 ? Share(Bag.HpP2,MaxHp) : 0;
+            Fact.TimeQ=Bag.ExpiresAtMs>NowMs ? Share(Bag.ExpiresAtMs-NowMs,Life) : 0;
+        }
         if (Bag.HalfLengthCm>0)
         {
             Fact.Heading=FVector2D(Bag.Along.X,Bag.Along.Y).GetSafeNormal();
             Fact.Look=ELDObservedProjectileLook::BagWall;
             Fact.LengthCm=float((Bag.HalfLengthCm+Bag.BodyRadiusCm)*2.);
+            if (!Bag.bRisen) { Fact.WarningRemainingMs=WarnLeft(Bag.RiseUntilMs); }
             continue;
         }
-        Fact.Heading=FVector2D(1,0);
+        // A standing board faces along its face line.
+        Fact.Heading=Bag.bEscort ? FVector2D(Bag.Along.X,Bag.Along.Y).GetSafeNormal() : FVector2D(1,0);
+        if (Fact.Heading.IsNearlyZero()) { Fact.Heading=FVector2D(1,0); }
         Fact.Look=ELDObservedProjectileLook::Bag;
     }
     // Tapes and link lines are public lines a crossing body trips; a tape carries its release's elements.
-    const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B, uint8 Elements)
+    const auto AddLine=[&Out,&WarnLeft,LayWarnMs](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B, uint8 Elements,
+        uint8 Kind, int64 LaidAtMs)
     {
         const FVector Span=B-A;
         FLDObservedProjectileFact& Line=Out.AddDefaulted_GetRef();
@@ -523,16 +571,19 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Line.LengthCm=float(Span.Size2D());
         Line.RadiusCm=TripLineHalfWidthCm;
         Line.Elements=Elements;
+        Line.Creation=Kind;
+        Line.WarningRemainingMs=LaidAtMs>0 ? WarnLeft(LaidAtMs+LayWarnMs) : 0;
     };
     for (const FLDCombatTape& Tape : Tapes)
     {
         if (Tape.EndMs<=NowMs || FVector::Dist2D(Tape.A,Tape.B)<1.) { continue; }
         const uint8 Elements=Tape.CastLedger && Tape.CastLedger->SourcePayload ? ElementsOfHit(*Tape.CastLedger->SourcePayload) : 0;
-        AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B,Elements);
+        AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B,Elements,LDObservation::CreationTape,Tape.LaidAtMs);
     }
     TArray<FLDCombatLinkSegment> Links;
     LinkSegments(Links);
-    for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B,0); }
+    for (const FLDCombatLinkSegment& Link : Links)
+    { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B,0,LDObservation::CreationLinkLine,Link.SinceMs); }
     // Shield shard bursts, and bags and traps going off.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {

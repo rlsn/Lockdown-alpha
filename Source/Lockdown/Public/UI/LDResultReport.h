@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Blueprint/UserWidget.h"
 #include "Combat/LDDamageRecap.h"
 #include "Framework/LDCaptureTypes.h"
@@ -75,7 +76,7 @@ public:
     // A2: the seal slammed down for SealSeconds before the winner banner: a delivery that decided it 「绝杀交章 · 定局！」,
     // any other crowned end 「终局落定！」, none without a champion.
     static FString SealOf(const FLDResultView& Result);
-    static constexpr float SealSeconds=.45f;
+    static constexpr float SealSeconds=float(LDMotionTokens::Wave);
     // The page header's verdict before the gold 淫人王 (bCrowned) for a result and its champion's name.
     static FString VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned);
     // The design-space table rows the comparison picks from (probes press them through the real hit test).

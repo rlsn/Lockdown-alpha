@@ -116,8 +116,11 @@
   `charge`、`zone_attach`、`dual_damage` 第二张只再付代价、不再加效果。
 - **投送的含义**：区域、书包与墙、陷阱、连线桩、`creation_burst` 在投掷落点、自身脚下、锁定目标脚下或弹道停处；封条在投掷落点、锁定目标脚下（都可拖动定方向）或沿方向瞄准拉出；
   拉向中心的拉近在投掷或自身以冲击或区域中心为中心，锁定以目标脚下，方向以弹道命中的身体；`reshape` 的射程也加投掷技能。
-  空降跳到投掷落点，或落在锁定目标靠施法者一侧贴身处；天女散花在方向上分出三发弹道，在投掷上落三处（瞄准处与绕施法者左右各转扇形角一半，
+  空降跳到投掷落点，或落在锁定目标靠施法者一侧贴身处；天女散花在方向上分出三发弹道，在投掷上落三处（瞄准处与绕施法者左右各转张角一半，
   两侧落点与地面技能一样从施法者落到合法地面上：被墙或边界挡住就落短，无处可落就不落，`LandFanSpots`）；
+  投掷上的总张角随投掷距离张开（用户决定 2026-12-18“距离本体越远散的越开”，`LDGroundFan`）：贴脸 18°（扇形角更小则取扇形角），
+  满射程张满扇形角（75°），其间按平面投掷距离 / 射程线性插值；有前摇预警的投掷在受理时连同两侧落点一起锁定并公开预警，释放就落在预警处；
+  长按瞄准与快印按同一公式画出全部落点（`ULDHUD::FanLandingsOf`）；
   锁定技能的糖葫芦先命中目标，再以同槽方向卡面的弹道（弹速与宽度）从目标沿施法者到目标的方向接着飞本技能的射程，穿过 `count` 个身体（`DeliverReleasePayload`）。
   拆迁、连锁、交换、牵绳、天女散花仍不能装锁定（拆迁只作用于命中的摆件）；封条、空降、天女散花不能装自身。
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
@@ -125,7 +128,7 @@
   （`LDSkillCraft::CopyShareBp`）。打折只动 `LDEffectOps::ScaleCopy` 认定的加性强度字段：基值、系数与比例（不含门槛、`hp_below`、自减速与 ×1 以上的倍率）、`distance`、
   眩晕与减速的 `duration`；层数、半径、间隔、角度、速度与形状倍率（`reshape`、`flight`）、成本（`craft_cost`、`hp_cost`、`control_guard`）与 `all_in` 不动。
   自定义字段的 op（Review1-A）在 `ScaleCopy` 里逐个列出强度项：`stat_scale` 的比例与助跑推距上限、`self_buff` 的减伤 / 属性 / `by_stat` 包、`empower_basic`、
-  `triggered_shield`、`knockback_impact`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与成长牌的属性；元素与落点 / 陷阱的形状比例不动。
+  `triggered_shield`、`delivery_amp`、`skill_crit`、`speed_factor`、`skate_blade` 与成长牌的属性；元素与落点 / 陷阱的形状比例不动。
   连珠炮第 2 张的 `ratio` 也按份额，编译时各张的每发份额相加（不超过整发），发数与窗口取第一张。
   技能载荷在 `LDSkillCraft::Compose`，修饰与本体牌在 `CollectCardEffects`，HUD 本体普攻拆解与 AI 走同一编译。
   **二阶形态**：没有配方要求时一个技能上 2 张同名牌即为二阶（`LDSkillCraft::SkillEvolved` / `HasEvolvedPair`），施法外观带 `LDCastLook::Evolved`（观察 schema 45）。
@@ -277,11 +280,34 @@
   被压住的这 0.25 s 仍记进死者的承伤时间线（`FLDBodyCombatState::ControlLog`，经 `RecapControlCommitted` 记成推人者的一段击退），死因面板的「被控总计」与「控制来源」都算它。
   只有带升级来源的推（`FLDCombatHit::KnockbackWallStunMs`，`UpgradeWallPin`）把钉墙换成真眩晕：拿你当球踢（`push_crash` 的 `wall_stun` 0.6 s，
   同 op 的鱼叉配方同样升级）、王牌·E（0.65 s，`SKILL.AceWallStunSec`），以及重做版千斤重锤（第三拳的推动带 `wall_stun` 0.6 s，`FLDCombatHit::UpgradeWallPin`）；自动强化实验的撞墙眩晕也走这个升级。
-  剩余推距不足 80 cm 的撞墙什么都不发生（包括拿你当球踢，原先任何撞墙都眩晕）。
-  墙不受书包的每技能数量上限：每堵墙按自己的寿命存在，冷却允许几堵就立几堵。墙中点落在瞄准处地面上，阻挡体按约 `LDCreationGround::SegmentCm` 一段分段，
+  剩余推距不足 80 cm 的撞墙不钉墙，也不触发撞墙眩晕升级（包括拿你当球踢，原先任何撞墙都眩晕）；牌自带的撞击伤害、`impact_damage`、撞墙反弹与传递（`AnswerPushBlock`）和飞行撞击（`QueueFlightCrash`）照常结算，不看剩余推距。
+  同一技能每份最多 `COMBAT.CreationLiveCap` 3 堵墙同时存在，多立时最早那堵沉下（`PlaceBag`，`LD_BAG_WALL_SINK`）。墙中点落在瞄准处地面上，阻挡体按约 `LDCreationGround::SegmentCm` 一段分段，
   每段立在其下方的可走地面上（`LineFeet`，向两侧逐段沿坡找地面），所以坡上的墙贴着坡面；客户端代理用同一算法摆放墙段。
   墙落下、滑到或被挂到谁身上，被压住的身体都可走出来（服务器阻挡体与远端客户端代理在它离开前忽略它，`FLDCombatBag::Ghosts`、`GhostBodiesInBag`），离开后照常阻挡；
   挂在身体上的墙不挡它自己的主人。
+- **Mechanics phase 2（PO 2026-12-20 批准）**：
+  - 墙升起 `COMBAT.WallRiseSec` 0.3 s（`FLDCombatBag::bRisen`、`RiseUntilMs`、`RaiseWall`）：升起中阻挡体已在，原本站在墙线上的身体可走出，
+    但飞行物、爆炸遮挡、近战和冲刺打墙都还不认它；远端代理和观察者看到它的占地警示（`WarningRemainingMs`）。立好时仍站在墙上的身体被挤到离脚下近的一侧
+    （`StartDemoDash` 的无控制短滑，`ALDCombatDirector::ShoulderSeconds` 0.12 s，`LD_BAG_WALL_RISEN`）。
+  - 立好的墙挡住它主人自己其他释放的飞行物（立它的那次释放除外；有 `wall_bounce` 的飞行物照常反弹），挡住墙后身体与摆件受到的区域伤害
+    （`WallShields`：区域中心与目标分在墙两侧且连线穿过墙身）。近战普攻打墙后的人时打到墙上（`LandBasic`），冲刺撞上敌人的墙打它一下
+    `COMBAT.DashWallStrikeADRatio` 1 × AD（每次冲刺一次，`ResolveDashContacts`，`LD_COMBAT_WALL_STRUCK`）。
+  - 基础撞墙反弹：任何推（拉、自己的位移和基础反弹那一段除外）被墙拦下，都弹回剩余推距的 `COMBAT.WallReboundRatio` 20%，不看 80 cm 门槛，
+    无伤害无控制；剩余 ≥ 80 cm 时照常钉墙（窗口延长与冲击伤害），身体同时弹开；带 `push_rebound` 或弹性墙时用牌的数值代替基础反弹。
+  - 基础撞人带开：被推的身体撞上别的身体，把剩余推距的 `COMBAT.BodyCarryRatio` 25% 传给对方（无伤害，同一次释放对同一人一次，带开的那段不再带开）；
+    `push_transfer` 用牌的数值。人肉保龄球与拿你当球踢各自带一下 120 cm / 0.15 s 的小击退，单独装也能用（去掉了 `requires: displace`）。
+  - 弹簧陷阱（原地雷 `contact_trap`）：踩中后 `delay` 0.1 s 弹起，把半径内的人沿放置时拖动的方向（不拖则沿扔出方向）弹飞 `COMBAT.TrapLaunchCm` 2 m /
+    `COMBAT.TrapLaunchSec` 0.2 s（包内更长的推取长者），走普通击退，因此会撞墙、撞人；不再炸书包和道具。再放不会引爆旧的，同一技能每份最多 3 个，超出时最早的悄悄消失。
+  - 反弹板（`escort_bag`）：立在施法者前方 `distance` 处，板面沿拖动方向（不拖则垂直于瞄准方向），多份沿板面并排，不再跟随；飞行物和被推的身体都按板面镜面反弹，
+    几乎贴着板面方向（约 11° 内）撞上的从板边直接弹回。主人自己其他释放的飞行物（立板的那次释放除外）撞上自己的板同样镜面反弹，仍算主人的
+    （载荷、记功、附带、落点、已打中的人都不变，不打折），且永远打不到主人自己；敌方飞行物照旧变成板主的并按 `ReflectKeepBp` 打折。一次反弹后飞行物离开这块板之前
+    不会再被它反弹（`FLDCombatProjectile::LastBoardKey`），总次数仍受 `MaxFlightReflections` 限制；次数用完时自己的板挡下它（不伤板）。反弹姿态仍只反弹别人的飞行物。
+    瞄准的弹道预览也按自己的板折线。
+  - 弹弹乐的飞行物撞任何人立的墙都反弹（每撞一次用一次）；回旋镖在任何停下的地方折回（射程尽头、打中人没穿透、墙、摆件、道具），回程重新拿到发射时的穿透数，
+    所以乒乓的穿透是去程、回程各算。
+  - 击退曲线“快出、硬停”（`LDDashCurve::KnockProgress`）：同样距离同样时间，出手按原起速，末端仍以平均速度的 `KnockEndSpeedRatio` 0.6 倍运动后停下，
+    不再在尾段慢爬；只用于击退（`FLDRootMotionSource_EaseOutDash::bHardStop`），自愿冲刺沿用原曲线。
+  - 地头蛇的“范围 +50%”按面积：圆半径 × √1.5（`LDSkillCraft::RadiusDeltaBp`），带宽线性；王牌·E 的 `SKILL.AceShapeScale` ×1.3 是形状（半径）倍率，与本节文字一致，未改。
 - **街头摆件**（P4-D，`ALDBreakableProp`，`PROP.*`）：街头摆件用标准元素和地面状态无主结算，不产生硬控或眩晕，净空门禁内为纯碎景。
 - **拖动放线**：投掷和锁定技能的封条和墙可以拖动放置。投掷按下处定中点，锁定按在目标身上、以目标脚下为中点，拖到的方向就是线的方向（请求的 `Target.Direction`，
   落进 `FLDCombatCastLedger::LineAlong`；锁定的拖动由按下时钉住的目标与落点决定，`LineUnits`）；不拖或拖得太短时，线仍以中点为中心，垂直于施法者脚下到落点或目标的方向。
@@ -323,7 +349,7 @@
   - 存盾不吞掉当场命中，而是在护盾中另存一份载荷：破盾时按 50%、到期时按 25% 结算，范围由卡牌决定。
     技能自己不给盾时，副本存进施法者当前还没存东西的护盾（任何来源）；没有可用护盾时，获得最大生命 10%、持续 3 秒的护盾来存放副本。
   - 赊账当场照常命中，并另记这次结算伤害的一半；同一施法者的下一次主普攻结清，额外结算记账伤害（`WithholdTab`、`SettleTabs`）；到期自动结清。结账不重算首次命中的伤害因子或抗性，仍读取目标当前护盾和保护。
-- **支付**：改道牌只付自己的 `craft_cost`，派生结算不再收费。弹弓把拉近牌自带的距离当拉近，技能其余的推距在拉近结束后沿按下时的瞄准方向甩出（光标方向；地面与锁定技能为朝落点或目标的方向；按下没带方向时用释放时的朝向），两段距离不相加。
+- **支付**：改道牌只付自己的 `craft_cost`，派生结算不再收费。弹弓把拉近牌自带的距离当拉近，技能其余的推距在拉近结束后沿拉近的方向继续甩出（越过施法者或区域中心，`FLDCombatFling::Hit.FlingHeading`），不沿瞄准方向；两段距离不相加。
 - **带回**：弹道被身体或障碍挡下（或飞到射程尽头）后折返施法者，返抵时按命中的身体数发放延迟的收益。
 - **连线**：`link_line` 的释放留下一根桩（投掷落点或锁定目标脚下；其他投送在脚下；同一次释放还留下书包、墙、陷阱、区域或封条时桩在施法者脚下，好与它连成线；`hp`、`radius`、`duration`，每个技能一根，新的替换旧的，不挡人）。
   桩与同一拥有者的每个其他摆件（书包、已布陷阱、别的桩）之间连线，身体的脚越过连线时结算桩所属那次释放的载荷（`LinkSegments`、`AdvanceRoutes`）。

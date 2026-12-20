@@ -1468,7 +1468,17 @@
     "COMBAT.PinImpact": {"unit": "points", "value": 30},
     "COMBAT.PinImpactADRatio": {"unit": "ratio", "value": 0.3},
     "COMBAT.PassivePushKeepFloor": {"unit": "ratio", "value": 0.58},
-    "COMBAT.PreInputCooldownTailSec": {"unit": "s", "value": 0.2},
+    "COMBAT.WallReboundRatio": {"unit": "ratio", "value": 0.2},
+    "COMBAT.BodyCarryRatio": {"unit": "ratio", "value": 0.25},
+    "COMBAT.WallRiseSec": {"unit": "s", "value": 0.3},
+    "COMBAT.CreationLiveCap": 3,
+    "COMBAT.TrapLaunchCm": {"unit": "cm", "value": 200},
+    "COMBAT.TrapLaunchSec": {"unit": "s", "value": 0.2},
+    "COMBAT.DashWallStrikeADRatio": {"unit": "ratio", "value": 1},
+    "COMBAT.WallShoulderSec": {"unit": "s", "value": 0.12},
+    "COMBAT.KnockEndSpeedRatio": {"unit": "ratio", "value": 0.6},
+    "COMBAT.BoardEdgeOnRatio": {"unit": "ratio", "value": 0.2},
+    "COMBAT.PreInputCooldownTailSec": {"unit": "s", "value": 0.3},
     "COMBAT.PreInputControlTailSec": {"unit": "s", "value": 0.25},
     "COMBAT.DashCancelRecastSec": {"unit": "s", "value": 1},
     "COMBAT.ConductRatio": {
@@ -3622,7 +3632,7 @@
           },
           "delay": {
             "unit": "s",
-            "value": 0.4
+            "value": 0.1
           },
           "duration": {
             "unit": "s",
@@ -5025,6 +5035,17 @@
       ],
       "effects": [
         {
+          "op": "knockback",
+          "distance": {
+            "unit": "cm",
+            "value": 120
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.15
+          }
+        },
+        {
           "op": "push_crash",
           "wall_stun": {
             "unit": "s",
@@ -5050,9 +5071,6 @@
             "value": 6
           }
         }
-      ],
-      "requires": [
-        "displace"
       ]
     },
     {
@@ -5065,6 +5083,17 @@
         "wall_impact"
       ],
       "effects": [
+        {
+          "op": "knockback",
+          "distance": {
+            "unit": "cm",
+            "value": 120
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.15
+          }
+        },
         {
           "op": "push_transfer",
           "ratio": {
@@ -5079,9 +5108,6 @@
             "value": 10
           }
         }
-      ],
-      "requires": [
-        "displace"
       ]
     },
     {
@@ -8758,7 +8784,7 @@
       "name_key": "card_head_down.name",
       "name_text": "闷头撞到底",
       "description_key": "card_head_down.description",
-      "description_text": "冲刺撞上敌人，打出伤害并击退。",
+      "description_text": "冲刺更远；冲刺撞上敌人，打出伤害并击退。",
       "icon_id": "icon_card_head_down"
     },
     {
@@ -8853,6 +8879,7 @@
       "name_text": "千斤重锤",
       "description_key": "card_heavy_mallet.description",
       "description_text": "攻速溢出的部分，加到第三拳伤害和击退。",
+      "detail_text": "第三拳把人顶上墙时眩晕他；击退和撞墙眩晕要另有让第三拳推人的卡",
       "icon_id": "icon_card_heavy_mallet"
     },
     {
@@ -8872,7 +8899,7 @@
       "name_text": "大块头有威慑",
       "description_key": "card_hulking_presence.description",
       "description_text": "生命上限越高，范围越大、第三拳越重。",
-      "detail_text": "变大的是以你为中心的范围",
+      "detail_text": "变大的是以你为中心的范围；生命上限越高也越难被推开",
       "icon_id": "icon_card_hulking_presence"
     },
     {
@@ -8948,11 +8975,11 @@
       "name_key": "build_gravity.name",
       "name_text": "引力",
       "description_key": "build_gravity.description",
-      "description_text": "留引力区，把敌人吸向中心。",
+      "description_text": "释放时把敌人吸向中心，并留一片减速区。",
       "detail_text": "配击退时，先吸到中心再甩飞",
       "icon_id": "icon_build_gravity"
     },
-    {"id": "build_wall", "namespace": "DemoContent", "name_key": "build_wall.name", "name_text": "筑墙", "description_key": "build_wall.description", "description_text": "立一堵墙；到时或被打破就炸开本招效果。", "detail_text": "墙的生命另加你最大生命的一成", "icon_id": "icon_build_wall"},
+    {"id": "build_wall", "namespace": "DemoContent", "name_key": "build_wall.name", "name_text": "筑墙", "description_key": "build_wall.description", "description_text": "立一堵墙；到时或被打破就炸开本招效果。", "detail_text": "墙升起要一小会，敌人看得到；站在墙线上的人被挤到一边；立好后连你自己的飞行物也挡，墙后的人不吃范围伤害；近战和冲刺能打墙；同一招最多三面，多立时最早那面沉下。墙的生命另加你最大生命的一成", "icon_id": "icon_build_wall"},
     {"id": "build_guard", "namespace": "DemoContent", "name_key": "build_guard.name", "name_text": "护身", "description_key": "build_guard.description", "description_text": "得护盾；被选手打破就推开周围敌人。", "detail_text": "护盾自然到期未破时，返还冷却", "icon_id": "icon_build_guard"},
     {
       "id": "build_mend",
@@ -8977,10 +9004,10 @@
       "id": "build_mine",
       "namespace": "DemoContent",
       "name_key": "build_mine.name",
-      "name_text": "地雷",
+      "name_text": "弹簧陷阱",
       "description_key": "build_mine.description",
-      "description_text": "埋一颗雷，敌人踩中就炸开本招效果。",
-      "detail_text": "再放新雷时，旧雷当场引爆",
+      "description_text": "埋块弹簧板，踩中的人被弹飞再吃本招。",
+      "detail_text": "按住拖动定弹飞方向，不拖就顺着扔出去的方向；弹飞会撞墙、会撞人；再放新的不会引爆旧的，同一招最多留三个",
       "icon_id": "icon_build_mine"
     },
     {
@@ -9244,8 +9271,8 @@
       "name_key": "build_boomerang.name",
       "name_text": "回旋镖",
       "description_key": "build_boomerang.description",
-      "description_text": "送出去的都会回来：飞行物、被推的人和你。",
-      "detail_text": "你冲出去、跳出去也会回到起点",
+      "description_text": "飞行物、被推的人和你都会回来。",
+      "detail_text": "飞行物在哪停下就从哪折回你身边：飞满射程、打中人、撞墙、撞上摆件都算，回程还能打人；你冲出去、跳出去也会回到起点",
       "icon_id": "icon_build_boomerang"
     },
     {
@@ -9263,8 +9290,8 @@
       "name_key": "build_bouncy.name",
       "name_text": "弹弹乐",
       "description_key": "build_bouncy.description",
-      "description_text": "飞行物和被击退的敌人撞墙就反弹。",
-      "detail_text": "撞上你立的墙也会弹开",
+      "description_text": "飞行物撞地形反弹，被击退的敌人撞墙弹回。",
+      "detail_text": "地图边缘也算地形；谁立的墙都会把飞行物弹开，每撞一次用掉一次；和筑墙同装时，立的墙会弹开飞行物和撞上来的人",
       "icon_id": "icon_build_bouncy"
     },
     {
@@ -9367,6 +9394,7 @@
       "name_text": "拿你当球踢",
       "description_key": "build_ball_kick.description",
       "description_text": "被击退的敌人撞上单位，两边都受伤眩晕。",
+      "detail_text": "自带一下小击退，单独装也能用",
       "icon_id": "icon_build_ball_kick"
     },
     {
@@ -9376,6 +9404,7 @@
       "name_text": "人肉保龄球",
       "description_key": "build_bowling.description",
       "description_text": "被击退的敌人撞到谁，谁也被击退。",
+      "detail_text": "自带一下小击退，单独装也能用；不装时撞到人也只带开一小段",
       "icon_id": "icon_build_bowling"
     },
     {"id": "build_leash", "namespace": "DemoContent", "name_key": "build_leash.name", "name_text": "拴狗绳", "description_key": "build_leash.description", "description_text": "命中拴住第一个目标，你得一层护盾。", "icon_id": "icon_build_leash"},
@@ -9404,7 +9433,8 @@
       "name_key": "build_demolish.name",
       "name_text": "拆迁队",
       "description_key": "build_demolish.description",
-      "description_text": "墙、书包、地雷谁放的都能引爆，只炸敌人。",
+      "description_text": "范围内谁放的墙和雷都当场引爆，只炸敌人。",
+      "detail_text": "桩也一样；飞行物一路上只引爆撞上的敌方墙和桩，引不了地雷，也拆不了自己的墙",
       "icon_id": "icon_build_demolish"
     },
     {
@@ -9413,8 +9443,8 @@
       "name_key": "build_escort.name",
       "name_text": "反弹板",
       "description_key": "build_escort.description",
-      "description_text": "释放时身后跟块板，弹回飞来的东西。",
-      "detail_text": "人能直接穿过这块板",
+      "description_text": "释放时面前立块板，飞来的东西照板面弹开。",
+      "detail_text": "按住拖动定板面朝向；走路能直接穿过这块板，被击退撞上来的人也照板面弹开；你自己其他招的飞行物撞上也照板面弹开，弹回来打不到你",
       "icon_id": "icon_build_escort"
     },
     {
@@ -10241,14 +10271,14 @@
     {"id": "recipe_firewall", "namespace": "DemoContent", "name_key": "recipe_firewall.name", "name_text": "火墙", "description_key": "recipe_firewall.description", "description_text": "墙立着时，墙周围一大圈是火区，待在里面每跳挂三层灼烧。", "icon_id": "icon_recipe_firewall"},
     {"id": "recipe_moat", "namespace": "DemoContent", "name_key": "recipe_moat.name", "name_text": "护城河", "description_key": "recipe_moat.description", "description_text": "墙立着时，墙周围一大圈是深水：区里的人一直是湿的、走路慢一半，这个技能挂的元素不会被反应冲掉。", "icon_id": "icon_recipe_moat"},
     {"id": "recipe_minefield", "namespace": "DemoContent", "name_key": "recipe_minefield.name", "name_text": "地雷阵", "description_key": "recipe_minefield.description", "description_text": "一次扔到三处，扇形排开，每处都埋雷；被炸到的人晕一下。", "icon_id": "icon_recipe_minefield"},
-    {"id": "recipe_pitfall", "namespace": "DemoContent", "name_key": "recipe_pitfall.name", "name_text": "陷坑", "description_key": "recipe_pitfall.description", "description_text": "炸出的引力区粘在第一个碰到它的人身上，跟着他走；掉进坑的人被摔晕。", "icon_id": "icon_recipe_pitfall"},
+    {"id": "recipe_pitfall", "namespace": "DemoContent", "name_key": "recipe_pitfall.name", "name_text": "陷坑", "description_key": "recipe_pitfall.description", "description_text": "释放就留下引力区和地雷，它们粘在第一个碰到的人身上跟着走，你自己也算；掉进坑的人被摔晕。", "icon_id": "icon_recipe_pitfall"},
     {"id": "recipe_harpoon", "namespace": "DemoContent", "name_key": "recipe_harpoon.name", "name_text": "鱼叉", "description_key": "recipe_harpoon.description", "description_text": "叉中的人被破防；被甩出去撞到墙或别人时，两边都受重伤并长时间眩晕。", "icon_id": "icon_recipe_harpoon"},
     {"id": "recipe_cannonball", "namespace": "DemoContent", "name_key": "recipe_cannonball.name", "name_text": "炮弹", "description_key": "recipe_cannonball.description", "description_text": "打中人后不停，推着路上的敌人和摆件一直走；被推的人撞上墙或别人时两边都受伤并眩晕。", "icon_id": "icon_recipe_cannonball"},
-    {"id": "recipe_grapple", "namespace": "DemoContent", "name_key": "recipe_grapple.name", "name_text": "擒拿", "description_key": "recipe_grapple.description", "description_text": "命中后和他拴在一起更久，你走到哪他被拖到哪；被拽着撞上墙或别人时两边都受伤并眩晕。", "icon_id": "icon_recipe_grapple"},
+    {"id": "recipe_grapple", "namespace": "DemoContent", "name_key": "recipe_grapple.name", "name_text": "擒拿", "description_key": "recipe_grapple.description", "description_text": "命中后和他拴在一起更久，绳子拉直时两人互相拽近，越难推动的一方动得越少；他被拽着撞上墙或别人时两边都受伤并眩晕。", "icon_id": "icon_recipe_grapple"},
     {"id": "recipe_iron_wall", "namespace": "DemoContent", "name_key": "recipe_iron_wall.name", "name_text": "铁壁", "description_key": "recipe_iron_wall.description", "description_text": "释放后很长一段时间谁也推不动你，挨到的控制减半；这个技能的效果还会存进护盾，盾被打破就在你身边炸开。", "icon_id": "icon_recipe_iron_wall"},
-    {"id": "recipe_frost_ring", "namespace": "DemoContent", "name_key": "recipe_frost_ring.name", "name_text": "冰环", "description_key": "recipe_frost_ring.description", "description_text": "释放范围变大，圈里的人被冻僵一下；你脚下留一片冰面，被冻住的人站在上面一推就滑。", "icon_id": "icon_recipe_frost_ring"},
-    {"id": "recipe_thunderstorm", "namespace": "DemoContent", "name_key": "recipe_thunderstorm.name", "name_text": "雷暴", "description_key": "recipe_thunderstorm.description", "description_text": "命中处下一大片雷雨：区里的人一直是湿的、每跳挨电；命中还会连锁跳到附近几个敌人。", "icon_id": "icon_recipe_thunderstorm"},
-    {"id": "recipe_shatter", "namespace": "DemoContent", "name_key": "recipe_shatter.name", "name_text": "碎冰", "description_key": "recipe_shatter.description", "description_text": "触发反应时爆得更狠、波及更远；命中处结一片冰面，站在上面的人停不住，一推就滑出去老远。", "icon_id": "icon_recipe_shatter"},
+    {"id": "recipe_frost_ring", "namespace": "DemoContent", "name_key": "recipe_frost_ring.name", "name_text": "冰环", "description_key": "recipe_frost_ring.description", "description_text": "释放范围变大，圈里的人被冻僵一下；你脚下留一片冰面，站在上面的敌人被推得更远。", "icon_id": "icon_recipe_frost_ring"},
+    {"id": "recipe_thunderstorm", "namespace": "DemoContent", "name_key": "recipe_thunderstorm.name", "name_text": "雷暴", "description_key": "recipe_thunderstorm.description", "description_text": "命中处下一大片雷雨：区里的人一直是湿的、每跳挨电；方向和锁定释放时，命中还会连锁跳到附近几个敌人。", "icon_id": "icon_recipe_thunderstorm"},
+    {"id": "recipe_shatter", "namespace": "DemoContent", "name_key": "recipe_shatter.name", "name_text": "碎冰", "description_key": "recipe_shatter.description", "description_text": "触发反应时爆得更狠、波及更远；命中处结一片冰面，站在上面的敌人被推得更远；这招自己推人时，被推的人还会再滑一大段。", "icon_id": "icon_recipe_shatter"},
     {"id": "recipe_vampire", "namespace": "DemoContent", "name_key": "recipe_vampire.name", "name_text": "吸血鬼", "description_key": "recipe_vampire.description", "description_text": "命中后咬住他：更长一段时间里你每一拳都偷他移速，越打越破防；吸到溢出的血化为护盾。", "icon_id": "icon_recipe_vampire"},
     {"id": "recipe_bloodletting", "namespace": "DemoContent", "name_key": "recipe_bloodletting.name", "name_text": "放血", "description_key": "recipe_bloodletting.description", "description_text": "这次付的血，在第一下命中时加倍变成伤害；你的血越少，这个技能打得越疼。", "icon_id": "icon_recipe_bloodletting"},
     {"id": "recipe_guerrilla", "namespace": "DemoContent", "name_key": "recipe_guerrilla.name", "name_text": "游击", "description_key": "recipe_guerrilla.description", "description_text": "撤开后再按一次，冲回这个技能打出去的东西旁边；命中会返还这个技能的冷却。", "icon_id": "icon_recipe_guerrilla"},
@@ -10264,15 +10294,15 @@
     {"id": "recipe_blood_bull", "namespace": "DemoContent", "name_key": "recipe_blood_bull.name", "name_text": "放血枪", "description_key": "recipe_blood_bull.description", "description_text": "飞行物再穿过三个人，后面的人挨打折的一下；每个被打中的人按最大生命掉一截血。", "icon_id": "icon_recipe_blood_bull"},
     {"id": "recipe_fire_and_water", "namespace": "DemoContent", "name_key": "recipe_fire_and_water.name", "name_text": "火水两重天", "description_key": "recipe_fire_and_water.description", "description_text": "触发元素反应时回一大口劲，这个技能冷却变短，反应还会波及周围。", "icon_id": "icon_recipe_fire_and_water"},
     {"id": "recipe_spring", "namespace": "DemoContent", "name_key": "recipe_spring.name", "name_text": "清泉", "description_key": "recipe_spring.description", "description_text": "释放时解掉你身上的控制和减速，并回一大口血；回满还有剩的，变成护盾。", "icon_id": "icon_recipe_spring"},
-    {"id": "recipe_bulwark", "namespace": "DemoContent", "name_key": "recipe_bulwark.name", "name_text": "铁桶阵", "description_key": "recipe_bulwark.description", "description_text": "释放时套上一层厚护盾；护盾被选手打破时震开周围的人，并返还这个技能的冷却。", "icon_id": "icon_recipe_bulwark"},
-    {"id": "recipe_night_market", "namespace": "DemoContent", "name_key": "recipe_night_market.name", "name_text": "封街夜市", "description_key": "recipe_night_market.description", "description_text": "墙立着时，墙边一大圈挤满人，走路慢一半；这个技能每多打到一个敌人，伤害就更高。", "icon_id": "icon_recipe_night_market"},
+    {"id": "recipe_bulwark", "namespace": "DemoContent", "name_key": "recipe_bulwark.name", "name_text": "铁桶阵", "description_key": "recipe_bulwark.description", "description_text": "释放时套上一层厚护盾；护盾被选手打破时震开周围的人，撑到时间结束没被打破则返还这个技能的部分冷却。", "icon_id": "icon_recipe_bulwark"},
+    {"id": "recipe_night_market", "namespace": "DemoContent", "name_key": "recipe_night_market.name", "name_text": "封街夜市", "description_key": "recipe_night_market.description", "description_text": "墙立着时，墙边一大圈挤满人，走路慢一半；这个技能每多打到一个敌人，伤害就更高。挤开要再装一张带你移动的卡，如空降。", "icon_id": "icon_recipe_night_market"},
     {"id": "recipe_rotten_fist", "namespace": "DemoContent", "name_key": "recipe_rotten_fist.name", "name_text": "腐骨重拳", "description_key": "recipe_rotten_fist.description", "description_text": "这一拳重重破防；锁定和方向技能还会跳到附近的敌人身上，把腐也带过去。", "icon_id": "icon_recipe_rotten_fist"},
     {"id": "recipe_shakedown", "namespace": "DemoContent", "name_key": "recipe_shakedown.name", "name_text": "街头讹人", "description_key": "recipe_shakedown.description", "description_text": "拴住人以后一阵子，谁也推不动你；命中的人被你记上账，之后一段时间你打他更疼。", "icon_id": "icon_recipe_shakedown"},
     {"id": "recipe_thorn_ball", "namespace": "DemoContent", "name_key": "recipe_thorn_ball.name", "name_text": "滚刀刺猬", "description_key": "recipe_thorn_ball.description", "description_text": "挨直接打时多反弹一大截伤害，抗性越高反弹越多；被你推出去的人撞墙会弹回来。", "icon_id": "icon_recipe_thorn_ball"},
-    {"id": "recipe_ping_pong", "namespace": "DemoContent", "name_key": "recipe_ping_pong.name", "name_text": "乒乓", "description_key": "recipe_ping_pong.description", "description_text": "飞行物来回都能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。", "icon_id": "icon_recipe_ping_pong"},
+    {"id": "recipe_ping_pong", "namespace": "DemoContent", "name_key": "recipe_ping_pong.name", "name_text": "乒乓", "description_key": "recipe_ping_pong.description", "description_text": "飞行物去程和回程各能多穿三个人；打中过人，再站在落点上接住飞回来的它，这个技能就快一点转好。", "icon_id": "icon_recipe_ping_pong"},
     {"id": "recipe_strike", "namespace": "DemoContent", "name_key": "recipe_strike.name", "name_text": "全中", "description_key": "recipe_strike.description", "description_text": "被推的人撞到谁，谁就接着往前飞，一路传下去；这个技能每多打到一个选手，伤害和推力都更高。", "icon_id": "icon_recipe_strike"},
     {"id": "recipe_matryoshka", "namespace": "DemoContent", "name_key": "recipe_matryoshka.name", "name_text": "套娃", "description_key": "recipe_matryoshka.description", "description_text": "粘在人身上的摆件炸开后，会跳到旁边另一个挨炸的人身上，过一会儿在他身边再炸一次。", "icon_id": "icon_recipe_matryoshka"},
-    {"id": "recipe_mountain_cow", "namespace": "DemoContent", "name_key": "recipe_mountain_cow.name", "name_text": "隔山打牛阵", "description_key": "recipe_mountain_cow.description", "description_text": "被推的人停不住，再滑一大段；他撞到谁，谁也被推走。", "icon_id": "icon_recipe_mountain_cow"},
+    {"id": "recipe_mountain_cow", "namespace": "DemoContent", "name_key": "recipe_mountain_cow.name", "name_text": "隔山打牛阵", "description_key": "recipe_mountain_cow.description", "description_text": "被推的人停不住，再滑一大段；他撞到谁，谁也被推走。隔山打牛要再装一张能推人的卡。", "icon_id": "icon_recipe_mountain_cow"},
     {"id": "recipe_double_harpoon", "namespace": "DemoContent", "name_key": "recipe_double_harpoon.name", "name_text": "连环叉", "description_key": "recipe_double_harpoon.description", "description_text": "鱼叉穿过第一个人再叉第二个，两个人都被拴在你身上拖着走；叉中的人被破防，甩出去撞到墙或别人时两边都重伤眩晕。", "icon_id": "icon_recipe_double_harpoon"},
     {"id": "recipe_debt_collector", "namespace": "DemoContent", "name_key": "recipe_debt_collector.name", "name_text": "讨债", "description_key": "recipe_debt_collector.description", "description_text": "账记得更多、留得更久，你血越少记得越狠；兑现的时候，你按账上的数回血。", "icon_id": "icon_recipe_debt_collector"},
     {"id": "recipe_pursuit", "namespace": "DemoContent", "name_key": "recipe_pursuit.name", "name_text": "追身", "description_key": "recipe_pursuit.description", "description_text": "打飞他，再按一次冲到他身边，换另一个技能追打；追打命中，这个技能的冷却返还一半。", "icon_id": "icon_recipe_pursuit"},

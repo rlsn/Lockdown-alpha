@@ -1,8 +1,10 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UI/LDMotionTokens.h"
 #include "Blueprint/UserWidget.h"
 #include "UI/LDControlSettings.h"
 #include "AI/LDCampThreat.h"
+#include "UI/LDMinimapBeats.h"
 #include "LDMinimap.generated.h"
 struct FLDMinimapStatic;
 struct FLDPublicMatchView;
@@ -93,7 +95,7 @@ namespace LDMinimapPing
     constexpr float OuterRadius=42.f,InnerRadius=6.f;
     constexpr float OuterWidth=1.5f,InnerWidth=5.f;
     // The centre dot is lit for BlinkSeconds, then dark for as long.
-    constexpr double BlinkSeconds=.2;
+    constexpr double BlinkSeconds=LDMotionTokens::Knock;
     // Beyond MaxPings running alerts the oldest leaves early.
     constexpr int32 MaxPings=6;
     enum class ETint : uint8 { Gold, Teal, Orange, Red };
@@ -129,11 +131,15 @@ namespace LDMinimapPing
     // out (orange), each at its published mark, never again when the mark only moves or the bomb changes hands; the final's
     // second hotspot 终局狂潮 joining (red), at the public turf centre (it rules the whole map).
     LOCKDOWN_API TArray<FContestEvent> PublicEvents(const FLDPublicMatchView& Match,const FVector* BossAppearCm);
+    // The key of the final's emblem Serial among PublicEvents.
+    LOCKDOWN_API uint64 EmblemKey(uint64 Serial);
     struct FPing
     {
         FVector Cm=FVector::ZeroVector;
         ETint Tint=ETint::Gold;
         double StartedAt=0.;
+        // The event that started it.
+        uint64 Key=0;
     };
     // The alerts running now. Each observation of a match compares its events with the last: an alerting event that is new
     // or changed state starts a ping at Now. The first observation of a match (or after Reset) only records, so a screen
@@ -144,6 +150,11 @@ namespace LDMinimapPing
         void Observe(uint32 Match,TConstArrayView<FContestEvent> Events,double Now);
         // Drops every alert AlertSeconds old.
         void Expire(double Now);
+        // An alert the map itself starts for event Key (the emblem changing hands, LDMinimapBeats), at At (it may lie ahead:
+        // it shows from then); beyond MaxPings the oldest leaves.
+        void Start(uint64 Key,const FVector& Cm,ETint Tint,double At);
+        // Ends Key's alerts at once (a drop that turned into a steal).
+        void Withdraw(uint64 Key);
         void Reset();
         const TArray<FPing>& Live() const {return Active;}
     private:
@@ -152,6 +163,11 @@ namespace LDMinimapPing
         uint32 Generation=0;
         bool bPrimed=false;
     };
+    // One observation of the public match's emblem (item 13) after Queue observed PublicEvents: Beat follows it, and a steal
+    // starts its gather ping at the new public sonar point LDMinimapBeats::PingDelay later (red when Self lost it); a drop
+    // that turns into a steal takes its drop ping back at once. Self only colours the own loss.
+    LOCKDOWN_API LDMinimapBeats::EBeat HearEmblem(FQueue& Queue,LDMinimapBeats::FEmblemBeat& Beat,const FLDPublicMatchView& Match,
+        const FGuid& Self,double Now);
 }
 
 // The words of the enlarged map: one label per contest with its public countdown.
@@ -224,5 +240,7 @@ private:
     mutable FLDCampThreatCache CampThreat;
     // The converging alerts of public contest events (LDMinimapPing), observed each tick from the public match view.
     LDMinimapPing::FQueue EventPings;
+    // The public emblem's beat (item 13): observed each tick with the alerts; the enlarged map paints the HUD map's.
+    LDMinimapBeats::FEmblemBeat EmblemBeat;
     FVector2D Fraction(const FGeometry& Geometry,const FPointerEvent& Event) const;
 };

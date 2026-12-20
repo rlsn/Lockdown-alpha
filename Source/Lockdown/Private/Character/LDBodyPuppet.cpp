@@ -30,6 +30,11 @@ ALDBodyPuppet* ALDBodyPuppet::SpawnFall(const ULDHumanoidVisualComponent& Source
     return Puppet;
 }
 
+ULDHumanoidVisualComponent* ALDBodyPuppet::FallingBody() const
+{
+    return Body;
+}
+
 void ALDBodyPuppet::Tick(float Delta)
 {
     Super::Tick(Delta);

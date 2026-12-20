@@ -174,6 +174,17 @@
       "license": "CC-BY-4.0",
       "license_file": "SketchfabP5A/LICENSE.txt",
       "license_sha256": "4ec30d7b21bfb4eaec8d5fc8573e4e824d0b71de30fbea97f6ec3dd9756991fc"
+    },
+    {
+      "id": "lockdown-creations",
+      "name": "Lockdown creation props (wall, trap, board, tape, stake, wall-slam chips)",
+      "author": "Made for the Lockdown project (make_creation_props.py)",
+      "page_url": "",
+      "download_url": "",
+      "downloaded": "2026-12-20",
+      "license": "Project-owned",
+      "license_file": "LockdownCreations/LICENSE.txt",
+      "license_sha256": "b1cb376aabc48c67f69caf3b5d5f8879059b47087d0c1f165b80085c7c7e6a3a"
     }
   ],
   "files": [
@@ -925,6 +936,279 @@
       "pack_path": "10b_thrown_chalk.glb (processed by p5a_props.py)",
       "sha256": "49b53c92c12d430477c7391387939f3116f741e7b2dae90474bdbbba7c5df155",
       "purpose": "Phase 5A thrown prop: chalk (base-colour image)"
+    },
+    {
+      "path": "LockdownCreations/creation_barrier.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "819076f6b6e5a8e0fef8c554b137094f7065aa4c60540b58cec6950d7a601ef9",
+      "purpose": "Creation prop creation_barrier"
+    },
+    {
+      "path": "LockdownCreations/creation_barrier.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "cb2d600e453555e9a27d0ac9ebd7bd4bfaca2a12ee1b06a3b70c36668aa9acf0",
+      "purpose": "Creation prop creation_barrier"
+    },
+    {
+      "path": "LockdownCreations/creation_barrier_Accent.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "03337a5fa5f6385d5c661efb2fedf6395066094ec1462dfea66b0443b393b33a",
+      "purpose": "Creation prop creation_barrier_Accent"
+    },
+    {
+      "path": "LockdownCreations/creation_barrier_Barrier.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "5b85c4287d918c30f0c025587a46fe413a7301e1198d4ee4790c80f630462a1a",
+      "purpose": "Creation prop creation_barrier_Barrier"
+    },
+    {
+      "path": "LockdownCreations/creation_board.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f6b4226b3755c114d46439028846b0b3120c78f2fa379508d138ec0a7fd7babd",
+      "purpose": "Creation prop creation_board"
+    },
+    {
+      "path": "LockdownCreations/creation_board.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "342628e543d0d718e9e26fd24e4419dbfed25d5e6052b86c7e9c7afb2a932f8c",
+      "purpose": "Creation prop creation_board"
+    },
+    {
+      "path": "LockdownCreations/creation_board_Accent.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "d106a4a11ddedbcb2bc1de9f584f49f90a5ec107ab3fb1fda6b3693030f19d2f",
+      "purpose": "Creation prop creation_board_Accent"
+    },
+    {
+      "path": "LockdownCreations/creation_board_Board.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "45986f288360b3c596e0f8c4ee1476e45f4f625dc11561d64fb83d59f8ca947a",
+      "purpose": "Creation prop creation_board_Board"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_a.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "d4e185a90101eae17612584da46984a32e6d11cdb92ecc8d176543374aa4c4a3",
+      "purpose": "Wall-slam stone chip creation_chip_a"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_a.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "3435ae5933d5722cddc1cfdfe073d69c7c872774accfa09e2fb40283631c6e09",
+      "purpose": "Wall-slam stone chip creation_chip_a"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_a_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "5bf0634c7a5f19f79c3360046c76a3ca00786a7c04e4bb91c038a8afaae8d111",
+      "purpose": "Wall-slam stone chip creation_chip_a_Chip"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_b.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f6f0f0795e4899e45e21eb140ab13b94863c5dedbfe48161e6788d613bb315c9",
+      "purpose": "Wall-slam stone chip creation_chip_b"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_b.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "feab203f0d415cb50026a1f598ff175503830254f537381d7ec965b555c8adc3",
+      "purpose": "Wall-slam stone chip creation_chip_b"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_b_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f37bcb4a05405da641b9b9e6d64c12aa5efd7670386acf794f0471afcf0bd3ea",
+      "purpose": "Wall-slam stone chip creation_chip_b_Chip"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_c.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "701a0af6d7ef1d92f7b96a1d1ce48cfe43bd8b6f091ea00f3bdbd51bb9b25f2d",
+      "purpose": "Wall-slam stone chip creation_chip_c"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_c.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "74a39eec1c13943f84e48f21be401f0e1096f4308e362863721d1b155e5ae0e8",
+      "purpose": "Wall-slam stone chip creation_chip_c"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_c_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f31145f7d5c0012f657bdc09bb02897e555febab5cebc8b5c8e8bb9db651da18",
+      "purpose": "Wall-slam stone chip creation_chip_c_Chip"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_d.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "a5b3f23644e5c112bcea881f5322ed990e6eaa4ffa5502406b36d354c22ebd6b",
+      "purpose": "Wall-slam stone chip creation_chip_d"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_d.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "5266e02eddb34d20453f1c93438e7318f7052cfb652ee18a239ff8d821de334d",
+      "purpose": "Wall-slam stone chip creation_chip_d"
+    },
+    {
+      "path": "LockdownCreations/creation_chip_d_Chip.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "14db8ac73e75f28ab45b673712c76f68df1604e90c3ede68091c205bc5a42f8c",
+      "purpose": "Wall-slam stone chip creation_chip_d_Chip"
+    },
+    {
+      "path": "LockdownCreations/creation_rope.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "4429adf2051f1a7d8b70ad223ab3f90ef5223ca182fd13bc29e822fddeecf165",
+      "purpose": "Creation prop creation_rope"
+    },
+    {
+      "path": "LockdownCreations/creation_rope.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "28aaf2e0f82e66a3708aefd3b481d65eb647ae388c0f0844a9a1a21007d1ffd4",
+      "purpose": "Creation prop creation_rope"
+    },
+    {
+      "path": "LockdownCreations/creation_rope_Rope.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f427cdfcf6652b09c1aa8eba8c86284b9c85ea8fc17efd99566de8ff0465f874",
+      "purpose": "Creation prop creation_rope_Rope"
+    },
+    {
+      "path": "LockdownCreations/creation_stake.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "b904f39168919cb408c89554feab77a0eb14ca15b68efb1af65b862c3a8c94ab",
+      "purpose": "Creation prop creation_stake"
+    },
+    {
+      "path": "LockdownCreations/creation_stake.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "75528529ba8367a9dcd39907e09d09b663a14a0023f5825324a4426177726ff2",
+      "purpose": "Creation prop creation_stake"
+    },
+    {
+      "path": "LockdownCreations/creation_stake_BannerCloth.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "73c5ffb11eef0e3902a068f0cd6bb4b501ebfc1b2caf5abe36408f29d4eeea11",
+      "purpose": "Creation prop creation_stake_BannerCloth"
+    },
+    {
+      "path": "LockdownCreations/creation_stake_Stake.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "506791c4f779b461f507f34876594a7abacdb28bd8e1419f7cf7a2b38875e304",
+      "purpose": "Creation prop creation_stake_Stake"
+    },
+    {
+      "path": "LockdownCreations/creation_tape_post.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "67cc2e902d379db414bfb1c08ab0585c907d9fc91d7bdc41c22c7f1bbf0e4ce4",
+      "purpose": "Creation prop creation_tape_post"
+    },
+    {
+      "path": "LockdownCreations/creation_tape_post.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "78cdfbd806e1bc2222ef31b42725d704175b3e86e68f7f5e44db318a4a4338e4",
+      "purpose": "Creation prop creation_tape_post"
+    },
+    {
+      "path": "LockdownCreations/creation_tape_post_TapePost.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "aa505dc1978b9e06b757ba6834cd9611e07f724951cb38894475f014f8c65e11",
+      "purpose": "Creation prop creation_tape_post_TapePost"
+    },
+    {
+      "path": "LockdownCreations/creation_tape_strip.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "53111fd55f6bf2d6deec7e078491388fa1eec3765a8c6fbf0cc37a6edfd0e064",
+      "purpose": "Creation prop creation_tape_strip"
+    },
+    {
+      "path": "LockdownCreations/creation_tape_strip.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "dafb5783f169f7d20c5582b02481f3c6e1ae402561d580b23ee42a8bb429da0b",
+      "purpose": "Creation prop creation_tape_strip"
+    },
+    {
+      "path": "LockdownCreations/creation_tape_strip_Tape.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "b7d02915775c5d8f1c52236c50c59f6e5c91c44bba12934774c9ba89c2f4d174",
+      "purpose": "Creation prop creation_tape_strip_Tape"
+    },
+    {
+      "path": "LockdownCreations/creation_trap_armed.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "59ca123bb38c3927cdc9c612873566825e26c61d8c53603107e89216274575d9",
+      "purpose": "Creation prop creation_trap_armed"
+    },
+    {
+      "path": "LockdownCreations/creation_trap_armed.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "b418e85d926272142b5933e7eac5421e4fa168e25b681ece9a07c56fcd2f9661",
+      "purpose": "Creation prop creation_trap_armed"
+    },
+    {
+      "path": "LockdownCreations/creation_trap_armed_Trap.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "f8391778a42a3ecd49861366852a746e3b3caa8676dd7871f80d2dbe6c81343a",
+      "purpose": "Creation prop creation_trap_armed_Trap"
+    },
+    {
+      "path": "LockdownCreations/creation_trap_sprung.bin",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "56ff8fff6fc51863900fd1fd82a3609bd6bc789f86e099c230d031426c2e7d05",
+      "purpose": "Creation prop creation_trap_sprung"
+    },
+    {
+      "path": "LockdownCreations/creation_trap_sprung.gltf",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "ebe478a66c7c75faf73996fa67680d2eba332fada6621e1b341088dcc07893a1",
+      "purpose": "Creation prop creation_trap_sprung"
+    },
+    {
+      "path": "LockdownCreations/creation_trap_sprung_Trap.png",
+      "pack": "lockdown-creations",
+      "pack_path": "make_creation_props.py",
+      "sha256": "561157681671cc43110ac1b7afe61c9249f1d99a609fd7c79616dbbd51e51f1a",
+      "purpose": "Creation prop creation_trap_sprung_Trap"
     }
   ],
   "characters": [
@@ -1962,6 +2246,66 @@
     {
       "id": "p5a_thrown_chalk",
       "source": "SketchfabP5A/p5a_thrown_chalk.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_barrier",
+      "source": "LockdownCreations/creation_barrier.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_board",
+      "source": "LockdownCreations/creation_board.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_a",
+      "source": "LockdownCreations/creation_chip_a.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_b",
+      "source": "LockdownCreations/creation_chip_b.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_c",
+      "source": "LockdownCreations/creation_chip_c.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_chip_d",
+      "source": "LockdownCreations/creation_chip_d.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_rope",
+      "source": "LockdownCreations/creation_rope.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_stake",
+      "source": "LockdownCreations/creation_stake.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_tape_post",
+      "source": "LockdownCreations/creation_tape_post.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_tape_strip",
+      "source": "LockdownCreations/creation_tape_strip.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_trap_armed",
+      "source": "LockdownCreations/creation_trap_armed.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "creation_trap_sprung",
+      "source": "LockdownCreations/creation_trap_sprung.gltf",
       "scale": 1.0
     }
   ],

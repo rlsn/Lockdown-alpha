@@ -57,6 +57,8 @@ struct ULDCharacterMovementComponent::FNativeCapture
     ERevert PendingRevert=ERevert::None;
     FString Error;
     FString BodyName;
+    // Named only in a rollback fault or report; the capture never outlives its body's step.
+    const AActor* OwnerActor=nullptr;
     float HalfHeight=0;
 
     void Fail(const TCHAR* Detail) { if (Error.IsEmpty()) { Error=Detail; } }
@@ -85,8 +87,20 @@ struct ULDCharacterMovementComponent::FNativeCapture
 
     void Restore(const FBookmark& Bookmark, FVector NativePosition, const FLDNativeSupportSample& Support)
     {
-        if (!NativePosition.Equals(Bookmark.NativePosition,.000001) || !SameSupport(Support,Bookmark.Support))
-        { Fail(TEXT("Native rollback did not restore its witnessed position and support.")); return; }
+        // CMC's RevertMove puts the old floor back only while the old base is still valid. A floor destroyed under the body
+        // (a knocked-out bag's blocker, removed by combat before this step) leaves the reverted body on the bookmark with the
+        // floor of its trial: the witnessed support names a floor that no longer exists, which no rollback can restore. The
+        // body's actual support is then recorded at the bookmark's time; any other support change stays a fault.
+        const bool bVanishedSupport=Bookmark.Support.Grounded && !Bookmark.Support.Floor.IsValid()
+            && !(Support.Grounded && !Support.Floor.IsValid());
+        if (!NativePosition.Equals(Bookmark.NativePosition,.000001) || (!SameSupport(Support,Bookmark.Support) && !bVanishedSupport))
+        {
+            Fail(*FString::Printf(TEXT("Native rollback did not restore its witnessed position and support. body=%s native=%s bookmark=%s gap=%.6f grounded=%d/%d floor=%s/%s stale=%d safe=%d adjust=%d step=%d pending=%d"),
+                *GetNameSafe(OwnerActor),*NativePosition.ToString(),*Bookmark.NativePosition.ToString(),FVector::Dist(NativePosition,Bookmark.NativePosition),
+                Support.Grounded?1:0,Bookmark.Support.Grounded?1:0,*GetNameSafe(Support.Floor.Get()),*GetNameSafe(Bookmark.Support.Floor.Get()),
+                Bookmark.Support.Floor.IsStale()?1:0,SafeDepth,AdjustmentDepth,StepDepth,int32(PendingRevert)));
+            return;
+        }
         Batch.Records.SetNum(Bookmark.Count,EAllowShrinking::No);
         LastFoot=Bookmark.Foot;
         TraceFoot(TEXT("restore"),NativePosition);
@@ -94,6 +108,16 @@ struct ULDCharacterMovementComponent::FNativeCapture
         Cursor=Bookmark.Time;
         SliceEnd=Bookmark.SliceEnd;
         ++Batch.RevertedTrials;
+        if (SameSupport(Support,Bookmark.Support)) { return; }
+        FLDNativeMotionRecord Record;
+        Record.Kind=ELDNativeMotionRecordKind::Support;
+        Record.FromFootCm=Record.ToFootCm=LastFoot;
+        Record.StartServerSeconds=Record.EndServerSeconds=Cursor;
+        Record.Support=Support;
+        if (!Append(MoveTemp(Record))) { return; }
+        LastSupport=Support;
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_NATIVE_VANISHED_SUPPORT body=%s grounded=%d floor=%s"),*GetNameSafe(OwnerActor),
+            Support.Grounded?1:0,*GetNameSafe(Support.Floor.Get()));
     }
 
     // Inside CMC's own adjustment machinery (a SafeMove or a penetration resolution), a sub-centimetre unrecorded shift of
@@ -186,6 +210,7 @@ bool ULDCharacterMovementComponent::BeginNativeMotionCapture(const FLDAuthorityS
     Capture.Batch.World=World;
     Capture.Batch.PreviousSequence=NativeRecordSequence;
     Capture.Batch.StartFootCm=Capture.LastFoot=GetActorFeetLocation();
+    Capture.OwnerActor=GetOwner();
 #if !UE_BUILD_SHIPPING
     // Only the DEV foot trace prints it; building the name for every body every step costs an allocation each.
     if (TraceRecordedFoot) { Capture.BodyName=GetNameSafe(GetOwner()); }

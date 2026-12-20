@@ -51,6 +51,8 @@ public:
         float Thickness;
         bool bUnderBodies = false;
         bool bBrackets = false;
+        // The unit a hover or attack clasp stands under (invalid for a ground marker).
+        FGuid Unit;
     };
     void ReadMarks(TArray<FStroke>& Strokes, TArray<FRing>& Rings) const;
     bool ShowsMove() const;

@@ -99,11 +99,6 @@ uint64 ALDPlayerController::SubmitBuild(const FLDBuildCommand& Command, ELDGrowt
     return RequestId;
 }
 
-void ALDPlayerController::QueryGrowthReceipt(const FLDReceiptQuery& Query)
-{
-    ServerQueryGrowthReceipt(Query);
-}
-
 const FLDProgressionView* ALDPlayerController::ReadOwnProgression() const
 {
     const FLDProgressionView& View = OwnerState.Growth.Progression;

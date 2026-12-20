@@ -510,18 +510,10 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     {
         return ELDGrowthReason::LifePhaseChanged;
     }
+    // The fixed actives, their offers, blueprints and ranks are retired: a stale client's command gets that reason.
+    if (LDGrowthWire::IsRetiredBuildKind(Kind)) { return ELDGrowthReason::CommandRetired; }
     switch (Kind)
     {
-    // The fixed actives, their offers, blueprints and ranks are retired: a stale client's command gets that reason.
-    case ELDBuildCommandKind::ActiveChoice:
-    case ELDBuildCommandKind::LearnBlueprint:
-    case ELDBuildCommandKind::ReplaceActive:
-    case ELDBuildCommandKind::ForgetActive:
-    case ELDBuildCommandKind::SkipActiveOffer:
-    case ELDBuildCommandKind::RankUpSkill:
-    case ELDBuildCommandKind::SellBlueprint:
-    case ELDBuildCommandKind::FinalMod:
-        return ELDGrowthReason::CommandRetired;
     case ELDBuildCommandKind::AllocatePoints:
     case ELDBuildCommandKind::Respec:
     case ELDBuildCommandKind::PickCard:

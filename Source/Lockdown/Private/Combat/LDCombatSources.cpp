@@ -462,15 +462,44 @@ bool LDCombatSourceRules::ApplyCommitWindow(const FLDDemoContentParameters& Para
     const FLDDemoRational& Displace=Parameters.Grammar.CommitDisplaceCm;
     const double DisplaceCm=Displace.Denominator>0 ? double(Displace.Numerator)/double(Displace.Denominator) : 0.;
     if (!LDCastLook::HeavyMoveOf(Terms.Values,DisplaceCm,Terms.bAceEmpowered).bHeavy) { return false; }
+    Terms.bHeavyCommit=true;
     const int64 WindowMs=CommitWindowMs(Parameters.Grammar,Terms.Target.Mode);
     if (WindowMs<=Terms.WindupMs) { return false; }
     Terms.WindupMs=WindowMs;
     return true;
 }
 
-ELDWallSurface LDCombatSourceRules::WallSurfaceOf(bool bCreation, bool bBlocksSight)
+ELDWallSurface LDCombatSourceRules::WallSurfaceOf(bool bCreation, FStringView MeshName, TConstArrayView<FName> Tags)
 {
-    return bCreation ? ELDWallSurface::Creation : bBlocksSight ? ELDWallSurface::Concrete : ELDWallSurface::Rail;
+    if (bCreation) { return ELDWallSurface::Creation; }
+    for (const FName Tag : Tags)
+    {
+        const FString Text=Tag.ToString();
+        if (Text.Equals(TEXT("LDSurface:Rail"),ESearchCase::IgnoreCase)) { return ELDWallSurface::Rail; }
+        if (Text.Equals(TEXT("LDSurface:Concrete"),ESearchCase::IgnoreCase)) { return ELDWallSurface::Concrete; }
+    }
+    static const TCHAR* const MetalWords[]={TEXT("fence"),TEXT("rail"),TEXT("rails"),TEXT("railing"),TEXT("railings"),
+        TEXT("guardrail"),TEXT("gate"),TEXT("iron"),TEXT("metal"),TEXT("steel"),TEXT("lamp"),TEXT("pole"),TEXT("hoop"),
+        TEXT("container"),TEXT("ship"),TEXT("grille"),TEXT("grate"),TEXT("hydrant"),TEXT("car"),TEXT("sedan"),TEXT("van"),
+        TEXT("truck"),TEXT("bus")};
+    const auto IsMetal=[](FStringView Word)
+    {
+        for (const TCHAR* Metal : MetalWords) { if (Word.Equals(FStringView(Metal),ESearchCase::IgnoreCase)) { return true; } }
+        return false;
+    };
+    int32 Start=0;
+    for (int32 Index=1; Index<=MeshName.Len(); ++Index)
+    {
+        const bool bEnd=Index==MeshName.Len();
+        const bool bBreak=bEnd || MeshName[Index]==TCHAR('_') || MeshName[Index]==TCHAR(' ')
+            || (FChar::IsUpper(MeshName[Index]) && FChar::IsLower(MeshName[Index-1]));
+        if (!bBreak) { continue; }
+        FStringView Word=MeshName.Mid(Start,Index-Start);
+        while (!Word.IsEmpty() && (Word[0]==TCHAR('_') || Word[0]==TCHAR(' '))) { Word.RightChopInline(1); }
+        if (IsMetal(Word)) { return ELDWallSurface::Rail; }
+        Start=Index;
+    }
+    return ELDWallSurface::Concrete;
 }
 
 int64 LDCombatSourceRules::BrainsAPPerPointP2(const FLDDemoContentDefinitions& Content)
@@ -719,19 +748,6 @@ bool ALDCombatDirector::InnateDashFor(FLDInnateDashTerms& Out, FString& Error) c
     }
     return LDCombatSourceRules::InnateDashTerms(*Content,Out,Error);
 }
-bool ALDCombatDirector::PlanBindings(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input, int64 NowMs,
-    TArray<FLDCombatBindingPlan>& Out, FString& Error) const
-{
-    const FLDDemoContentSnapshot* Content=Catalog();
-    if (!Content)
-    {
-        Out.Reset();
-        Error=TEXT("Cooldown binding requires the approved Demo content.");
-        return false;
-    }
-    ELDCombatPrepareError Code=ELDCombatPrepareError::None;
-    return LDCombatSourceRules::PlanTrackBindings(Record,Input,NowMs,*Content,Out,Code,Error);
-}
 
 bool ALDCombatDirector::AbilityCooldownMs(const FLDDemoContentSnapshot& Content, const FLDBodyCombatState& Body,
     bool bInnate, int64 BaseMs, int64& Out, FString& Error) const
@@ -824,8 +840,38 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         { View.TapeLengthCm=FMath::Max(View.TapeLengthCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
         else if (Effect.GetOp()==ELDDemoEffectOp::Bag && Effect.ExtraDistanceCm.Numerator>0)
         {
-            View.WallLengthCm=FMath::Max(View.WallLengthCm,int32(FMath::RoundToDouble(
-                GrownBagOf(Effect,Geometry.GrowScale,Terms.WallLengthCap).WholeLengthCm())));
+            const FGrownBag Grown=GrownBagOf(Effect,Geometry.GrowScale,Terms.WallLengthCap);
+            View.WallLengthCm=FMath::Max(View.WallLengthCm,int32(FMath::RoundToDouble(Grown.WholeLengthCm())));
+            View.WallThickCm=FMath::Max(View.WallThickCm,int32(FMath::RoundToDouble(2.*Grown.BodyCm)));
+        }
+        // The spring trap's catch (its blast radius, grown as the release lays it) and launch (COMBAT.TrapLaunchCm).
+        else if (Effect.GetOp()==ELDDemoEffectOp::ContactTrap)
+        {
+            View.TrapRadiusCm=FMath::Max(View.TrapRadiusCm,int32(FMath::RoundToDouble(Cm(Effect.RadiusCm)*Geometry.GrowScale)));
+            if (const FLDDemoContentSnapshot* TrapContent=Catalog())
+            { View.TrapLaunchCm=int32(FMath::RoundToDouble(Cm(TrapContent->Get().Parameters.Grammar.TrapLaunchCm))); }
+        }
+        else if (Effect.GetOp()==ELDDemoEffectOp::EscortBag)
+        {
+            View.BoardWidthCm=FMath::Max(View.BoardWidthCm,int32(FMath::RoundToDouble(2.*Cm(Effect.RadiusCm))));
+            View.BoardAheadCm=int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)));
+        }
+        else if (Effect.GetOp()==ELDDemoEffectOp::WallBounce)
+        { View.FlightBounces=uint8(FMath::Clamp(int32(View.FlightBounces)+Effect.Count,0,255)); }
+        else if (Effect.GetOp()==ELDDemoEffectOp::ProjectileReturn) { View.bFlightReturns=true; }
+        else if (Effect.GetOp()==ELDDemoEffectOp::Knockback)
+        { View.KnockCm=FMath::Max(View.KnockCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
+        // The stake's post: PlaceStake's bag body (its radius, not grown) where StakeAtCasterFoot stands it.
+        else if (Effect.GetOp()==ELDDemoEffectOp::LinkLine && View.StakeRadiusCm==0)
+        {
+            View.StakeRadiusCm=FMath::Max(int32(FMath::RoundToDouble(Cm(Effect.RadiusCm))),1);
+            View.bStakeAtFeet=LDCombatSourceRules::StakeAtCasterFoot(Target->Mode,*Values);
+        }
+        // The first fan row is the one the release spreads with (StartSkillDelivery's FindOp).
+        else if (Effect.GetOp()==ELDDemoEffectOp::ProjectileFan && Target->Mode==ELDDemoTargetMode::GroundPoint && View.GroundFanCount==0)
+        {
+            View.GroundFanCount=uint8(FMath::Clamp(Effect.Count,1,255));
+            View.GroundFanAngleDegrees=float(Cm(Effect.AngleDegrees));
         }
     }
     // The owner's card text reads what this release would do now: its damage factors and its hasted cooldown.

@@ -151,6 +151,9 @@ int32 ALDCombatDirector::CancelAllForPhase(const FLDGameplayWritePermit& Permit)
     ShardBursts.Reset();
     CreationCues.Reset();
     RemoveBags([](const FLDCombatBag&) { return true; });
+    // Tapes end with the phase like every other creation.
+    Tapes.Reset();
+    LinkFeet.Reset();
     for (auto& Pair : Bodies)
     {
         if (Pair.Value.bPendingDeath) { continue; }
@@ -265,7 +268,6 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     {
         Body.Shield.Reset();
         Body.Resources.ShieldP2=0;
-        Body.ShieldGrantedP2=0;
         Body.LastShieldGrantP2=0;
         ++Body.Resources.Revision;
     }

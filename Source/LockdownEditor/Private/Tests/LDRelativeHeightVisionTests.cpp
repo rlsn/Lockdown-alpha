@@ -137,6 +137,23 @@ bool FLDRelativeHeightVision::RunTest(const FString& Parameters)
     TestEqual(TEXT("NoViewBlock removes only the view obstruction"),Sight.Trace(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Visible);
     TestEqual(TEXT("A NoViewBlock wall lets skills through"),Sight.TraceReach(FVector(-700,0,0),FVector(500,0,0)),ELDSightResult::Visible);
     Wall->Destroy();
+    // PO 2026-12-20: a building (a static part the camera fades, LDFadeable, that is not see-through) stops a skill flight
+    // at its wall, never a targeted skill's reach; a fadeable part that is see-through (NoViewBlock: a tree) stops neither.
+    auto* Building=Place(FVector(-300,1500,150),FVector(2,4,3),false);
+    Building->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel2,ECR_Ignore);
+    Building->GetStaticMeshComponent()->ComponentTags.Add(FName(TEXT("LDFadeable")));
+    if (!TestTrue(TEXT("A building binds"),Bind())) { return false; }
+    TestEqual(TEXT("A flight stops at a building's wall"),
+        Sight.TraceReach(FVector(-800,1500,0),FVector(200,1500,0),nullptr,true),ELDSightResult::Blocked);
+    TestEqual(TEXT("A flight short of the building flies on"),
+        Sight.TraceReach(FVector(-800,1500,0),FVector(-450,1500,0),nullptr,true),ELDSightResult::Visible);
+    TestEqual(TEXT("A targeted skill's reach still ignores the building"),
+        Sight.TraceReach(FVector(-800,1500,0),FVector(200,1500,0)),ELDSightResult::Visible);
+    Building->Tags.Add(TEXT("NoViewBlock"));
+    if (!TestTrue(TEXT("A see-through fadeable part binds"),Bind())) { return false; }
+    TestEqual(TEXT("A see-through fadeable part (a tree) never stops a flight"),
+        Sight.TraceReach(FVector(-800,1500,0),FVector(200,1500,0),nullptr,true),ELDSightResult::Visible);
+    Building->Destroy();
     Platform->SetActorLocation(FVector(850,0,275)); Platform->SetActorScale3D(FVector(4,8,.5));
     if (!TestTrue(TEXT("Solid bridge with a lower floor binds"),Bind())) { return false; }
     TestEqual(TEXT("Known feet below a roof keep their actual lower support"),Sight.Trace(FVector(900,0,0),FVector(0,0,0)),ELDSightResult::Visible);

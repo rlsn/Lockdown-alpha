@@ -140,10 +140,17 @@ bool FLDBodyMotionTimelinesTest::RunTest(const FString& Parameters)
     const FVector TurningUp=(MeshFacing*FRotator(TurningLean.Pitch,45,TurningLean.Roll).Quaternion()).RotateVector(FVector::UpVector);
     TestTrue(TEXT("A body still turning leans against the push in world space"),
         FVector::DotProduct(TurningUp,Velocity)<0);
-    TestTrue(TEXT("Push lean is bounded and ignores a stationary or non-finite velocity"),
-        KnockbackLean(FVector(3000,0,0)).Pitch==ForwardPush.Pitch
+    // The feel pass (2026-12-20): the lean no longer saturates at a walk's 300 cm/s (it read as on/off); it keeps growing with
+    // the push's speed and stays bounded by KnockbackLeanMaxDeg.
+    TestTrue(TEXT("Push lean grows with speed, is bounded and ignores a stationary or non-finite velocity"),
+        FMath::Abs(KnockbackLean(FVector(3000,0,0)).Pitch)>FMath::Abs(ForwardPush.Pitch)
+        && FMath::Abs(KnockbackLean(FVector(1.e7,0,0)).Pitch)<=LDBodyMotion::KnockbackLeanMaxDeg+1.e-6
         && KnockbackLean(FVector::ZeroVector).IsZero()
         && KnockbackLean(FVector(NaN,0,0)).IsZero());
+    TestTrue(TEXT("A pushed body's lift: none at a walk, higher for a harder launch, never past its cap"),
+        LDBodyMotion::LaunchLiftCm(240.f)==0.f && LDBodyMotion::LaunchLiftCm(1500.f)>0.f
+        && LDBodyMotion::LaunchLiftCm(5000.f)>LDBodyMotion::LaunchLiftCm(1500.f)
+        && LDBodyMotion::LaunchLiftCm(1.e7f)<=LDBodyMotion::LaunchLiftMaxCm && LDBodyMotion::LaunchLiftCm(float(NaN))==0.f);
     TArray<FLDObservedStatus> Statuses;
     TestFalse(TEXT("No public knockback status produces no pushed pose"),ALDCharacter::PresentationKnockback(Statuses));
     Statuses.Add({uint8(ELDDemoStatusId::Knockback),1,2000});

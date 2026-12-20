@@ -78,6 +78,9 @@ public:
         bool bStatRing=false;
         // The own character's place on the screen (viewport pixels; negative: unknown), where arriving points start.
         FVector2D OwnScreen=FVector2D(-1.,-1.);
+        // Points of this sample's rise another presentation carries to the chip (the own assist plate's motes, HUD motion
+        // 12): they open no flight from the character of their own.
+        int64 QuietPoints=0;
         // The HUD band (absolute; empty when hidden): the field chip stands right of it, the stat rows above it.
         FSlateRect Band;
         // HUD blocks the stat ring opens clear of (absolute): it shifts to the nearest clear centre as it latches, then stays.
@@ -108,8 +111,8 @@ public:
     void AllocationApplied(const FLDBuildReceipt& Receipt);
     // In a fight the field chip dims and waits (hovered or knocked it is full again); it stays clickable.
     void SetFieldChipQuiet(bool bQuiet){bChipQuiet=bQuiet;}
-    // Something arrived at the field chip: it pops once with a ring.
-    void KnockFieldChip();
+    // Something arrived at the field chip: it pops once with a ring, from From (an own assist's point mote: harder).
+    void KnockFieldChip(float From=1.25f);
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
     // delivery, stat or shop item.
     // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1). Toggle: the 攻击/非攻击 node
@@ -618,6 +621,7 @@ private:
     bool bChipQuiet=false;
     LDTween::FTrack ChipDim;
     double ChipKnockAt=-1.;
+    float ChipKnockFrom=1.25f;
     int32 LastBatches=0;
     void PaintChip(LDRingPaint::FPainter& P) const;
     void Rebuild();

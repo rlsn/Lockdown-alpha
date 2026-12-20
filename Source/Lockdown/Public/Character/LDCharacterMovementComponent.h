@@ -23,6 +23,20 @@ namespace LDDashCurve
     // speed or the dash never runs faster than walking; never below MinReleaseFraction, so only the tail is cut.
     inline constexpr double MinReleaseFraction = .6;
     LOCKDOWN_API double ReleaseFraction(double DistanceCm, double DurationSeconds, double MoveSpeedCmPerSec);
+    // The shortest share of a curve a source may run: a push stopped by a wall right in front of it runs the first sliver.
+    inline constexpr double MinCurveFraction = .01;
+    // Mechanics phase 2 "快出、硬停" (PO-approved 2026-12-20): a push leaves as fast as BlendedProgress (StartRatio x 3 x the mean)
+    // but still runs at KnockEndSpeedRatio() x its mean speed at its end and stops there, instead of crawling through a near
+    // motionless tail its window still locked. The same distance in the same time; the cubic (Hermite) progress with those end
+    // speeds never runs backwards for StartRatio in [0, 1] and an end ratio in [0, 3]. The ratio is COMBAT.KnockEndSpeedRatio:
+    // the authority sets it from its content (SetKnockEndSpeedRatio) and each push carries it to its clients.
+    inline constexpr double DefaultKnockEndSpeedRatio = .6;
+    LOCKDOWN_API double KnockEndSpeedRatio();
+    LOCKDOWN_API void SetKnockEndSpeedRatio(double Ratio);
+    LOCKDOWN_API double KnockProgress(double NormalizedTime, double StartRatio, double EndRatio = KnockEndSpeedRatio());
+    // The normalized time at which BlendedProgress(t, StartRatio) (bHardStop: KnockProgress) reaches Share (clamped to [0, 1]):
+    // where a push along the whole curve meets a wall at Share of its distance, still moving.
+    LOCKDOWN_API double TimeAtProgress(double Share, double StartRatio, bool bHardStop = false, double EndRatio = KnockEndSpeedRatio());
 }
 
 USTRUCT()
@@ -39,10 +53,19 @@ struct LOCKDOWN_API FLDRootMotionSource_EaseOutDash : public FRootMotionSource_C
     // The share of the curve the source runs (LDDashCurve::ReleaseFraction; 1 for a push): its duration is that share of the
     // curve's, and the curve up to there is scaled to the whole distance.
     UPROPERTY() float EndFraction = 1.f;
+    // A push runs the hard-stop curve (LDDashCurve::KnockProgress); a voluntary dash the ease-out one.
+    UPROPERTY() bool bHardStop = false;
+    // A push's end speed as a share of its mean (COMBAT.KnockEndSpeedRatio at the authority when it started).
+    UPROPERTY() float EndSpeedRatio = float(LDDashCurve::DefaultKnockEndSpeedRatio);
+    double Curve(double NormalizedTime) const
+    {
+        return bHardStop ? LDDashCurve::KnockProgress(NormalizedTime, StartSpeedRatio, EndSpeedRatio)
+            : LDDashCurve::BlendedProgress(NormalizedTime, StartSpeedRatio);
+    }
     double Progress(double NormalizedTime) const
     {
-        const double End = FMath::Clamp(double(EndFraction), LDDashCurve::MinReleaseFraction, 1.);
-        return LDDashCurve::BlendedProgress(NormalizedTime * End, StartSpeedRatio) / LDDashCurve::BlendedProgress(End, StartSpeedRatio);
+        const double End = FMath::Clamp(double(EndFraction), LDDashCurve::MinCurveFraction, 1.);
+        return Curve(NormalizedTime * End) / Curve(End);
     }
 
     virtual FRootMotionSource* Clone() const override;
@@ -98,12 +121,28 @@ struct LOCKDOWN_API FLDOwnerCorrectionSmoothing
     void Advance(float DeltaSeconds, float SmoothSeconds);
 };
 
+// Whether any other Lockdown body's capsule comes within reach of this body's separation query (BodySeparation: a capsule
+// one centimetre wider than the own). False proves the separation is zero; true decides nothing. The bodies are listed once
+// per authority step and read where they stand now (earlier bodies of the step have moved).
+namespace LDBodyNear
+{
+    LOCKDOWN_API bool AnyBodyNear(const UCharacterMovementComponent& Movement, uint64 StepSerial);
+}
+
 UCLASS()
 class LOCKDOWN_API ULDCharacterMovementComponent : public UCharacterMovementComponent
 {
     GENERATED_BODY()
 public:
     ULDCharacterMovementComponent();
+    // LDBodyNear's step list: the capsule's transform changed (its TransformUpdated) or its shape did, since it was listed.
+    void NoteBodyMoved(USceneComponent* Moved=nullptr, EUpdateTransformFlags Flags=EUpdateTransformFlags::None,
+        ETeleportType Teleport=ETeleportType::None);
+    // Kept by LDBodyNear: the capsule watched for moves, and this body's place in the current step list (Id 0: none).
+    TWeakObjectPtr<USceneComponent> WatchedCapsule;
+    FDelegateHandle WatchedCapsuleHandle;
+    int32 BodyListSlot=INDEX_NONE;
+    uint64 BodyListId=0;
     virtual void PerformMovement(float DeltaSeconds) override;
     virtual float GetMaxSpeed() const override;
     // Spec §8.3 ice inertia: acceleration and braking scaled by the authoritative movement parameter (server: Combat; owning
@@ -184,8 +223,8 @@ public:
         ELDWallSurface Surface=ELDWallSurface::Concrete;
         FVector Contact=FVector::ZeroVector;
     };
-    // The material class of a blocking hit (LDCombatSourceRules::WallSurfaceOf): a bag's blocker is a creation, a component
-    // that does not block sight a rail, anything else concrete.
+    // The material class of a blocking hit (LDCombatSourceRules::WallSurfaceOf): a bag's blocker is a creation; the hit
+    // part's LDSurface:* tag (or its actors'), else its static mesh's name, picks rail or concrete.
     static ELDWallSurface SurfaceOf(const FHitResult& Hit);
     void WatchKnockbackBlock() { bWatchKnockbackBlock=true; KnockbackBlock.Reset(); }
     // The native block, else (once the push's motion has ended) the static geometry its landing stopped short of.
@@ -212,9 +251,6 @@ public:
     // when no push is running.
     bool KnockbackLeftCm(double StretchSeconds, double& OutLeftCm, double& OutUnstretchedLeftCm, FVector& OutHeading) const;
     void StopDemoDash();
-    // A skill branch's ghost window (S11 B): this body's own moves pass through other bodies for Seconds from now, the dash
-    // included; static geometry still stops them.
-    void SetBodyPassThroughSeconds(double Seconds);
     virtual void StartFalling(int32 Iterations, float RemainingTime, float TimeTick, const FVector& Delta, const FVector& SubLocation) override;
     virtual void PhysWalking(float DeltaSeconds, int32 Iterations) override;
     // Soft body collision: the authority adds the separation from overlapping bodies (LDPathSteering::SeparationVelocity) to
@@ -262,7 +298,9 @@ protected:
     // EaseOutCubic in DurationSeconds that stops against blocking geometry and ends with zero velocity. A voluntary dash ends
     // early, once its speed has fallen to the body's walking speed (LDDashCurve::ReleaseFraction), still covering DistanceCm.
     // Only StartDemoDash and the isolated native probes call it.
-    bool ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error);
+    // StopCm (0 = none, else below DistanceCm): a push that meets a wall there runs the curve of the whole DistanceCm in
+    // DurationSeconds and ends where it reaches StopCm, at the speed it has there (its contact).
+    bool ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error, double StopCm=0.);
     virtual void HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta) override;
     virtual bool MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& Rotation, bool Sweep,
         FHitResult* Hit=nullptr, ETeleportType Teleport=ETeleportType::None) override;
@@ -287,7 +325,6 @@ private:
     // The world-minus-authority clock offset (its least seen value: the authority origin) and the last integrated step's end.
     double LeadOriginSeconds=0;
     double LastStepEndSeconds=-1;
-    double BodyPassThroughUntilSeconds=0;
     // This authority step's separation still to add, and what was added (taken off the velocity after the step).
     FVector PendingSeparation=FVector::ZeroVector;
     FVector AppliedSeparation=FVector::ZeroVector;

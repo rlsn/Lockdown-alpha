@@ -294,38 +294,6 @@ bool ALDCombatDirector::IsCastBlocked(const FLDBodyCombatState& Body, ELDCombatS
         || (Kind!=ELDCombatSourceKind::Innate && IsActionBlocked(Body,ELDCombatControlAction::Skill));
 }
 
-bool ALDCombatDirector::ReduceCooldown(const FGuid& Entity, ELDCombatEntry Entry, int64 AmountMs)
-{
-    const ALDGameMode* Mode=Core();
-    FLDCombatEntityRecord* Record=FindRecord(Entity);
-    FLDCombatTrack* Track=Record ? TrackFor(*Record,Entry) : nullptr;
-    if (!Mode || !Track) { return false; }
-    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs,Track->ReuseFloorAtMs);
-    if (Ready!=Track->ReadyAtMs)
-    {
-        Track->ReadyAtMs=Ready;
-        MarkViewChanged(Entity);
-    }
-    return true;
-}
-
-bool ALDCombatDirector::ReduceLearnedCooldown(const FGuid& Entity, FName DefinitionId, int64 AmountMs)
-{
-    const ALDGameMode* Mode=Core();
-    FLDCombatEntityRecord* Record=FindRecord(Entity);
-    if (!Mode || !Record) { return false; }
-    FLDCombatTrack* Track=Record->Tracks.FindByPredicate([DefinitionId](const FLDCombatTrack& Candidate)
-    { return Candidate.Kind==ELDCombatSourceKind::Learned && Candidate.DefinitionId==DefinitionId; });
-    if (!Track) { return false; }
-    const int64 Ready=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,Mode->GetAuthorityNowMs(),AmountMs,Track->ReuseFloorAtMs);
-    if (Ready!=Track->ReadyAtMs)
-    {
-        Track->ReadyAtMs=Ready;
-        MarkViewChanged(Entity);
-    }
-    return true;
-}
-
 bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, ELDControlKind Kind, FString& Error)
 {
     auto* Mode=Core();

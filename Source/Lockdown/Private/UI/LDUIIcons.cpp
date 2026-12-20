@@ -107,7 +107,7 @@ UTexture2D* LDUIIcons::Find(const FString& IconId)
     return Texture;
 }
 
-bool LDUIIcons::Apply(UImage* Image, const FString& IconId, float CornerRadius, const FLinearColor& Tint)
+bool LDUIIcons::Apply(UImage* Image, const FString& IconId, float CornerRadius, const FLinearColor& Tint, FVector2D DrawSize)
 {
     if (!Image) { return false; }
     UTexture2D* Texture = IconId.IsEmpty() ? nullptr : Find(IconId);
@@ -116,11 +116,19 @@ bool LDUIIcons::Apply(UImage* Image, const FString& IconId, float CornerRadius, 
         Image->SetVisibility(ESlateVisibility::Collapsed);
         return false;
     }
-    if (Image->GetBrush().GetResourceObject() != Texture || !Image->GetColorAndOpacity().Equals(Tint))
+    if (DrawSize.IsNearlyZero())
+    {
+        DrawSize = FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+#if WITH_EDITORONLY_DATA
+        // A texture still compiling answers the editor's 32 px placeholder; the package always has the imported size.
+        if (Texture->Source.IsValid()) { DrawSize = FVector2D(Texture->Source.GetSizeX(), Texture->Source.GetSizeY()); }
+#endif
+    }
+    if (Image->GetBrush().GetResourceObject() != Texture || !Image->GetColorAndOpacity().Equals(Tint) || Image->GetBrush().ImageSize != DrawSize)
     {
         FSlateBrush Brush;
         Brush.SetResourceObject(Texture);
-        Brush.ImageSize = FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+        Brush.ImageSize = DrawSize;
         Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
         Brush.OutlineSettings = FSlateBrushOutlineSettings(CornerRadius);
         Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;

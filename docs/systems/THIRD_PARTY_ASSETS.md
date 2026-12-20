@@ -43,6 +43,11 @@
 
 获取：在 Fab 领取后经 Epic Games Launcher “添加到工程”，把包目录移入 `$LD_THIRDPARTY_ROOT/Fab/`，在总清单填写领取日期、原始路径与校验信息。不用需要账户授权码的第三方下载工具。
 
+技能表现的本机包（2026-12-18）：Paragon Gideon / Dekker / Crunch（`fab-paragon-*`）只种入英雄网格与选用动作到 `Fab/Paragon/Source/<包>/`，`Scripts/ImportParagonAnimations.ps1` 按片段名重定向到篮球手，产物 `Fab/_Adapted/Paragon/PG_*`；
+Cobalt VFX Starter（`fab-cobalt-vfx-starter`）原样放在 `Fab/CobaltVFXStarter/`，只按路径绑定 Holy 目录的两个光环与两个新星系统（均不引用 Sound）。两者都按软路径加载，缺失时各记一次 `LD_SKILL_MOTION_LOCAL_ONLY` / `LD_WINDUP_FX_LOCAL_ONLY` 并保持原表现。
+本机另存 Toon Ability VFX（`fab-toon-ability-vfx`，原样移入 `Fab/ToonAbilityVFX/`）与黛柯尔 / 狂奇 / 基甸的完整 FX 目录（原样移入 `Fab/Paragon/FX/<包>/FX/`），移动均在无界面编辑器里按资产重命名修正引用，同 Cobalt；Toon 的 Fab 列表页标有 NoAI，按禁止处理。瞄准指示器自 2026-12-19 起是程序化材质 `M_LDAimTarget`，不再使用这些包。
+Paragon 与 Cobalt 内容可供 Agent 查看（PO 2026-12-19 批准），Toon 不可；实机截图审阅（`Scripts/CaptureAimPreview.ps1 -Review`）目前仍隐藏 NoAI 道具与除 Cobalt 外的本机 Fab 特效、不播本机动作片段。
+
 ## 4. 运行时与打包
 
 - 引用本机专用素材用软引用（`TSoftObjectPtr`）按需加载；缺失时记一次日志、该效果不显示，不用替代外观冒充，游戏照常启动。

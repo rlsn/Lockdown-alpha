@@ -60,6 +60,9 @@ public:
     bool HoldPose(UAnimSequence* Still, float TimeSeconds, bool bHideBall = false);
     void Animate(const FVector& Velocity, float Delta);
     bool TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const;
+    // Whether the shown model hides End from Start: exactly TracePresentedModel's hit before End (fraction < 1), but it
+    // stops at the first surface found (the ground indicators' occlusion asks only that).
+    bool BlocksPresentedModel(const FVector& Start, const FVector& End) const;
     bool ReadGroundIndicatorOccluder(FBox& OutBounds) const;
     // Upright lenient pick volume of the shown model: its displayed feet to the top of its head, as wide as the root
     // ring footprint. False whenever TracePresentedModel could not select the model (hidden, fallen, no body).
@@ -92,14 +95,22 @@ public:
     // C-09: the shown windup is a committing start (an observed unit's public commit tell).
     void SetCommitTell(bool bCommit) { bCommitTell = bCommit; }
     // Phase 2E card looks worn on the body (LDObservation::CardAuraMask bits of its cue flags; the own body's from its own
-    // flags): 回春's jade ring and 补一脚's orange chase ring follow the body at its feet while their bit lasts.
-    void SetCardAuras(uint8 CueFlags) { CardAuras = CueFlags & LDObservation::CardAuraMask; }
-    uint8 GetCardAuras() const { return CardAuras; }
+    // flags): 回春's jade ring and 补一脚's orange chase ring follow the body at its feet while their bit lasts, and so does the
+    // reflect window's cold-white guard ring (LDObservation::ReflectWindow; not under ld.Feel.Legacy).
+    void SetCardAuras(uint16 CueFlags) { CardAuras = CueFlags & WornLookMask; }
+    uint16 GetCardAuras() const { return CardAuras; }
+    static constexpr uint16 WornLookMask = LDObservation::CardAuraMask | LDObservation::ReflectWindow;
     // P1-D 免控霸体: the body is in its hard-control immunity (LDObservation::HoldsControlImmunity of its cue flags; the own
     // body's from its own flags): it wears the amber shell and hexagon anchor plate (LDHitVfx::ImmuneLookOf) and a knock-back
     // shows no flinch clip or lean.
     void SetControlImmune(bool bImmune) { bControlImmune = bImmune; }
+    // Mechanic presentation (LDMechanicFeel): a pushed body meeting a wall or a body holds its pose StopSeconds and jolts,
+    // Hard 0..1; its launch lift drops at once.
+    void MechanicImpact(float StopSeconds, float Hard);
+    // Captures only (LDAimCaptureProbe): the body shows as pushed for Seconds whatever its statuses say.
+    void DevHoldKnockback(float Seconds) { DevKnockbackUntil = Clock + FMath::Max(Seconds, 0.f); }
     bool IsControlImmune() const { return bControlImmune; }
+    bool IsInKnockback() const { return bKnockback; }
     // P1-D 迷雾消隐剪影: the owner of this shown body stops presenting it now (it left the local player's sight); a cold
     // grey-blue silhouette of its current pose that belongs to no body slides along Velocity (its last presented velocity)
     // and fades (LDHitVfx::FogSilhouetteOf). Nothing when the body cannot show an impact now.
@@ -194,6 +205,14 @@ private:
     // The designed swing and skill presentation (LDSliceVfx): telegraph from the windup's start, release at its impact.
     void UpdateSlice(float EffectScale);
     void UpdateCharge(float EffectScale);
+    // Phase 3 (docs/systems/VFX.md): a cast windup of at least WindupGatherMinSeconds gathers a Cobalt aura at the feet, which
+    // fades out on its own once the windup ends; a shorter cast (an instant self Q or W) pulses a Cobalt nova at its feet on release.
+    void UpdateWindup(float EffectScale);
+    // The local hooper's hands gather energy while a skill is held to aim or winds up (VFX.md, aim indicator): a pooled
+    // effect on each hand socket in the skill's one colour (no element or water / chill: Cobalt's cyan twinkle; fire: its ruby
+    // one; electric: the owner's NS_Electric_Orb; rot: Cobalt's toxic thorns), let fade (Deactivate) when the aim ends.
+    void UpdateHandCharge(bool bAiming, float EffectScale);
+    static constexpr double WindupGatherMinSeconds = .2;
     void UpdateRelease(float EffectScale);
     void UpdateDash(const FVector& Velocity, bool bFalling, float EffectScale);
     UPROPERTY() TObjectPtr<USceneComponent> Pivot;
@@ -213,9 +232,9 @@ private:
     static constexpr int32 GuardStates = 13;
     bool GuardOn[GuardStates] = {};
     UPROPERTY() TObjectPtr<UNiagaraComponent> GuardEffects[GuardStates];
-    // One looping card look per LDObservation::CardAuraMask bit (MendAura, ChaseRing), while it is set.
-    static constexpr int32 CardAuraLooks = 2;
-    uint8 CardAuras = 0;
+    // One looping worn look per WornLookMask bit (MendAura, ChaseRing, ReflectWindow), while it is set.
+    static constexpr int32 CardAuraLooks = 3;
+    uint16 CardAuras = 0;
     UPROPERTY() TObjectPtr<UNiagaraComponent> CardAuraEffects[CardAuraLooks];
     // P1-D 免控霸体 (SetControlImmune): when the amber shell next pulses, and the hexagon plate at the feet (made on first use).
     bool bControlImmune = false;
@@ -235,8 +254,36 @@ private:
     int32 CarriedPickStacks = 0;
     void HideCarried();
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
+    // The knock-away (LDMechanicFeel): a pushed body's presented lift off the ground and its peak, the wake behind it, the
+    // hold of an impact and its jolt. Presentation only; the capsule never leaves the ground.
+    void UpdateLaunch(const FVector& Velocity, float Delta, bool bFalling, float EffectScale);
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> KnockTrail;
+    float LaunchLift = 0.f, LaunchPeak = 0.f, ImpactJolt = 0.f;
+    double ImpactStopUntil = -1., ImpactJoltAt = -1.;
+    bool bLaunchSeen = false, bAirborne = false;
+    // A pushed body's dust line: where its last puff went down; the landing's skid while the push still slides it.
+    FVector LaunchDustAt = FVector::ZeroVector;
+    bool bLaunchDust = false, bSkidding = false;
+    double DevKnockbackUntil = -1.;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ChargeEffect;
     double ChargeEffectOnset = -1.;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> WindupEffect;
+    double WindupEffectOnset = -1.;
+    // When the windup aura was released (Deactivate), and the pulse was played: the Cobalt aura and nova carry a light whose
+    // particle outlives them, so each is cut LingerCutSeconds on (-1: nothing to cut).
+    double WindupReleasedAt = -1.;
+    double PulsePlayedAt = -1.;
+    bool bWindupHeavy = false;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> PulseEffect;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> HandEffects[2];
+    bool bHandsCharged = false;
+    // The held aim's skill element (0..5, ULDHUD::OwnEntryElement), for the hands' colour.
+    uint8 AimElement = 0;
+    double PulseEffectOnset = -1.;
+    bool bPulseHeavy = false;
+    // The local hooper's aim facing (presentation only): the yaw the held aim points the body toward, and how much of it shows.
+    float AimFacingYaw = 0.f;
+    float AimFacingWeight = 0.f;
     uint8 ShownLevel = 0;
     bool bLevelUp = false;
     // Built by the constructor from the fixed part specs; never saved, so a map saved with another part list cannot
@@ -338,6 +385,8 @@ private:
     mutable TSharedPtr<const LDModelPicking::FSkinnedModel> PickingModel;
     mutable LDModelPicking::FSkinnedPose PickingPose;
     mutable uint64 PickingFrame = MAX_uint64;
+    // Poses the picking model for this frame; the LOD it was posed at, or INDEX_NONE when the model cannot be picked.
+    int32 PosePicking(const FVector& Start, const FVector& End) const;
     // ---- Phase 5A rest dummy stand-in (SetStandIn) ----
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StandIn;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> StandInPaints;

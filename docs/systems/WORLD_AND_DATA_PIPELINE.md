@@ -8,7 +8,7 @@
 | 不变量 | 一张地图、一个旗杆；SourceData 是生成输入、Content 是游戏读取的载荷，docs 不是构建输入；载荷只经 Sync 生成，不手改哈希；查询不授予观察或交易权限；营地不另存身体、生命、战斗或奖励真值；出生锚点等概率有放回抽样 |
 | 检查 | `Lockdown.Rules.FieldEcology.*`、对应 Sync `--check` 与 `Test*Import.py`、`BootstrapAssets.ps1 -Mode Validate`、`Lockdown.Rules.DemoWorld.*`、`StaticScene.*`、`DemoCamp.*`；场景 `RunDemoWorldRoomCheck.ps1`、`RunDemoCampCheck.ps1` |
 
-本手册保留当前地形、对象和生成链的维护知识，不要求 Demo 继承完整城市、人口或环境玩法。
+本手册保留当前地形、对象和生成链的维护知识，不要求正式关卡继承完整城市、人口或环境玩法。
 
 ## 标准关卡编辑与同步
 
@@ -24,7 +24,7 @@
 
 `CatalogTools.py` 提供确定性编码与原生 ID 校验；源数据按 UTF-8 读取，保留原始换行以保证 SHA-256 一致。`native_ids.json` 的 `retired_ranges` 锁定退役编号，严禁重排或复用。
 
-## Demo 内容与世界编译合同
+## 内容与世界编译合同
 
 保存地图中的野外 `PlayerStart` 提供合法出生池，每点使用唯一 `PlayerStartTag`。开局、复活候选与返场备用位置共用该池，按实际支撑、角色净空和通往旗杆的导航路径校验。
 

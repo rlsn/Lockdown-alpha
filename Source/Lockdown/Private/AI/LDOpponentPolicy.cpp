@@ -440,6 +440,47 @@ struct FContext
         CampOfMemo.Add(&Unit, Found);
         return Found;
     }
+    // Each camp's members in frame order, indexed once per decision (SelectCamp reads every candidate camp's members).
+    mutable TMap<const FLDOpponentPOI*, TArray<const FLDOpponentUnit*>> CampMembersMemo;
+    mutable bool bCampMembersIndexed = false;
+    const TArray<const FLDOpponentUnit*>& MembersOf(const FLDOpponentPOI& Camp) const
+    {
+        if (!bCampMembersIndexed)
+        {
+            for (const auto& Unit : Frame.Units)
+            {
+                if (Unit.Kind != ELDOpponentUnitKind::CampMember) { continue; }
+                if (const FLDOpponentPOI* Own = CampOf(Unit)) { CampMembersMemo.FindOrAdd(Own).Add(&Unit); }
+            }
+            bCampMembersIndexed = true;
+        }
+        static const TArray<const FLDOpponentUnit*> None;
+        const TArray<const FLDOpponentUnit*>* Members = CampMembersMemo.Find(&Camp);
+        return Members ? *Members : None;
+    }
+    // A tier's species estimates (SelectCampWith) under one reserve rule, correction and stage; the input reads the fixed self.
+    struct FTierCostKey
+    {
+        ELDDemoCampTier Tier = ELDDemoCampTier::Low;
+        bool bBehind = false;
+        int64 CorrectionBp = 0;
+        uint8 Stage = 0;
+        bool operator==(const FTierCostKey& Other) const
+        {
+            return Tier == Other.Tier && bBehind == Other.bBehind && CorrectionBp == Other.CorrectionBp && Stage == Other.Stage;
+        }
+        friend uint32 GetTypeHash(const FTierCostKey& Key)
+        {
+            return HashCombineFast(HashCombineFast(GetTypeHash(uint8(Key.Tier)), GetTypeHash(Key.bBehind)),
+                HashCombineFast(GetTypeHash(Key.CorrectionBp), GetTypeHash(Key.Stage)));
+        }
+    };
+    struct FTierCost
+    {
+        bool bOk = true;
+        int64 ClearMs = 0;
+    };
+    mutable TMap<FTierCostKey, FTierCost> TierCostMemo;
     const FLDOpponentPOI* FindCampOf(const FLDOpponentUnit& Unit) const
     {
         const FLDOpponentPOI* Best = nullptr;
@@ -2684,14 +2725,9 @@ const FLDOpponentUnit* ContinuedTarget(const FContext& C)
     return nullptr;
 }
 
-TArray<const FLDOpponentUnit*> CampMembers(const FContext& C, const FLDOpponentPOI& Camp)
+const TArray<const FLDOpponentUnit*>& CampMembers(const FContext& C, const FLDOpponentPOI& Camp)
 {
-    TArray<const FLDOpponentUnit*> Members;
-    for (const auto& Unit : C.Frame.Units)
-    {
-        if (Unit.Kind == ELDOpponentUnitKind::CampMember && C.CampOf(Unit) == &Camp) { Members.Add(&Unit); }
-    }
-    return Members;
+    return C.MembersOf(Camp);
 }
 
 // OutRate (optional): the chosen camp's XP per ms of walk and clear; 0 when none is chosen.
@@ -2727,13 +2763,9 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
     };
     TMap<FString, FCampValue> Feasible;
     // The species estimates of one tier: every species of that tier, from the same input, stage, correction and reserve,
-    // so each camp of the tier reads the same pass (feasible under the reserve, the slowest clear) instead of repeating it.
-    struct FTierCost
-    {
-        bool bOk = true;
-        int64 ClearMs = 0;
-    };
-    TMap<ELDDemoCampTier, FTierCost> TierCosts;
+    // so each camp of the tier reads the same pass (feasible under the reserve, the slowest clear) instead of repeating it;
+    // kept for the decision (FContext::TierCostMemo), as later camp picks read the same self.
+    using FTierCost = FContext::FTierCost;
     const double MoveSpeed = ToDouble(Self.Attributes.MoveSpeedCmPerSec);
     // #198 outer §5: the first clear of a publicly marked camp also pays its tier's attribute points, valued like any point.
     const auto& Params = C.Catalog.Get().Parameters;
@@ -2792,7 +2824,9 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
                     LDCampGrowth::Stage(C.Catalog.Get().Parameters, C.Frame.Public.FieldNowMs), Grown, Error))
             {
                 const uint8 Stage=LDCampGrowth::Stage(C.Catalog.Get().Parameters,C.Frame.Public.FieldNowMs);
-                const FTierCost* Tier=TierCosts.Find(Monster->Tier);
+                const int64 CorrectionBp=LDOpponentPolicy::OutputCorrectionBp(C.State);
+                const FContext::FTierCostKey TierKey{Monster->Tier,bBehind,CorrectionBp,Stage};
+                const FTierCost* Tier=C.TierCostMemo.Find(TierKey);
                 if(!Tier)
                 {
                     FTierCost Cost;
@@ -2800,7 +2834,7 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
                     {
                         if(Possible.Tier!=Monster->Tier){continue;}
                         const auto Estimate=LDOpponentPolicy::EstimateSpeciesCost(Input,Self,Possible,Stage,
-                            LDOpponentPolicy::OutputCorrectionBp(C.State),C.Catalog);
+                            CorrectionBp,C.Catalog);
                         const int64 Low=bBehind?FMath::Min(C.AI.LowCampReserveHPBp,C.AI.BehindCampReserveHPBp):C.AI.LowCampReserveHPBp;
                         const int64 Mid=bBehind?FMath::Min((C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2,C.AI.BehindCampReserveHPBp)
                             :(C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2;
@@ -2809,7 +2843,7 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
                         Cost.bOk &= Estimate.Status==ELDCampCostStatus::Ok && RatioAtLeast(Estimate.RemainingHpP2,Self.MaxHpP2,Reserve);
                         Cost.ClearMs=FMath::Max(Cost.ClearMs,Estimate.ClearMs);
                     }
-                    Tier=&TierCosts.Add(Monster->Tier,Cost);
+                    Tier=&C.TierCostMemo.Add(TierKey,Cost);
                 }
                 bOk=Tier->bOk;
                 Value.ClearMs=Tier->ClearMs;
@@ -2855,20 +2889,23 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
 
 // The camp to farm (SelectCampWith); Review1-C: with no ordinary camp feasible, a body REWARD.CatchupXPMinLevelGap or more
 // levels below the median lowers its Low/Mid reserve to AI.BehindCampReserveHPRatio instead of standing idle.
+const FLDOpponentPOI* SelectCampOrBehind(const FContext& C, double* OutRate, const FVector* RouteTo)
+{
+    if (const FLDOpponentPOI* Camp = SelectCampWith(C, OutRate, false, RouteTo)) { return Camp; }
+    const int64 Gap = C.Catalog.Get().Parameters.CatchupXPMinLevelGap;
+    return Gap > 0 && C.Self.LevelsBehind >= Gap ? SelectCampWith(C, OutRate, true, RouteTo) : nullptr;
+}
+
 const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
 {
-    if (const FLDOpponentPOI* Camp = SelectCampWith(C, OutRate, false)) { return Camp; }
-    const int64 Gap = C.Catalog.Get().Parameters.CatchupXPMinLevelGap;
-    return Gap > 0 && C.Self.LevelsBehind >= Gap ? SelectCampWith(C, OutRate, true) : nullptr;
+    return SelectCampOrBehind(C, OutRate, nullptr);
 }
 
 // Playtest 0.17.0: the camp on the way to RouteTo (SelectCampWith's RouteTo: its leash circle on the straight walk, rated
 // by the walk it adds), with SelectCamp's fallback for a body far behind.
 const FLDOpponentPOI* WaysideCamp(const FContext& C, const FVector& RouteTo, double& OutRate)
 {
-    if (const FLDOpponentPOI* Camp = SelectCampWith(C, &OutRate, false, &RouteTo)) { return Camp; }
-    const int64 Gap = C.Catalog.Get().Parameters.CatchupXPMinLevelGap;
-    return Gap > 0 && C.Self.LevelsBehind >= Gap ? SelectCampWith(C, &OutRate, true, &RouteTo) : nullptr;
+    return SelectCampOrBehind(C, &OutRate, &RouteTo);
 }
 
 const FLDOpponentUnit* PickCampTarget(const FContext& C, const TArray<const FLDOpponentUnit*>& Members, bool& bAbandon)
