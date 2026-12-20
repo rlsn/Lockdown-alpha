@@ -8516,7 +8516,10 @@ bool FLDFlightMeetsBuildingTest::RunTest(const FString& Parameters)
     TArray<FVector2D> Spots;
     const FLDCombatBodyRef Anchor = F.AddBody();
     F.Place(Anchor, 0, 0);
-    for (const FVector2D Centre : {FVector2D(-6655.5, 2419.2), FVector2D(F.Foot(Anchor))})
+    const FVector2D FixtureSpot(F.Foot(Anchor));
+    // The body only marks the fixture's spot: out of the way, it never stands on the line.
+    F.Actor(Anchor).SetActorLocation(F.Actor(Anchor).GetActorLocation() + FVector(0, 0, 100000.));
+    for (const FVector2D Centre : {FVector2D(-6655.5, 2419.2), FixtureSpot})
     {
         Spots.Add(Centre);
         for (const double Ring : {1500., 3000., 4500.})
