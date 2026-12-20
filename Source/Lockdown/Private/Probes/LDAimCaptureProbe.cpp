@@ -46,6 +46,9 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Vision/LDWorldViewRelay.h"
+#include "Vision/LDVisionDirector.h"
+#include "Region/LDMapRegistry.h"
+#include "Combat/LDFlightPath.h"
 #include "UnrealClient.h"
 #include "Engine/GameViewportClient.h"
 #include "ImageUtils.h"
@@ -614,6 +617,46 @@ public:
                     const bool bFits=(bWallEnds?(Run>=MinCm&&Run<=MaxCm&&bGround):(Run>=MaxCm&&bGround))
                         &&(!bNoBodies||NoBodyNear(PC,Foot-Way*400.,Foot+Way*(Run+600.),350.));
                     if(bFits){MechPoint=Foot;MechDir=Way;return true;}
+                }
+            }
+        }
+        return false;
+    }
+    // The bouncing flight's spot (aim_bounce): where the E flight, launched from the feet the teleport stands the body on,
+    // meets a static wall MinCm..MaxCm out on the authority's own skill-reach query (LDFlightPath::ClearCm on the sight this
+    // client built) and strikes it 25..60 degrees off its normal, so the reflected leg leaves the first corridor in the still.
+    bool FindBounceSpot(ALDPlayerController& PC,double MinCm,double MaxCm)
+    {
+        UWorld* World=PC.GetWorld();
+        const ALDWorldViewRelay* BounceView=PC.LocalView();
+        const FLDSightGeometry* BounceSight=BounceView?BounceView->ReadLocalSight():nullptr;
+        const ULDMapRegistry* BounceRegistry=World?World->GetSubsystem<ULDMapRegistry>():nullptr;
+        if(!World||!SelfOf(PC)||!BounceSight||!BounceRegistry){return false;}
+        const FLDCombatEntryView* BounceEntry=PC.CombatView.Entries.FindByPredicate([](const FLDCombatEntryView& Each){return Each.Entry==ELDCombatEntry::E;});
+        const double BounceReach=BounceEntry&&BounceEntry->RangeCm>0?double(BounceEntry->RangeCm):800.;
+        const double BounceEye=LDFlightPath::EyeCm(*BounceRegistry);
+        const double CosLow=FMath::Cos(FMath::DegreesToRadians(60.)),CosHigh=FMath::Cos(FMath::DegreesToRadians(25.));
+        const FVector Home=Feet(PC);
+        for(const double Ring:{0.,600.,1200.,1800.,2400.,3200.})
+        {
+            for(int32 Spoke=0;Spoke<(Ring>0.?12:1);++Spoke)
+            {
+                const FVector Spot=Home+FRotator(0.,Spoke*30.,0.).Vector()*Ring;
+                FHitResult Floor;
+                FCollisionQueryParams Query(SCENE_QUERY_STAT(LDBounceSpot),false);
+                if(!World->LineTraceSingleByChannel(Floor,Spot+FVector(0,0,600),Spot-FVector(0,0,600),ECC_WorldStatic,Query)
+                    ||FMath::Abs(Floor.ImpactPoint.Z-Home.Z)>120.){continue;}
+                const FVector BounceStand=StandPoint(PC,Floor.ImpactPoint);
+                for(int32 Turn=0;Turn<16;++Turn)
+                {
+                    const FVector Way=ScreenRight(PC).RotateAngleAxis(Turn*22.5,FVector::UpVector);
+                    double BounceRun=0.;
+                    if(!LDFlightPath::ClearCm(*BounceSight,BounceStand,Way,BounceReach,BounceRun)||BounceRun<MinCm||BounceRun>MaxCm){continue;}
+                    const FVector BounceNormal=LDFlightPath::StaticWallNormal(*World,
+                        LDFlightPath::OnGround(*BounceRegistry,BounceStand+Way*BounceRun),BounceEye,Way);
+                    const double BounceCos=FMath::Abs(FVector::DotProduct(Way,BounceNormal));
+                    if(BounceCos<CosLow||BounceCos>CosHigh||!NoBodyNear(PC,BounceStand-Way*400.,BounceStand+Way*(BounceRun+600.),350.)){continue;}
+                    MechPoint=BounceStand;MechDir=Way;return true;
                 }
             }
         }
@@ -1766,7 +1809,7 @@ public:
                 }
                 else
                 {
-                    bFound=Each.Place==EAimPlace::Wall?FindSpot(PC,350.,650.,true,true):FindSpot(PC,0.,900.,false,true);
+                    bFound=Each.Place==EAimPlace::Wall?FindBounceSpot(PC,250.,550.):FindSpot(PC,0.,900.,false,true);
                     if(bFound){GoTo(PC,MechPoint);}
                 }
                 if(!bFound){SkipCell(TEXT("no spot for the aim shape near the street"));}

@@ -21,6 +21,7 @@ class UMeshComponent;
 class UDecalComponent;
 class FLDDemoContentSnapshot;
 struct FLDLocalGroundFog;
+class FLDSightGeometry;
 struct FLDCreationFootprint;
 namespace LDFogDistanceField { class FUploadBuffers; }
 
@@ -573,6 +574,9 @@ public:
     bool CoversAuthoredPoint(const FVector& Point) const;
     // Static ground presentation only. This bitmap never authorizes an entity, ground effect or projectile.
     const TArray<uint8>* ReadGroundFog(uint64& OutSerial) const;
+    // The registered sight this client built for its ground fog (null until built): the aim preview runs the authority's
+    // skill-reach query (FLDSightGeometry::TraceReach) on it, presentation only.
+    const FLDSightGeometry* ReadLocalSight() const;
     bool ReadUnit(const FGuid& Handle, uint32 ObservationEpoch, FLDObservedUnitView& Out) const
     { return Receiver.FindUnit(Handle, ObservationEpoch, Out); }
     const TArray<FLDObservedClear>& RecentClears() const { return LastClears; }

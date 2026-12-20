@@ -3305,6 +3305,13 @@ void ALDWorldViewRelay::AttachFog()
     UploadFog();
 }
 
+const FLDSightGeometry* ALDWorldViewRelay::ReadLocalSight() const
+{
+    const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    return GroundFog && GroundFog->Sight.IsValid() && Registry && GroundFog->BuildRevision == Registry->Revision()
+        ? &GroundFog->Sight : nullptr;
+}
+
 const TArray<uint8>* ALDWorldViewRelay::ReadGroundFog(uint64& OutSerial) const
 {
     OutSerial = GroundFogSerial;

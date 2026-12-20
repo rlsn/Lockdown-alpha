@@ -1,4 +1,5 @@
 #include "UI/LDHUDModel.h"
+#include "Combat/LDFlightPath.h"
 #include "UI/LDBuildPin.h"
 #include "UI/LDHUD.h"
 #include "UI/LDHUDStyle.h"
@@ -5556,5 +5557,31 @@ bool FLDHUDLeaveCombatPresentationTest::RunTest(const FString& Parameters)
         HUD->BarStatusSpot->GetVisibility()==ESlateVisibility::Collapsed&&HUD->LifeText->GetVisibility()==ESlateVisibility::Collapsed);
     TestTrue(TEXT("No status icon is left to paint"),HUD->BarStatusItems.IsEmpty()&&HUD->BarStatusRows.IsEmpty()&&HUD->BarStatusHits.IsEmpty()
         &&HUD->BarStatusMotion.IsEmpty()&&HUD->OwnStatusMarks.IsEmpty()&&HUD->OwnStatusHitRects.IsEmpty());
+    return true;
+}
+
+// The bouncing flight's legs the aim preview draws are the authority's (LDFlightPath): the wall stop found by the same bisection,
+// a wall bounce mirrored on its normal (straight back without one), and a board's turn mirrored about its face, straight back
+// when met end on (|cos| under COMBAT.BoardEdgeOnRatio).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFlightPathPreviewTest,"Lockdown.Rules.HUDFlightPathPreview",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDFlightPathPreviewTest::RunTest(const FString& Parameters)
+{
+    using LDFlightPath::ESight;
+    const FVector From(0.,0.,0.),To(800.,0.,0.);
+    // A wall standing 300 cm out: the clear prefix ends just short of it, within one bisection step.
+    double Fraction=-1.;
+    const bool bFound=LDFlightPath::Bisect([](const FVector&,const FVector& B){return B.X<300.?ESight::Clear:ESight::Stopped;},From,To,Fraction);
+    TestTrue(TEXT("The bisection finds the wall"),bFound);
+    TestTrue(TEXT("It stops just short of the wall"),Fraction*800.<=300.&&Fraction*800.>300.-800./double(1<<LDFlightPath::Bisections));
+    TestFalse(TEXT("A faulting sight finds no stop"),LDFlightPath::Bisect([](const FVector&,const FVector&){return ESight::Fault;},From,To,Fraction));
+    // A wall bounce: 45 degrees in, 45 degrees out; no wall normal sends it straight back.
+    const FVector In=FVector(1.,1.,0.).GetSafeNormal();
+    TestTrue(TEXT("A wall mirrors the flight"),LDFlightPath::WallBounce(In,FVector(-1.,0.,0.)).Equals(FVector(-1.,1.,0.).GetSafeNormal(),1e-6));
+    TestTrue(TEXT("No normal turns it straight back"),LDFlightPath::WallBounce(In,FVector::ZeroVector).Equals(-In,1e-6));
+    // A board: mirrored about its face, straight back end on.
+    TestTrue(TEXT("A board mirrors the flight about its face"),LDFlightPath::BoardTurn(In,FVector(-1.,0.,0.),.2).Equals(FVector(-1.,1.,0.).GetSafeNormal(),1e-6));
+    const FVector Grazing=FVector(.1,1.,0.).GetSafeNormal();
+    TestTrue(TEXT("A board met end on sends it straight back"),LDFlightPath::BoardTurn(Grazing,FVector(-1.,0.,0.),.2).Equals(-Grazing,1e-6));
+    TestTrue(TEXT("A board without a face sends it straight back"),LDFlightPath::BoardTurn(In,FVector::ZeroVector,.2).Equals(-In,1e-6));
     return true;
 }

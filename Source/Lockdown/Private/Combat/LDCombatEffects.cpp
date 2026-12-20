@@ -19,6 +19,7 @@
 #include "World/LDAirdrop.h"
 #include "Region/LDMapRegistry.h"
 #include "Vision/LDVisionDirector.h"
+#include "Combat/LDFlightPath.h"
 #include "Engine/World.h"
 
 namespace LDCombatEffectsDetail
@@ -37,10 +38,8 @@ namespace LDCombatEffectsDetail
         if (Contact.KnockbackSource.DefinitionId.IsNone()) { Contact.KnockbackSource=Contact.Source; }
     }
 
-    // Bisection steps locating where a projectile segment first meets a wall or the world edge.
-    constexpr int32 SightBisections=12;
-
-    enum class ESegmentSight : uint8 { Clear, Stopped, Fault };
+    // A reach trace's answer along a flight segment, shared with the owner's aim preview (LDFlightPath).
+    using ESegmentSight=LDFlightPath::ESight;
 
     struct FAreaCandidate
     {
@@ -81,20 +80,13 @@ namespace LDCombatEffectsDetail
             Error=TEXT("A live projectile left the registered sight world or its registration became stale.");
             return false;
         }
-        double Clear=0, Stopped=1;
-        for (int32 Iteration=0; Iteration<SightBisections; ++Iteration)
+        // The aim preview locates the same stop with the same bisection (LDFlightPath::ClearCm).
+        if (!LDFlightPath::Bisect([&Vision,&WorldRevision](const FVector& A, const FVector& B) { return TraceSegment(Vision,WorldRevision,A,B); },
+            From,To,OutFraction))
         {
-            const double Probe=(Clear+Stopped)*.5;
-            const ESegmentSight Part=TraceSegment(Vision,WorldRevision,From,FMath::Lerp(From,To,Probe));
-            if (Part==ESegmentSight::Fault)
-            {
-                Error=TEXT("Projectile terrain bisection lost its sight registration.");
-                return false;
-            }
-            if (Part==ESegmentSight::Clear) { Clear=Probe; }
-            else { Stopped=Probe; }
+            Error=TEXT("Projectile terrain bisection lost its sight registration.");
+            return false;
         }
-        OutFraction=Clear;
         return true;
     }
 
@@ -967,14 +959,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     const int64 NowMs=Mode->GetAuthorityNowMs();
     // Skill flights ignore heights: where one lands and what it meets are on the walkable ground under it, never at its launch
     // height (a flight thrown from low ground may stop on a platform).
-    const auto OnGround=[Registry](const FVector& At)
-    {
-        FVector Surface;
-        return Registry->ResolveWalkableGround(FVector2D(At),Surface,nullptr,false) ? FVector(At.X,At.Y,Surface.Z) : At;
-    };
-    double EyeCm=100.;
-    if (const auto* Geometry=Registry->GetGeometry(); Geometry && Geometry->SightSampleHeightCm.Denominator>0)
-    { EyeCm=double(Geometry->SightSampleHeightCm.Numerator)/double(Geometry->SightSampleHeightCm.Denominator); }
+    const auto OnGround=[Registry](const FVector& At) { return LDFlightPath::OnGround(*Registry,At); };
+    const double EyeCm=LDFlightPath::EyeCm(*Registry);
     TArray<LDCombatEffectsDetail::FProjectileTarget> Targets;
     Targets.Reserve(Bodies.Num());
     for (const auto& Pair : Bodies)
@@ -1320,15 +1306,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         if (BagStruck==INDEX_NONE && ClearFraction<1 && Projectile.WallBounces>0)
         {
             const FVector In(Heading.X,Heading.Y,0.);
-            FVector Normal=-In;
-            FHitResult Wall;
-            const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDFlightWall),false);
             // The wall that stopped the flight stood at eye height over the ground there (TraceReach), not at its launch height.
-            const FVector Probe=OnGround(Stop)+FVector(0,0,EyeCm);
-            if (GetWorld()->LineTraceSingleByChannel(Wall,Probe-In*20.,Probe+In*60.,ECC_WorldStatic,Query)
-                && !FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).IsNearlyZero())
-            { Normal=FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).GetSafeNormal(); }
-            const FVector Out=(In-2.*FVector::DotProduct(In,Normal)*Normal).GetSafeNormal2D();
+            // The aim preview mirrors its legs with the same two steps (LDFlightPath).
+            const FVector Out=LDFlightPath::WallBounce(In,LDFlightPath::StaticWallNormal(*GetWorld(),OnGround(Stop),EyeCm,In));
             --Projectile.WallBounces;
             const double Flown=FVector::Dist2D(From,Stop);
             const double Left=FMath::Max(0.,Projectile.RangeCm-Projectile.TravelledCm-Flown);
@@ -1340,7 +1320,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             {
                 Projectile.PriorTravelCm+=Projectile.TravelledCm+Flown;
                 Projectile.OriginCm=FVector(Stop.X,Stop.Y,Origin.Z)-In*2.;
-                Projectile.Direction=Out.IsNearlyZero() ? -In : Out;
+                Projectile.Direction=Out;
                 Projectile.TravelledCm=0;
                 Projectile.RangeCm=Left;
                 Projectile.AdvancedThroughMs=NowMs;
@@ -1433,9 +1413,7 @@ bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBody
     // its edge and goes straight back.
     const FLDDemoContentSnapshot* EdgeContent=Catalog();
     const double EdgeOn=EdgeContent ? double(EdgeContent->Get().Parameters.Grammar.BoardEdgeOnBp)/10000. : .2;
-    FVector Turned=Face.IsNearlyZero() || FMath::Abs(FVector::DotProduct(Heading,Face))<EdgeOn ? -Heading
-        : (Heading-2.*FVector::DotProduct(Heading,Face)*Face).GetSafeNormal2D();
-    if (Turned.IsNearlyZero()) { Turned=-Heading; }
+    const FVector Turned=LDFlightPath::BoardTurn(Heading,Face,EdgeOn);
     Flight.PriorTravelCm+=Flight.TravelledCm+FVector::Dist2D(Flight.OriginCm+Heading*Flight.TravelledCm,At);
     Flight.OriginCm=FVector(At.X,At.Y,Flight.OriginCm.Z);
     Flight.Direction=Turned;

@@ -65,6 +65,9 @@
 #include "Region/LDMapRegistry.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDWorldViewRelay.h"
+#include "Vision/LDVisionDirector.h"
+#include "Combat/LDFlightPath.h"
+#include "Combat/LDCombatDirector.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "Components/AudioComponent.h"
@@ -8458,31 +8461,38 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
             }
             // Mechanics phase 2: a bouncing flight's path off the walls it will meet (its real bounce count, the same reach), and a
             // returning one's way home. The first leg is the corridor below; the later ones fade. A skill flight also meets the
-            // creations in sight: a standing wall stops it (a bounce turns it off one too), a board (its own too) turns it off its face.
+            // creations in sight: a standing wall stops it (a bounce turns it off one too), a board (its own too) turns it off its
+            // face up to MaxFlightReflections times, straight back end on. The legs are the authority's (AdvanceProjectiles,
+            // ReflectFlight): launched at the feet, stopped by a static wall on the same skill-reach query (the registered sight
+            // this client built for its fog, LDFlightPath::ClearCm) and mirrored off the normal traced at eye height there.
             double FirstLegCm=ReachCm;
             const bool bBounceAim=bArmedEntry&&Source&&(Source->FlightBounces>0||Source->bFlightReturns);
             const bool bFlightAim=bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::DirectionProjectile;
             if(bCorridor&&(bBounceAim||(bFlightAim&&!SeenCreations.IsEmpty()))&&ReachCm>20.&&GetWorld())
             {
-                FVector LegFrom=AuthorityFeet+FVector(0,0,100.);
+                const ULDMapRegistry* PathRegistry=GetWorld()->GetSubsystem<ULDMapRegistry>();
+                const ALDWorldViewRelay* PathView=PC->LocalView();
+                const FLDSightGeometry* PathSight=PathView?PathView->ReadLocalSight():nullptr;
+                const double PathEye=PathRegistry?LDFlightPath::EyeCm(*PathRegistry):100.;
+                const double EdgeOn=DisplayContent?double(DisplayContent->Get().Parameters.Grammar.BoardEdgeOnBp)/10000.:.2;
+                FVector LegFrom=AuthorityFeet;
                 FVector LegDir=Dir;
+                // The leg's own reach: a wall bounce leaves what is left of it, a board turn starts it over (ReflectFlight).
+                double LegRangeCm=ReachCm;
                 double LeftCm=ReachCm;
                 int32 BouncesLeft=bBounceAim?int32(Source->FlightBounces):0;
+                int32 Reflections=0;
                 int32 LastBoard=INDEX_NONE;
-                const FCollisionQueryParams PathQuery(SCENE_QUERY_STAT(LDAimBouncePath),false,Self);
                 for(int32 Leg=0;Leg<8&&LeftCm>20.;++Leg)
                 {
-                    FHitResult WallHit;
+                    double LegCm=LeftCm;
                     bool bStatic=false;
-                    if(bBounceAim)
+                    if(bBounceAim&&PathSight)
                     {
-                        FCollisionObjectQueryParams PathObjects(ECC_WorldStatic);
-                        PathObjects.AddObjectTypesToQuery(ECC_WorldDynamic);
-                        bStatic=GetWorld()->LineTraceSingleByObjectType(WallHit,LegFrom,LegFrom+LegDir*LeftCm,PathObjects,PathQuery)
-                            &&!FVector(WallHit.ImpactNormal.X,WallHit.ImpactNormal.Y,0.).IsNearlyZero();
+                        double ClearCm=LeftCm;
+                        if(LDFlightPath::ClearCm(*PathSight,LegFrom,LegDir,LeftCm,ClearCm)&&ClearCm<LeftCm){LegCm=FMath::Max(ClearCm,0.);bStatic=true;}
                     }
-                    double LegCm=bStatic?FMath::Max(WallHit.Distance-2.,0.):LeftCm;
-                    FVector Normal=bStatic?FVector(WallHit.ImpactNormal.X,WallHit.ImpactNormal.Y,0.).GetSafeNormal():FVector::ZeroVector;
+                    FVector Normal=FVector::ZeroVector;
                     int32 Struck=INDEX_NONE;
                     if(bFlightAim)
                     {
@@ -8498,6 +8508,7 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                                 double(HalfWidthCm)+Seen.RadiusCm,Share,Off)||Share*LegCm<1.){continue;}
                             LegCm=Share*LegCm;
                             Struck=Index;
+                            bStatic=false;
                             if(bBoard)
                             {
                                 // A board turns it off its face line, whichever side it comes from.
@@ -8518,15 +8529,31 @@ void ULDHUD::WorldPreviews(const FGeometry* PaintGeometry,FSlateWindowElementLis
                         if(LegCm>20.&&!AimMark(LegMark)){DrawWorldSegment(Ground+FVector(0,0,4.),LegEnd+FVector(0,0,4.),Preview.CopyWithNewOpacity(Preview.A*.6f),2.f);}
                     }
                     LeftCm-=LegCm;
+                    const FVector In=LegDir;
                     LegFrom+=LegDir*LegCm;
-                    // A board turns it whatever its bounces; a wall (static or a creation) turns it only while it has a bounce left.
-                    const bool bTurnsOffBoard=Struck!=INDEX_NONE&&LDAimCreationDetail::IsBoard(SeenCreations[Struck]);
-                    if(Normal.IsNearlyZero()||(!bTurnsOffBoard&&BouncesLeft<=0)){break;}
-                    if(!bTurnsOffBoard){--BouncesLeft;}
-                    LastBoard=bTurnsOffBoard?Struck:INDEX_NONE;
-                    // The bounce: a short flash ring where it strikes, then mirrored off the surface.
+                    const bool bBoardTurn=Struck!=INDEX_NONE&&LDAimCreationDetail::IsBoard(SeenCreations[Struck])
+                        &&Reflections<ALDCombatDirector::MaxFlightReflections;
+                    if(bBoardTurn)
+                    {
+                        ++Reflections;
+                        LastBoard=Struck;
+                        LegDir=LDFlightPath::BoardTurn(In,Normal,EdgeOn);
+                        LeftCm=LegRangeCm;
+                    }
+                    // A wall (static, a standing one, or a board past its reflections) turns it only while it has a bounce left.
+                    else if((bStatic||Struck!=INDEX_NONE)&&BouncesLeft>0)
+                    {
+                        --BouncesLeft;
+                        const FVector WallNormal=bStatic&&PathRegistry
+                            ?LDFlightPath::StaticWallNormal(*GetWorld(),LDFlightPath::OnGround(*PathRegistry,LegFrom),PathEye,In):Normal;
+                        LegDir=LDFlightPath::WallBounce(In,WallNormal);
+                        // Off the map's geometry the flight starts again 2 cm short of the wall.
+                        if(bStatic){LegFrom-=In*2.;}
+                        LegRangeCm=LeftCm;
+                    }
+                    else{break;}
+                    // The turn: a short flash ring where it strikes.
                     AimReach(FVector(LegFrom.X,LegFrom.Y,Feet.Z)+FVector(0,0,4.),26.f,Preview.CopyWithNewOpacity(.8f));
-                    LegDir=(LegDir-2.*FVector::DotProduct(LegDir,Normal)*Normal).GetSafeNormal2D();
                     if(LegDir.IsNearlyZero()){break;}
                 }
                 if(bBounceAim&&Source->bFlightReturns)
