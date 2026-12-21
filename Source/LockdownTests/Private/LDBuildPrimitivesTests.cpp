@@ -2392,12 +2392,13 @@ bool FLDCombatEventAttributeMarginalTest::RunTest(const FString& Parameters)
         { AddError(TEXT("S06 lookup: ") + Error); return false; }
         const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, Level);
         if (!TestNotNull(TEXT("S06 has level-grown values"), Values)) { return false; }
-        int64 SkillLoss[2] = {}, BasicLoss[2] = {};
-        for (int32 Variant = 0; Variant < 2; ++Variant)
+        // Variant n trades n brain points for n strength points.
+        int64 SkillLoss[3] = {}, BasicLoss[3] = {};
+        for (int32 Variant = 0; Variant < 3; ++Variant)
         {
             const int32 Budget = 3 * Level;
             TArray<FLDStatPointsValue> Points = {FLDStatPointsValue(TEXT("stat_brains"), Budget - Variant)};
-            if (Variant) { Points.Emplace(TEXT("stat_strength"), 1); }
+            if (Variant) { Points.Emplace(TEXT("stat_strength"), Variant); }
             const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(
                 FLDAttributeBuildValues(Level, MoveTemp(Points)), *F.Catalog);
             if (!TestTrue(TEXT("Equal-budget source attributes project"), Projected.IsSuccess())) { return false; }
@@ -2426,10 +2427,17 @@ bool FLDCombatEventAttributeMarginalTest::RunTest(const FString& Parameters)
                 uint32(Level), Variant, Stats.APP2, Stats.ADP2, Stats.CritChanceBp, Stats.CooldownHasteP2,
                 SkillLoss[Variant], BasicLoss[Variant]));
         }
-        // 白板五维线性共鸣: the blank's own share reads every invested point alike, so trading a brain point for a strength
-        // point keeps this S06 hit.
-        TestTrue(TEXT("A brain or a strength point scales this S06 hit alike; one strength point increases a noncritical basic"),
-            SkillLoss[0] == SkillLoss[1] && BasicLoss[1] > BasicLoss[0]);
+        // 白板五维线性共鸣: the blank's own share reads each invested point by its own weight (SKILL.BlankScale<Stat>PerPoint),
+        // so trading a brain point for a strength point moves this S06 hit by the weights' difference, the same for each
+        // point traded (linear, give or take a rounded hundredth), and in the direction of the heavier weight.
+        const FLDDemoSlotParameters& Slots = F.Catalog->Get().Parameters.Slots;
+        const int64 Step = SkillLoss[0] - SkillLoss[1], NextStep = SkillLoss[1] - SkillLoss[2];
+        const int64 Heavier = Slots.BrainsPerPointP2 - Slots.StrengthPerPointP2;
+        TestTrue(TEXT("Each brain point traded for a strength point moves this S06 hit by the same step"),
+            FMath::Abs(Step - NextStep) <= 1);
+        TestTrue(TEXT("The step follows the heavier of the brains and strength weights"),
+            Heavier > 0 ? Step > 0 : Heavier < 0 ? Step < 0 : FMath::Abs(Step) <= 1);
+        TestTrue(TEXT("Strength points increase a noncritical basic"), BasicLoss[1] > BasicLoss[0] && BasicLoss[2] > BasicLoss[1]);
     }
     return true;
 }
