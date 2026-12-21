@@ -3022,7 +3022,7 @@ bool FLDGrowthCardsRerollTest::RunTest(const FString& Parameters)
         Progression.CardOffer->OfferId, Secret, Contender, Live(), Out), ELDGrowthReason::NoReroll);
     // Each mid-match rest grants one more (LDGrowthDirector::GrantRestRerolls adds CARDS.RerollsPerRest).
     Progression.CardRerollsGranted += Content.Parameters.Cards.RerollsPerRest;
-    bGood &= TestEqual(TEXT("One more per rest"), Content.Parameters.Cards.RerollsPerRest, 1)
+    bGood &= TestEqual(TEXT("Two more per rest"), Content.Parameters.Cards.RerollsPerRest, 2)
         && GrowthTestReason(*this, TEXT("A rest reroll"), LDProgression::ApplyRerollCards(Content, Build, Progression,
             Progression.CardOffer->OfferId, Secret, Contender, Live(), Out), ELDGrowthReason::None);
     return bGood;

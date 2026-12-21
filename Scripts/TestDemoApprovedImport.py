@@ -331,9 +331,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("SKILL.AceShapeScale", "ratio", "1.3"), ("SKILL.AceWallStunSec", "ms", ".65"),
             # P1-C: a wall grows with its area to at most 1.35 x its composed whole length.
             ("SKILL.WallLengthCap", "ratio", "1.35"),
-            ("SKILL.BlankScalePhysiquePerPoint", "points", "6"), ("SKILL.BlankScaleThickSkinPerPoint", "points", "6"),
-            ("SKILL.BlankScaleStrengthPerPoint", "points", "6"), ("SKILL.BlankScaleBrainsPerPoint", "points", "6"),
-            ("SKILL.BlankScaleAgilityPerPoint", "points", "6"),
+            ("SKILL.BlankScalePhysiquePerPoint", "points", "2"), ("SKILL.BlankScaleThickSkinPerPoint", "points", "3"),
+            ("SKILL.BlankScaleStrengthPerPoint", "points", "9"), ("SKILL.BlankScaleBrainsPerPoint", "points", "10"),
+            ("SKILL.BlankScaleAgilityPerPoint", "points", "9"),
             # 势大力沉: the flight speed step, its damage and first-contact push per step and the caps.
             ("SKILL.KineticSpeedStepRatio", "ratio", ".1"), ("SKILL.KineticDamagePerStep", "ratio", ".05"),
             ("SKILL.KineticPushPerStep", "ratio", ".03"), ("SKILL.FlightDamageCap", "ratio", ".65"), ("SKILL.KineticPushCap", "ratio", ".2"),
@@ -626,8 +626,8 @@ class ApprovedDemoData(unittest.TestCase):
             # Phase 2F 终局 AI: ≥2 rivals on the main route make a carrier detour, ≥2 brawling on the bridge send others by the side.
             ("AI.RouteBlockCount", 2), ("AI.BridgeBrawlCount", 2),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
-            ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
-            ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
+            ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 6),
+            ("CARDS.RerollsPerRest", 2), ("CARDS.RerollWeightFade", 2),
             ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.RecipeCompleteScore", 5), ("AI.LeaderHuntMaxLevelGap", 5), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
             ("CARDS.SkipPoints", 2), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 5), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 5), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),

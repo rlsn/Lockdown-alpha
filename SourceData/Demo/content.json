@@ -187,23 +187,23 @@
     },
     "SKILL.BlankScalePhysiquePerPoint": {
       "unit": "points",
-      "value": 6
+      "value": 2
     },
     "SKILL.BlankScaleThickSkinPerPoint": {
       "unit": "points",
-      "value": 6
+      "value": 3
     },
     "SKILL.BlankScaleStrengthPerPoint": {
       "unit": "points",
-      "value": 6
+      "value": 9
     },
     "SKILL.BlankScaleBrainsPerPoint": {
       "unit": "points",
-      "value": 6
+      "value": 10
     },
     "SKILL.BlankScaleAgilityPerPoint": {
       "unit": "points",
-      "value": 6
+      "value": 9
     },
     "SKILL.CooldownFloorSec": {
       "unit": "s",
@@ -537,8 +537,8 @@
     "CARDS.LevelsPerSlot": 1,
     "CARDS.OfferSize": 3,
     "CARDS.OfferEveryLevels": 2,
-    "CARDS.FreeRerolls": 3,
-    "CARDS.RerollsPerRest": 1,
+    "CARDS.FreeRerolls": 6,
+    "CARDS.RerollsPerRest": 2,
     "CARDS.VocabWeight": {
       "unit": "ratio",
       "value": 1.2

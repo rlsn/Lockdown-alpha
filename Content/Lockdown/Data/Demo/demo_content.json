@@ -10546,7 +10546,7 @@
       "bp": 4500,
       "unit": "ratio"
     },
-    "CARDS.FreeRerolls": 3,
+    "CARDS.FreeRerolls": 6,
     "CARDS.GrowthDeathLoss": {
       "bp": 3500,
       "unit": "ratio"
@@ -10577,7 +10577,7 @@
     },
     "CARDS.OfferSize": 3,
     "CARDS.RerollWeightFade": 2,
-    "CARDS.RerollsPerRest": 1,
+    "CARDS.RerollsPerRest": 2,
     "CARDS.SellPoints": 2,
     "CARDS.SkillScaleAgilityAttackSpeed": {
       "p2": 2400,
@@ -12087,23 +12087,23 @@
       "unit": "ratio"
     },
     "SKILL.BlankScaleAgilityPerPoint": {
-      "p2": 600,
+      "p2": 900,
       "unit": "points"
     },
     "SKILL.BlankScaleBrainsPerPoint": {
-      "p2": 600,
+      "p2": 1000,
       "unit": "points"
     },
     "SKILL.BlankScalePhysiquePerPoint": {
-      "p2": 600,
+      "p2": 200,
       "unit": "points"
     },
     "SKILL.BlankScaleStrengthPerPoint": {
-      "p2": 600,
+      "p2": 900,
       "unit": "points"
     },
     "SKILL.BlankScaleThickSkinPerPoint": {
-      "p2": 600,
+      "p2": 300,
       "unit": "points"
     },
     "SKILL.CooldownFloorSec": {

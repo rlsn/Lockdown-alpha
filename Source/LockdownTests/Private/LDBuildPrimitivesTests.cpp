@@ -10375,21 +10375,23 @@ bool FLDCombatSlotSkeletonTest::RunTest(const FString&)
     using S = ELDMilestoneStat;
     if (!Scaled({}, 0, Base, Ratio)) { return false; }
     bGood &= TestTrue(TEXT("No point, no ability power: the blank's 100 alone, its ap_ratio moved into the term"), Base == 10000 && Ratio == 0);
-    for (const auto& Case : {TPair<const TCHAR*, int32>(TEXT("ten brains points"), 0), {TEXT("ten strength points"), 1},
-        {TEXT("five and five"), 2}, {TEXT("two of each and two more agility"), 3}})
+    // 2026-12-21 数值重审: the five weights differ (physique 2, thick skin 3, strength 9, brains 10, agility 9).
+    struct FScaleCase { const TCHAR* What; int32 Case; int64 BaseP2; };
+    for (const FScaleCase& Case : {FScaleCase{TEXT("Ten brains points (+100)"), 0, 20000}, {TEXT("Ten strength points (+90)"), 1, 19000},
+        {TEXT("Five and five (+95)"), 2, 19500}, {TEXT("Two of each (+66)"), 3, 16600}})
     {
         bool bOk = false;
-        switch (Case.Value)
+        switch (Case.Case)
         {
         case 0: bOk = Scaled({{S::Brains, 10}}, 6000, Base, Ratio); break;
         case 1: bOk = Scaled({{S::Strength, 10}}, 0, Base, Ratio); break;
         case 2: bOk = Scaled({{S::Strength, 5}, {S::Brains, 5}}, 3000, Base, Ratio); break;
         default: bOk = Scaled({{S::Physique, 2}, {S::ThickSkin, 2}, {S::Strength, 2}, {S::Brains, 2}, {S::Agility, 2}}, 1200, Base, Ratio); break;
         }
-        bGood &= TestTrue(FString(Case.Key) + TEXT(" scale the blank alike (+60)"), bOk && Base == 16000 && Ratio == 0);
+        bGood &= TestTrue(FString(Case.What) + TEXT(" scale the blank by their own weights"), bOk && Base == Case.BaseP2 && Ratio == 0);
     }
     if (!Scaled({{S::Physique, 3}}, 1500, Base, Ratio)) { return false; }
-    bGood &= TestTrue(TEXT("Three physique points and kill-growth power add up linearly (+18 + 15)"), Base == 10000 + 1800 + 1500);
+    bGood &= TestTrue(TEXT("Three physique points and kill-growth power add up linearly (+6 + 15)"), Base == 10000 + 600 + 1500);
 
     // The shortest reuse holds against a 95% hit refund, a further haste cut and a refresh; without it the refund goes through.
     const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
