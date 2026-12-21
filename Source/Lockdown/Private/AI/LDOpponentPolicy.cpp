@@ -370,6 +370,8 @@ struct FContext
     mutable TArray<FLDOpponentFinalNote> Notes;
     // The slot PickActivation last released at a reading carrier as an interrupt (IsHighValueChannel), for the ChannelBreak note.
     mutable TOptional<ELDOpponentSourceSlot> ChannelBreakSlot;
+    // 威胁档案: the own output on a contender (OwnRivalPerMs), evaluated once per decision.
+    mutable TOptional<double> OwnRivalPerMsMemo;
 
     bool Initialize()
     {
@@ -716,10 +718,20 @@ void ForgetBody(FLDOpponentPolicyState& State)
     State.RetreatPOI = NAME_None;
     State.bEscapingBoss = false;
     State.bRecovering = false;
+    State.bRecoverFarm = false;
     State.PickupPOI = NAME_None;
     State.StepUntilMs = 0;
     State.bStepOut = false;
+    State.FinalHoldSinceMs = -1;
+    // The dossiers outlive the body; only the health sample belongs to it.
+    State.ThreatHpP2 = -1;
+    State.ThreatHpAtMs = -1;
 }
+
+// 威胁档案: the chance to win a straight fight against Unit (defined with the errand values below).
+double ThreatWin(const FContext& C, const FLDOpponentUnit& Unit);
+// False when a DEV A/B seat plays without Tactic (FLDOpponentSelf::TacticsOff).
+bool Smart(const FContext& C, uint32 Tactic) { return (C.Self.TacticsOff & Tactic) == 0; }
 
 bool UnitBefore(const FContext& C, const FLDOpponentUnit& A, const FLDOpponentUnit& B)
 {
@@ -1163,6 +1175,20 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 break;
             }
             case 1:
+                // 冲刺预留 (OPPONENT_AI.md): fighting a rival contender, the innate dash is kept for his telegraphs (the playtests
+                // saw 44% of the warnings on an AI land while its dash was cooling down from a chase). It goes in only for a kill
+                // within reach (his visible health at most DashChaseExecuteBp), a reading carrier or a sprayer; a dash direction
+                // the caller asks for (a retreat, an urgent trip) is never held back.
+                if (Smart(C, LDOpponentTactic::DashReserve) && Slot == ELDOpponentSourceSlot::Dash && !Need.DashDirection.IsSet() && Need.Target
+                    // An armed auto-empower D host is an attack of its own (it passes through and slows), not a chase.
+                    && !(C.Self.EmpowerHost == ELDCombatEntry::Dash && C.Self.EmpowerThresholdP2 > 0
+                        && C.Self.MomentumP2 >= C.Self.EmpowerThresholdP2)
+                    && Need.Target->Kind == ELDOpponentUnitKind::Contender && !Need.bChannel && !Need.bInterrupt
+                    && !(Need.Target->HpP2.IsSet() && Need.Target->MaxHpP2.IsSet() && Need.Target->MaxHpP2.GetValue() > 0
+                        && !RatioAtLeast(Need.Target->HpP2.GetValue(), Need.Target->MaxHpP2.GetValue(), LDOpponentPolicy::DashChaseExecuteBp + 1)))
+                {
+                    break;
+                }
                 if (Shape.Mode == ELDDemoTargetMode::DirectionDash && Shape.bDash)
                 {
                     TOptional<FVector> Direction = Need.DashDirection.IsSet() ? Need.DashDirection
@@ -1211,6 +1237,8 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback
                         || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted && !C.bInsideCircle)))
                     || (bRival && (Shape.bStun || Shape.bSlow || (Shape.bTether && Shape.bCrafted)) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm)
+                    // 先控后打 (OPPONENT_AI.md): a stun opens the trade inside basic reach too, so the damage that follows lands free.
+                    || (bRival && Smart(C, LDOpponentTactic::StunFirst) && Shape.bStun)
                     || (bRival && Shape.bSwap && Shape.bCrafted && InGround(C, C.Self.FootCm, false) && !InGround(C, Need.Target->FootCm, false));
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
                 {
@@ -1332,6 +1360,12 @@ TOptional<FLDOpponentBodyIntent> DodgeIntent(const FContext& C, bool bRoll = tru
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_DodgeIntent);
     const FLDOpponentSource* Dash = C.Self.Sources.FindByPredicate([](const FLDOpponentSource& S) { return S.Slot == ELDOpponentSourceSlot::Dash; });
     if (!Dash || !Dash->bReady) { return WalkOutIntent(C, bRoll, KeepIn); }
+    // 走位优先 (OPPONENT_AI.md): a warning the body can walk out of before it lands is walked out of, and the dash is kept for
+    // the one it cannot (the playtests saw the dash cooling down under 44% of the warnings that landed on an AI).
+    if (Smart(C, LDOpponentTactic::WalkFirst))
+    {
+        if (TOptional<FLDOpponentBodyIntent> Walk = WalkOutIntent(C, bRoll, KeepIn)) { return Walk; }
+    }
     for (const FLDOpponentWarning& Warning : C.Frame.Warnings)
     {
         FVector Away;
@@ -2370,6 +2404,57 @@ bool RivalCarrierBody(const FContext& C, const FPrize& Prize, double StandCm, TF
     return true;
 }
 
+// 终局重整 (OPPONENT_AI.md「终局」): the playtests' AIs walked back into the turf one at a time and died 7.5 times each in the
+// final (every death pays its killer SHOWDOWN.KillPoints). With no rival spray about to complete (bUrgent), a visible rival in
+// or at the turf whom this body would lose to alone (ThreatWin below FinalEnterWinBp) and who fights no one else is not
+// walked into: a body outside waits FinalHoldOutsideCm beyond the edge on the side away from him, at most FinalHoldMaxMs once
+// it is healthy again (at AI.ResumeFarmHPRatio), and joins as soon as a third body takes him on; a body inside below that
+// health steps out to the same place. A rival in the own attack range is fought. False when the turf is played as before.
+bool FinalRegroupBody(const FContext& C, bool bUrgent, FLDOpponentBodyIntent& Out)
+{
+    auto& State = C.State;
+    const bool bHealthy = RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp);
+    if (bUrgent || (C.bInsideCircle && bHealthy)) { State.FinalHoldSinceMs = -1; return false; }
+    const FLDOpponentUnit* Danger = nullptr;
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (Enemy->bProtected || FVector::Dist2D(Enemy->FootCm, C.TurfCentreCm) > C.CaptureRadiusCm + C.AttackRangeCm
+            || ThreatWin(C, *Enemy) * 10000. >= double(LDOpponentPolicy::FinalEnterWinBp)) { continue; }
+        const bool bBusy = C.Enemies.ContainsByPredicate([Enemy, &C](const FLDOpponentUnit* Other)
+            { return Other != Enemy && !Other->bProtected && FVector::Dist2D(Other->FootCm, Enemy->FootCm) <= C.AcquireRadiusCm; });
+        if (bBusy) { continue; }
+        if (!Danger || C.Distance(Enemy->FootCm) < C.Distance(Danger->FootCm)) { Danger = Enemy; }
+    }
+    if (!Danger) { State.FinalHoldSinceMs = -1; return false; }
+    if (!C.bInsideCircle && bHealthy)
+    {
+        if (State.FinalHoldSinceMs < 0) { State.FinalHoldSinceMs = C.Now; }
+        if (C.Now - State.FinalHoldSinceMs > LDOpponentPolicy::FinalHoldMaxMs) { return false; }
+    }
+    if (C.Distance(Danger->FootCm) <= C.AttackRangeCm) { Out = EngageBody(C, *Danger); return true; }
+    ForgetTarget(State);
+    FVector Out2D = (C.Self.FootCm - C.TurfCentreCm).GetSafeNormal2D();
+    const FVector Away = (C.Self.FootCm - Danger->FootCm).GetSafeNormal2D();
+    FVector Dir = (Out2D + Away).GetSafeNormal2D();
+    if (Dir.IsNearlyZero()) { Dir = !Out2D.IsNearlyZero() ? Out2D : Away; }
+    if (Dir.IsNearlyZero()) { return false; }
+    FVector Point = C.TurfCentreCm + Dir * (C.CaptureRadiusCm + LDOpponentPolicy::FinalHoldOutsideCm);
+    Point.Z = C.Self.FootCm.Z;
+    FActivationNeed Need;
+    Need.bProtect = C.NeedProtection();
+    Need.bCleanseRoot = C.Rooted();
+    Need.bAllowDamage = false;
+    Need.Target = Danger;
+    if (C.bInsideCircle)
+    {
+        const FVector Toward = (Point - C.Self.FootCm).GetSafeNormal2D();
+        if (!Toward.IsNearlyZero()) { Need.DashDirection = Toward; }
+    }
+    if (auto Activation = PickActivation(C, Need)) { Out = Activation.GetValue(); return true; }
+    Out = C.Distance(Point) <= LDOpponentPolicy::FinalHoldOutsideCm * .5 ? Halt(C) : WalkToTurfPoint(C, Point);
+    return true;
+}
+
 // Turf Rush (App Spec §2.2), read only from the public view and the own sight; distances to the turf and the gate are the
 // own complete paths when the world answered. In order: the carrier walks the emblem to the gate (CarryWalk: its stall
 // guard, the side route past a blocked bridge, the 加速带) and reads there, hitting only what is in attack range, or gives a
@@ -2441,7 +2526,9 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
     }
     if (Emblem && Emblem->Carrier.IsValid() && RivalCarrierBody(C, Prize, Gate.RadiusCm, GateRival, Out, OutReason)) { return true; }
     OutReason = EReason::ContestCapture;
-    Out = CircleBody(C, SprayUrgent(C));
+    const bool bUrgent = SprayUrgent(C);
+    if (Smart(C, LDOpponentTactic::FinalRegroup) && FinalRegroupBody(C, bUrgent, Out)) { return true; }
+    Out = CircleBody(C, bUrgent);
     return true;
 }
 
@@ -2676,6 +2763,8 @@ bool SoftTarget(const FContext& C, const FLDOpponentUnit& Unit)
 bool WorthOpening(const FContext& C, const FLDOpponentUnit& Unit)
 {
     if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp)) { return false; }
+    // 威胁档案: whatever the bars say, a rival this body has been seen to lose to is not opened on.
+    if (Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, Unit) * 10000. < double(LDOpponentPolicy::ThreatOpenWinBp)) { return false; }
     return !Unit.HpP2.IsSet() || Unit.HpP2.GetValue() <= C.Self.HpP2 || SoftTarget(C, Unit);
 }
 
@@ -2688,8 +2777,12 @@ const FLDOpponentUnit* StrongerRival(const FContext& C, double ReachCm = -1.)
     const FLDOpponentUnit* Best = nullptr;
     for (const auto* Unit : C.Enemies)
     {
-        if (!Unit->HpP2.IsSet() || !Unit->MaxHpP2.IsSet() || Unit->HpP2.GetValue() <= C.Self.HpP2
-            || Unit->MaxHpP2.GetValue() <= C.Self.MaxHpP2 || C.Distance(Unit->FootCm) > Reach || SoftTarget(C, *Unit)) { continue; }
+        if (C.Distance(Unit->FootCm) > Reach) { continue; }
+        const bool bBars = Unit->HpP2.IsSet() && Unit->MaxHpP2.IsSet() && Unit->HpP2.GetValue() > C.Self.HpP2
+            && Unit->MaxHpP2.GetValue() > C.Self.MaxHpP2 && !SoftTarget(C, *Unit);
+        // 威胁档案: a rival the dossier says this body clearly loses to is stronger whatever the bars say.
+        const bool bDossier = Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, *Unit) * 10000. < double(LDOpponentPolicy::ThreatAvoidWinBp);
+        if (!bBars && !bDossier) { continue; }
         if (!Best || C.Distance(Unit->FootCm) < C.Distance(Best->FootCm)) { Best = Unit; }
     }
     return Best;
@@ -2707,6 +2800,22 @@ bool FinishingCamp(const FContext& C)
             && !RatioAtLeast(Unit.HpP2.GetValue(), Unit.MaxHpP2.GetValue(), C.AI.CampFinishHPBp);
     }
     return false;
+}
+
+// 残血收尾 (OPPONENT_AI.md): the visit's target is its camp's last visible member still standing and is nearly down
+// (FinishingCamp), no rival contender or Boss is in sight and the own health is at least FinishCampMinHPBp: worth finishing
+// rather than walking away from at the retreat line.
+bool FinishingLastMember(const FContext& C)
+{
+    if (!Smart(C, LDOpponentTactic::FinishLast) || !C.Enemies.IsEmpty() || C.Boss || !FinishingCamp(C)
+        || !RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, LDOpponentPolicy::FinishCampMinHPBp)) { return false; }
+    const FLDOpponentPOI* Camp = C.State.VisitPOI.IsNone() ? nullptr : C.FindPOI(C.State.VisitPOI);
+    if (!Camp) { return false; }
+    for (const FLDOpponentUnit* Member : C.MembersOf(*Camp))
+    {
+        if (!Member->bReturning && Member->Handle != C.State.TargetHandle) { return false; }
+    }
+    return true;
 }
 
 // The current engage target while its engagement budget lasts; a spent budget suppresses it for this visibility interval.
@@ -2860,7 +2969,27 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
         if (RouteTo && FMath::PointDistToSegment(FVector(POI.FootCm.X, POI.FootCm.Y, 0.), FVector(Self.FootCm.X, Self.FootCm.Y, 0.),
             FVector(RouteTo->X, RouteTo->Y, 0.)) > Value.LeashCm)
         { continue; }
-        const double PoiRate = Rate(POI, Value);
+        double PoiRate = Rate(POI, Value);
+        // 危险记忆: a camp next to where a rival the own body would lose to was seen a moment ago pays a share of its rate.
+        if (Smart(C, LDOpponentTactic::DangerMemory))
+        {
+            for (const FLDOpponentDossier& Row : C.State.Dossiers)
+            {
+                if (Row.LastSeenMs < 0 || Row.LastSeenMs == C.Now || C.Now - Row.LastSeenMs > LDOpponentPolicy::DangerRecallMs
+                    || FVector::Dist2D(Row.LastSeenCm, POI.FootCm) > LDOpponentPolicy::DangerCampRadiusCm) { continue; }
+                FLDOpponentUnit Ghost;
+                Ghost.Kind = ELDOpponentUnitKind::Contender;
+                Ghost.ContenderId = Row.Contender;
+                Ghost.FootCm = Row.LastSeenCm;
+                if (Row.LastSeenMaxHpP2 > 0) { Ghost.MaxHpP2 = Row.LastSeenMaxHpP2; }
+                if (Row.LastSeenHpP2 >= 0) { Ghost.HpP2 = Row.LastSeenHpP2; }
+                if (ThreatWin(C, Ghost) * 10000. < double(LDOpponentPolicy::ThreatAvoidWinBp))
+                {
+                    PoiRate *= double(LDOpponentPolicy::DangerCampRateBp) / 10000.;
+                    break;
+                }
+            }
+        }
         bool bVisible = false;
         for (const auto* Member : CampMembers(C, POI)) { bVisible |= !Member->bReturning; }
         // The most XP-equivalent per ms (a marker's points included), then visible attackable members, then the least
@@ -3030,6 +3159,53 @@ double WinChance(const FContext& C, double RivalHp, double RivalMax)
     return A + B > 0 ? A / (A + B) : 0.;
 }
 
+// 威胁档案: the own sustained output on a contender (per ms, P2; the own resistance stands for his hidden one, as KillMs reads
+// it), with the measured correction; 0 when it cannot be evaluated.
+double OwnRivalPerMs(const FContext& C)
+{
+    if (!C.OwnRivalPerMsMemo.IsSet())
+    {
+        FLDOwnOutput Own;
+        FString Error;
+        C.OwnRivalPerMsMemo = LDOpponentPolicy::OwnOutput(C.Self, C.Catalog, C.Self.Attributes.ResistP2, Own, Error)
+            ? Own.TotalPerMs * double(LDOpponentPolicy::OutputCorrectionBp(C.State)) / 10000. : 0.;
+    }
+    return C.OwnRivalPerMsMemo.GetValue();
+}
+
+// 威胁档案 (OPPONENT_AI.md): the chance to win against Unit from two kill times instead of the bare health mirror. The own
+// kill time is his visible health over the own output; his is the own health over what he has been seen to deal to this body
+// (RivalDamagePerMs, its prior the own output scaled by his visible pool over the own, so an unseen rival reads exactly as
+// WinChance), plus half of what every other unprotected rival within the acquisition radius deals (a third body joins in).
+double ThreatWin(const FContext& C, const FLDOpponentUnit& Unit)
+{
+    const double SelfMax = double(FMath::Max<int64>(1, C.Self.MaxHpP2));
+    const auto PoolOf = [&C](const FLDOpponentUnit& Each)
+        { return Each.MaxHpP2.IsSet() ? double(Each.MaxHpP2.GetValue()) : double(C.Self.MaxHpP2); };
+    const double Max = PoolOf(Unit);
+    const double Hp = Unit.HpP2.IsSet() ? double(Unit.HpP2.GetValue()) : Max;
+    const double Own = OwnRivalPerMs(C);
+    if (!Smart(C, LDOpponentTactic::Dossier) || !(Own > 0)) { return WinChance(C, Hp, Max); }
+    // 集火: a third contender standing nearer to him than to the own body is taken to be fighting him.
+    double OwnKillMs = FMath::Max(1., Hp) / Own;
+    for (const FLDOpponentUnit* Other : C.Enemies)
+    {
+        if (!Smart(C, LDOpponentTactic::Focus) || Other == &Unit || Other->bProtected || FVector::Dist2D(Other->FootCm, Unit.FootCm) > C.AcquireRadiusCm
+            || FVector::Dist2D(Other->FootCm, Unit.FootCm) >= C.Distance(Other->FootCm)) { continue; }
+        OwnKillMs *= double(LDOpponentPolicy::ThreatBrawlKillBp) / 10000.;
+        break;
+    }
+    double Incoming = LDOpponentPolicy::RivalDamagePerMs(C.State, Unit.ContenderId, Own * Max / SelfMax);
+    for (const FLDOpponentUnit* Other : C.Enemies)
+    {
+        if (Other == &Unit || Other->bProtected || C.Distance(Other->FootCm) > C.AcquireRadiusCm
+            || (Smart(C, LDOpponentTactic::Focus) && FVector::Dist2D(Other->FootCm, Unit.FootCm) < C.Distance(Other->FootCm))) { continue; }
+        Incoming += .5 * LDOpponentPolicy::RivalDamagePerMs(C.State, Other->ContenderId, Own * PoolOf(*Other) / SelfMax);
+    }
+    if (!(Incoming > 0)) { return 1.; }
+    return LDOpponentPolicy::DuelWinChance(OwnKillMs, double(C.Self.HpP2) / Incoming);
+}
+
 // The XP a contender kill pays this body for a victim of VictimLevel (plus the trending bounty), or 0 on invalid data.
 double KillGainXP(const FContext& C, uint8 VictimLevel, bool bBounty)
 {
@@ -3046,11 +3222,13 @@ double KillGainXP(const FContext& C, uint8 VictimLevel, bool bBounty)
 
 // A fight's rate: its expected gain minus the farm time a death would cost (the respawn wait at the farm rate), per ms of
 // walk and kill. Unset when it is not worth it at all or the kill does not fit the engagement budget.
-TOptional<double> FightRate(const FContext& C, double RivalHp, double RivalMax, double GainXP, double WalkTimeMs, double FarmRate)
+TOptional<double> FightRate(const FContext& C, double RivalHp, double RivalMax, double GainXP, double WalkTimeMs, double FarmRate,
+    const FLDOpponentUnit* Rival = nullptr)
 {
     const TOptional<double> Kill = KillMs(C, int64(RivalHp), C.Self.Attributes.ResistP2, C.AI.EngagementBudgetMs);
     if (!Kill.IsSet()) { return TOptional<double>(); }
-    const double Win = WinChance(C, RivalHp, RivalMax);
+    // A seen rival is judged by his dossier (ThreatWin); the unseen leader of a hunt by the mirror.
+    const double Win = Rival ? ThreatWin(C, *Rival) : WinChance(C, RivalHp, RivalMax);
     const double DeathXP = double(LDPacing::FieldRespawnWaitMs(C.Catalog.Get().Parameters, C.Self.Level)) * FarmRate;
     const double Expected = Win * GainXP - (1. - Win) * DeathXP;
     if (!(Expected > 0)) { return TOptional<double>(); }
@@ -3185,6 +3363,7 @@ FErrand ChooseErrand(const FContext& C)
 
     // A rival in reach that is worth fighting is fought whatever the farm pays: turning away from it gives it free hits.
     const FLDOpponentUnit* Close = nullptr;
+    double CloseWin = -1.;
     const FLDOpponentUnit* Rival = nullptr;
     double RivalRate = 0;
     for (const auto* Unit : C.Enemies)
@@ -3196,9 +3375,19 @@ FErrand ChooseErrand(const FContext& C)
         const bool bLeader = Public.Leader.IsValid() && Unit->ContenderId == Public.Leader;
         const uint8 Victim = bLeader && Public.LeaderLevel > 0 ? Public.LeaderLevel : C.Self.Level;
         const TOptional<double> Rate = FightRate(C, Hp, Max, KillGainXP(C, Victim, bLeader),
-            WalkMs(C, Unit->FootCm, C.AttackRangeCm), FarmRate);
+            WalkMs(C, Unit->FootCm, C.AttackRangeCm), FarmRate, Unit);
         if (!Rate.IsSet()) { continue; }
-        if (C.Distance(Unit->FootCm) <= C.AttackRangeCm && (!Close || UnitBefore(C, *Unit, *Close))) { Close = Unit; }
+        if (C.Distance(Unit->FootCm) <= C.AttackRangeCm)
+        {
+            if (!Smart(C, LDOpponentTactic::Focus)) { if (!Close || UnitBefore(C, *Unit, *Close)) { Close = Unit; } }
+            else
+            {
+                // 集火: of the rivals in reach, the one the own body wins against most (the nearly dead, the one fighting a
+                // third contender); the current target stays unless another wins by FocusSwitchWinBp more.
+                const double Win = ThreatWin(C, *Unit) + (IsCurrentTarget(C, *Unit) ? double(LDOpponentPolicy::FocusSwitchWinBp) / 10000. : 0.);
+                if (!Close || Win > CloseWin || (Win == CloseWin && UnitBefore(C, *Unit, *Close))) { Close = Unit; CloseWin = Win; }
+            }
+        }
         if (!Rival || Rate.GetValue() > RivalRate || (Rate.GetValue() == RivalRate && UnitBefore(C, *Unit, *Rival)))
         {
             Rival = Unit;
@@ -3947,7 +4136,7 @@ namespace
 // on a hash hit; the cache lives only for that call.
 namespace ScoreMemo
 {
-enum class EKind : uint8 { Active, CardGain, SwapGain };
+enum class EKind : uint8 { Active, CardGain, SwapGain, CardGainLegacy };
 
 // The build one scoring call reads: the level, the Q/W/E skills (the compiled one alone for an active), the owned cards
 // (only the installed ones for an active), the scored card and the copy left out.
@@ -4931,7 +5120,34 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
         const bool bLeans = HostRow && CardLean(*Definition, Lean) && Lean == HostRow->Target.Mode;
         const double Synergy = .25 * double(FMath::Min(2, int32(FMath::CountBits64(uint64(HostVocab & Definition->VocabMask)))))
             + (bLeans ? .5 : 0.);
-        const double Stack = .75 * double(FMath::Max(0, OnHost - 2));
+        // 主技能: the main host (the damaging skill holding the most build cards, then the lowest slot) is stacked on, not
+        // spread from: its cards pay MainHostCardScore each instead of the stacking penalty.
+        bool bMainHost = false;
+        if ((Self.TacticsOff & LDOpponentTactic::MainHost) == 0 && HostRow && !Active->bNonAttack)
+        {
+            const auto CardsOn = [&Without, &Content](const FString& Id)
+            {
+                int32 Count = 0;
+                for (const FLDOpponentCard& Owned : Without.Cards)
+                {
+                    const FLDDemoCardDefinition* Held = Owned.TargetKind == ELDCardTargetKind::Skill && Owned.TargetActive == Id
+                        ? Content.FindCard(Owned.DefinitionId) : nullptr;
+                    Count += Held && Held->Form == ELDCardForm::Build ? 1 : 0;
+                }
+                return Count;
+            };
+            bMainHost = OnHost > 0;
+            for (const FLDOpponentActive* Other : Hosts)
+            {
+                if (Other == Active || Other->bNonAttack) { continue; }
+                const int32 OtherOn = CardsOn(Other->DefinitionId);
+                if (OtherOn > OnHost || (OtherOn == OnHost && Other->Slot < Active->Slot)) { bMainHost = false; break; }
+            }
+        }
+        // From MainHostCardCap cards on, the main host weighs a card down as a crowded host does (the spread rule).
+        const double Stack = bMainHost && OnHost < LDOpponentPolicy::MainHostCardCap
+            ? -LDOpponentPolicy::MainHostCardScore * double(OnHost)
+            : .75 * double(FMath::Max(0, OnHost - (bMainHost ? LDOpponentPolicy::MainHostCardCap - 2 : 2)));
         // A recipe (LDSkillCraft::MatchRecipes) the card newly completes on this host with the cards already installed there
         // scores AI.RecipeScore plus AI.RecipeCompleteScore (a strong weight) on top of its rows, which the compile
         // (EffectiveActive) already folds into After as riders, and the craft costs its component copies no longer pay; one it
@@ -5003,7 +5219,7 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     ScoreMemo::FMemo* Memo = ScoreMemo::Current;
     if (!Memo) { return ComputeBuildCardGain(Self, Catalog, Card, OutHost, OutScore, IgnoreSerial); }
     ScoreMemo::FView View;
-    View.Kind = ScoreMemo::EKind::CardGain;
+    View.Kind = (Self.TacticsOff & LDOpponentTactic::MainHost) != 0 ? ScoreMemo::EKind::CardGainLegacy : ScoreMemo::EKind::CardGain;
     View.Catalog = &Catalog;
     View.Level = Self.Level;
     View.Actives = Self.Actives;
@@ -5753,6 +5969,43 @@ uint64 Fingerprint(ELDOpponentFailure Category, const FLDOpponentSelf& Self)
     }
 }
 
+namespace Detail
+{
+// 顺手输出 (OPPONENT_AI.md): a body that is only walking or keeping a walk on a final or field errand (the turf, a carrier
+// chase, an ambush, an airdrop, an objective, a roam) spends a ready Q/W/E on the nearest visible rival contender it
+// reaches, as a player throws a skill on the way instead of carrying it ready (AI samples near a rival in the final had a
+// skill ready at 75% of the decisions and cast at 7%). The dash is never spent here; a carrier only answers a rival in
+// basic reach; nothing replaces a live action (a spray, a read).
+void PokeBody(const FContext& C, ELDOpponentMode Mode, ELDOpponentReason Reason, FLDOpponentBodyIntent& Body)
+{
+    if (!Smart(C, LDOpponentTactic::Poke) || C.Self.Phase != ELDLifePhase::Alive || C.Self.bChanneling) { return; }
+    if (C.Frame.Order.IsLive() && C.Frame.Order.Kind == ELDOpponentOrderKind::Action) { return; }
+    if (Mode != ELDOpponentMode::Contest && Mode != ELDOpponentMode::Explore && Mode != ELDOpponentMode::Airdrop
+        && Mode != ELDOpponentMode::Objective) { return; }
+    if (Body.Kind != EBody::Keep && Body.Kind != EBody::MoveGround && Body.Kind != EBody::None && Body.Kind != EBody::Stop) { return; }
+    const bool bCarrier = Reason == ELDOpponentReason::CarryEmblem
+        || C.Frame.Public.Emblems.ContainsByPredicate([&C](const FLDEmblemView& Row) { return Row.Carrier == C.Self.ContenderId; });
+    const FLDOpponentUnit* Target = nullptr;
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || (bCarrier && C.Distance(Enemy->FootCm) > C.AttackRangeCm)) { continue; }
+        if (!Target || C.Distance(Enemy->FootCm) < C.Distance(Target->FootCm)) { Target = Enemy; }
+    }
+    if (!Target) { return; }
+    FActivationNeed Need;
+    Need.bProtect = C.NeedProtection();
+    Need.bAllowDamage = true;
+    Need.bInterrupt = IsSprayer(C, *Target);
+    Need.bChannel = IsHighValueChannel(C, *Target, &Need.ChannelCentreCm, &Need.ChannelRadiusCm);
+    Need.Target = Target;
+    if (const TOptional<FLDOpponentBodyIntent> Cast = PickActivation(C, Need);
+        Cast.IsSet() && Cast->Source != ELDOpponentSourceSlot::Dash)
+    {
+        Body = Cast.GetValue();
+    }
+}
+}
+
 FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State)
 {
@@ -5781,6 +6034,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         Out.Mode = Mode;
         Out.Reason = Reason;
         State.Mode = Mode;
+        if (Decided) { PokeBody(*Decided, Mode, Reason, Out.Body); }
         if (Decided) { FlushFinalNotes(*Decided, Out.Notes); }
         return Out;
     };
@@ -5839,6 +6093,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     }
     WatchOutput(C);
     ObserveMotion(Frame, State);
+    ObserveThreats(Frame, State, C.AcquireRadiusCm, Catalog.Get().Boss.Id);
     // While an accepted action owns the body, nothing new is sent that could cancel its windup.
     const bool bActionLive = Self.bChanneling || (Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::Action);
 
@@ -5847,6 +6102,10 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     State.bRecovering = bWasRecovering
         ? !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.ResumeFarmHPBp)
         : !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.RetreatHPBp);
+    // 残血收尾: the last visible member of the own camp nearly down, nothing hostile in sight and the body not yet critical: it is
+    // finished first (walking away lets it heal back and wastes the clear).
+    if (State.bRecovering && !bWasRecovering && FinishingLastMember(C)) { State.bRecovering = false; }
+    if (!State.bRecovering) { State.bRecoverFarm = false; }
     if (State.bRecovering && !bWasRecovering)
     {
         // Stop-loss ends this investment; a camp abandoned under this build is not retried at once.
@@ -6011,8 +6270,26 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     }
     const bool bBossBypassed = C.Boss && ArenaTrip && !ArenaTrip->ContainsFoot(C.Boss->FootCm)
         && C.Distance(C.Boss->FootCm) > C.BossReachCm;
-    if (State.bRecovering && !C.Threats.IsEmpty())
+    // 恢复中清野: the members of a camp a recovering body chose to farm (nothing hostile in sight) are its errand, not a threat.
+    const bool bHostile = !C.Enemies.IsEmpty() || C.Boss != nullptr;
+    if (State.bRecovering && (!Smart(C, LDOpponentTactic::RecoverFarm) ? !C.Threats.IsEmpty() : (bHostile || (!State.bRecoverFarm && !C.Threats.IsEmpty()))))
     {
+        // 回头拼: a rival already in attack range that the dossier says this body still beats is fought, not run from (the
+        // playtests' retreating AIs died 128 times and got away 39: a back turned on a rival in reach only feeds him hits).
+        const FLDOpponentUnit* Turn = nullptr;
+        for (const FLDOpponentUnit* Enemy : C.Enemies)
+        {
+            if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || C.Distance(Enemy->FootCm) > C.AttackRangeCm
+                || ThreatWin(C, *Enemy) < .5) { continue; }
+            if (!Turn || C.Distance(Enemy->FootCm) < C.Distance(Turn->FootCm)) { Turn = Enemy; }
+        }
+        if (Turn && !C.Boss && Smart(C, LDOpponentTactic::TurnFight))
+        {
+            EndVisit(State, false);
+            Body(EngageBody(C, *Turn));
+            return Finish(EMode::Engage, EReason::EngageTarget);
+        }
+        State.bRecoverFarm = false;
         Body(DisengageBody(C));
         return Finish(EMode::Disengage, EReason::Recover);
     }
@@ -6092,8 +6369,26 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             return Finish(EMode::Airdrop, EReason::ContestAirdrop);
         }
         FActivationNeed Need;
-        auto Activation = PickActivation(C, Need);
-        Body(Activation.IsSet() ? Activation.GetValue() : Halt(C));
+        if (auto Activation = PickActivation(C, Need))
+        {
+            Body(Activation.GetValue());
+            return Finish(EMode::Disengage, EReason::Recover);
+        }
+        // 恢复中清野: nothing hostile in sight, so a camp the cost model still clears above its reserve from this health is
+        // farmed instead of standing still for the regeneration (the playtests' AIs spent 17% of the first field minutes so).
+        // Below the retreat line itself the body still waits: only the climb from AI.RetreatHPRatio back to
+        // AI.ResumeFarmHPRatio is farmed.
+        FLDOpponentBodyIntent Farm;
+        if (Smart(C, LDOpponentTactic::RecoverFarm) && !bHostile && RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.RetreatHPBp) && FarmBody(C, Farm)
+            && Farm.Kind != EBody::Stop && Farm.Kind != EBody::None)
+        {
+            State.bRecoverFarm = true;
+            Body(Farm);
+            return Finish(EMode::Farm, EReason::FarmCamp);
+        }
+        State.bRecoverFarm = false;
+        EndVisit(State);
+        Body(Halt(C));
         return Finish(EMode::Disengage, EReason::Recover);
     }
     // D26 (#79): a healthy body goes for a public airdrop that is announced or on the ground; first come, first served.
@@ -6357,6 +6652,69 @@ void LDOpponentPolicy::ObserveMotion(const FLDOpponentDecisionFrame& Frame, FLDO
         }
     }
     State.Sightings = MoveTemp(Seen);
+}
+
+void LDOpponentPolicy::ObserveThreats(const FLDOpponentDecisionFrame& Frame, FLDOpponentPolicyState& State, double AcquireRadiusCm,
+    const FString& BossId)
+{
+    const int64 Now = Frame.Public.NowMs;
+    const FLDOpponentSelf& Self = Frame.Self;
+    const auto RowOf = [&State](const FGuid& Contender) -> FLDOpponentDossier&
+    {
+        if (FLDOpponentDossier* Row = State.Dossiers.FindByPredicate([&Contender](const FLDOpponentDossier& Each)
+            { return Each.Contender == Contender; })) { return *Row; }
+        FLDOpponentDossier& Added = State.Dossiers.AddDefaulted_GetRef();
+        Added.Contender = Contender;
+        return Added;
+    };
+    TArray<const FLDOpponentUnit*, TInlineAllocator<8>> Near;
+    bool bAmbiguous = false;
+    for (const FLDOpponentUnit& Unit : Frame.Units)
+    {
+        const double Gap = FVector::Dist2D(Unit.FootCm, Self.FootCm);
+        if (Unit.Kind == ELDOpponentUnitKind::Contender)
+        {
+            if (!Unit.ContenderId.IsValid() || Unit.ContenderId == Self.ContenderId) { continue; }
+            FLDOpponentDossier& Row = RowOf(Unit.ContenderId);
+            Row.LastSeenCm = Unit.FootCm;
+            Row.LastSeenMs = Now;
+            Row.LastSeenHpP2 = Unit.HpP2.IsSet() ? Unit.HpP2.GetValue() : -1;
+            Row.LastSeenMaxHpP2 = Unit.MaxHpP2.IsSet() ? Unit.MaxHpP2.GetValue() : -1;
+            if (Gap <= AcquireRadiusCm) { Near.Add(&Unit); }
+        }
+        else if (Unit.MonsterId.Equals(BossId, ESearchCase::CaseSensitive) || (!Unit.bReturning && Gap <= AcquireRadiusCm))
+        {
+            bAmbiguous = true;
+        }
+    }
+    const int64 SpanMs = Now - State.ThreatHpAtMs;
+    if (State.ThreatHpAtMs >= 0 && SpanMs > 0 && SpanMs <= ThreatSampleGapMs && !Near.IsEmpty() && !bAmbiguous)
+    {
+        const double Lost = double(FMath::Max<int64>(0, State.ThreatHpP2 - Self.HpP2));
+        for (const FLDOpponentUnit* Unit : Near)
+        {
+            FLDOpponentDossier& Row = RowOf(Unit->ContenderId);
+            Row.DamageP2 += Lost / double(Near.Num());
+            Row.ExposureMs += double(SpanMs);
+        }
+    }
+    State.ThreatHpP2 = Self.HpP2;
+    State.ThreatHpAtMs = Now;
+}
+
+double LDOpponentPolicy::RivalDamagePerMs(const FLDOpponentPolicyState& State, const FGuid& Rival, double PriorPerMs)
+{
+    const FLDOpponentDossier* Row = State.Dossiers.FindByPredicate([&Rival](const FLDOpponentDossier& Each)
+        { return Each.Contender == Rival; });
+    const double Prior = FMath::Max(0., PriorPerMs);
+    if (!Row || !(Row->ExposureMs > 0)) { return Prior; }
+    return (Row->DamageP2 + Prior * ThreatPriorWeightMs) / (Row->ExposureMs + ThreatPriorWeightMs);
+}
+
+double LDOpponentPolicy::DuelWinChance(double OwnKillMs, double HisKillMs)
+{
+    if (!(OwnKillMs > 0) || !(HisKillMs > 0)) { return 0.; }
+    return HisKillMs / (OwnKillMs + HisKillMs);
 }
 
 FVector LDOpponentPolicy::SightedVelocity(const FLDOpponentPolicyState& State, const FLDOpponentUnit& Unit)
