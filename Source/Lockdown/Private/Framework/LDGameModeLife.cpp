@@ -816,10 +816,21 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
     const FVector Delta = Body->GetActorLocation() - Out.Reservation->BodyOrigin();
     // Entering walking may adjust the native capsule's floor gap on a ramp.
     // Construction must still start at the reservation and walking must keep its XY and support.
-    if (!BeforeWalking.Equals(Out.Reservation->BodyOrigin(), .000001)
-        || !Movement->CurrentFloor.IsWalkableFloor() || Movement->CurrentFloor.HitResult.bStartPenetrating
-        || !Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Out.Reservation->Ground().Floor.Get())
-        || !FVector2D(Delta).IsNearlyZero(.000001) || !(FMath::Abs(Delta.Z) <= UCharacterMovementComponent::MAX_FLOOR_DIST))
+    const bool bOnSupport = BeforeWalking.Equals(Out.Reservation->BodyOrigin(), .000001)
+        && Movement->CurrentFloor.IsWalkableFloor() && !Movement->CurrentFloor.HitResult.bStartPenetrating
+        && Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Out.Reservation->Ground().Floor.Get());
+    // 2026-12-20 accelerated telemetry: on a raised platform's edge entering walking settled the body 1.1 cm aside and 14.5 cm
+    // up on its own registered support, which faulted the whole match. A settle on that support within a step (a few cm
+    // aside, at most the step height up or down) is the same spawn; anything further is still a broken spawn.
+    constexpr double SettleAsideCm = 5.;
+    const bool bExact = FVector2D(Delta).IsNearlyZero(.000001) && FMath::Abs(Delta.Z) <= UCharacterMovementComponent::MAX_FLOOR_DIST;
+    const bool bSettled = !bExact && FVector2D(Delta).Size() <= SettleAsideCm && FMath::Abs(Delta.Z) <= FMath::Max(Movement->MaxStepHeight, 0.f);
+    if (bOnSupport && bSettled)
+    {
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_SPAWN_SETTLED contender=%s life=%u reserved=%s delta=(%.3f,%.3f,%.3f)"),
+            *LDLog::Id(Contender), ProposedLife, *Out.Reservation->BodyOrigin().ToString(), Delta.X, Delta.Y, Delta.Z);
+    }
+    if (!bOnSupport || !(bExact || bSettled))
     {
         // A player's bag or wall standing on the spawn is a temporary obstruction, not a broken spawn: the life stays Dead
         // and the same placement is retried at the next boundary.
