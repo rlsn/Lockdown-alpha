@@ -13,7 +13,7 @@ def log(rows, deaths):
     lines.append("LogLDMatch: Display: LD_MATCH_HEADER generation=1")
     lines += [f"LogLDMatch: Display: LD_DEATH_RECEIPT contender={victim} life=2 killer={killer} cause=Contender" for killer, victim in deaths]
     lines.append("LogLDMatch: Display: LD_MATCH_SUMMARY_ROW generation=1 contender=H name=p kind=Human left=0 winner=0 level=1 xp=0 kills=0 deaths=4")
-    lines += [f"LogLDMatch: Display: LD_MATCH_SUMMARY_ROW generation=1 contender={c} name=a kind=OpponentAI left=0 winner={1 if winner else 0} "
+    lines += [f"LogLDMatch: Display: LD_MATCH_SUMMARY_ROW generation=1 contender={c} name=a kind=AI left=0 winner={1 if winner else 0} "
               f"level=16 xp=9000 kills={kills} deaths={died}" for c, _, _, _, kills, died, winner in rows]
     return "\n".join(lines) + "\n"
 

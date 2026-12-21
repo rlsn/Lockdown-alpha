@@ -537,8 +537,8 @@
     "CARDS.LevelsPerSlot": 1,
     "CARDS.OfferSize": 3,
     "CARDS.OfferEveryLevels": 2,
-    "CARDS.FreeRerolls": 6,
-    "CARDS.RerollsPerRest": 2,
+    "CARDS.FreeRerolls": 3,
+    "CARDS.RerollsPerRest": 1,
     "CARDS.VocabWeight": {
       "unit": "ratio",
       "value": 1.2

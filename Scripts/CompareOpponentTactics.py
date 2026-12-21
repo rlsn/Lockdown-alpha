@@ -39,7 +39,7 @@ def read_log(path):
             deaths[-1].append((row.get("killer", "-"), row["contender"]))
         elif "LD_MATCH_SUMMARY_ROW " in line and matches:
             row = fields(line, "LD_MATCH_SUMMARY_ROW")
-            if row.get("kind") != "OpponentAI" or row["contender"] not in seats:
+            if row.get("kind") != "AI" or row["contender"] not in seats:
                 continue
             kills, died = int(row["kills"]), int(row["deaths"])
             matches[-1][row["contender"]] = dict(seats[row["contender"]], kills=kills, deaths=died, kd_diff=kills - died,
