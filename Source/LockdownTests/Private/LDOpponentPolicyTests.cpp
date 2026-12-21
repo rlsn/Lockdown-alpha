@@ -1998,6 +1998,118 @@ bool RunHumanLikeTactics(FAutomationTestBase& Test)
             && State.TargetHandle == Frame.Units[1].Handle);
     }
 
+    // 战斗个性: the archetypes order the same thresholds, and one rival is farmed past by one and stepped away from by another.
+    {
+        const auto Balanced = LDOpponentPolicy::PersonaTerms(ELDOpponentPersona::Balanced);
+        const auto Berserker = LDOpponentPolicy::PersonaTerms(ELDOpponentPersona::Berserker);
+        const auto Survivor = LDOpponentPolicy::PersonaTerms(ELDOpponentPersona::Survivor);
+        bGood &= Test.TestTrue(TEXT("Balanced plays the strategy's own lines"), Balanced.OpenWinBp == LDOpponentPolicy::ThreatOpenWinBp
+            && Balanced.AvoidWinBp == LDOpponentPolicy::ThreatAvoidWinBp && Balanced.LeadBp == 10000);
+        bGood &= Test.TestTrue(TEXT("The berserker opens on worse odds and leaves later than the survivor"),
+            Berserker.OpenWinBp < Balanced.OpenWinBp && Balanced.OpenWinBp < Survivor.OpenWinBp
+            && Berserker.BailWinBp < Survivor.BailWinBp && Berserker.LeadBp < Survivor.LeadBp);
+        // A rival with the own health now on a pool 2.33 times the own: the mirror gives 1 / (1 + 2.33) = 30%.
+        auto Frame = Base;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+        Frame.Units[0].HpP2 = Frame.Self.HpP2;
+        Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2 * 233 / 100;
+        FLDOpponentPolicyState Calm;
+        bGood &= Test.TestTrue(TEXT("At 30% the balanced body neither fights nor flees"),
+            LDOpponentPolicy::Decide(Frame, C, Calm).Mode == EMode::Farm);
+        Frame.Self.Persona = ELDOpponentPersona::Survivor;
+        FLDOpponentPolicyState Wary;
+        const auto Away = LDOpponentPolicy::Decide(Frame, C, Wary);
+        bGood &= Test.TestTrue(TEXT("At 30% the survivor steps away"), Away.Mode == EMode::Disengage
+            && Away.Reason == ELDOpponentReason::AvoidStronger);
+        Frame.Self.TacticsOff = LDOpponentTactic::Persona;
+        FLDOpponentPolicyState Plain;
+        bGood &= Test.TestTrue(TEXT("With personas off the survivor seat plays balanced"),
+            LDOpponentPolicy::Decide(Frame, C, Plain).Mode == EMode::Farm);
+    }
+
+    // 记仇: a death right after a rival's blamed hits is his kill, and his rate is never read below a share of it again.
+    {
+        FLDOpponentPolicyState State;
+        FLDOpponentDossier& Killer = State.Dossiers.AddDefaulted_GetRef();
+        Killer.Contender = FGuid(0xE0, 0, 0, 2);
+        Killer.ExposureMs = 2000.;
+        Killer.StreakStartMs = 7500;
+        Killer.LastHurtMs = 9500;
+        FLDOpponentDossier& Bystander = State.Dossiers.AddDefaulted_GetRef();
+        Bystander.Contender = FGuid(0xE0, 0, 0, 3);
+        Bystander.ExposureMs = 2000.;
+        Bystander.LastHurtMs = 1000;
+        LDOpponentPolicy::NoteDeath(State, 10000, 40000);
+        bGood &= Test.TestTrue(TEXT("The rival who hit last is charged with the kill"), State.Dossiers[0].Kills == 1
+            && State.Dossiers[0].KillPerMs == 40000. / 2000. && State.Dossiers[1].Kills == 0);
+        bGood &= Test.TestEqual(TEXT("His rate is at least the grudge's share of that kill"),
+            LDOpponentPolicy::RivalDamagePerMs(State, FGuid(0xE0, 0, 0, 2), 0.), 20. * LDOpponentPolicy::GrudgeWeight);
+    }
+
+    // 预判撤退 / 对拼中止损: above the retreat line, a body that will not last the lead at the rate it is hurt leaves a fight
+    // it is not winning; a fight under way that has turned under the bail line is left too. Without the tactic it stays.
+    {
+        auto Frame = Base;
+        Frame.Self.HpP2 = Frame.Self.MaxHpP2 * 40 / 100;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+        Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2;
+        const auto Hurt = [&Frame]()
+        {
+            FLDOpponentPolicyState State;
+            State.Generation = Frame.Generation;
+            State.Life = Frame.Self.Life;
+            // Losing the health it has left every second, by the smoothed rate. The latest sample lost nothing, so the
+            // dossier is not fed: the mirror's 29% stays above the avoid line and the control isolates foresight.
+            State.HurtPerMs = double(Frame.Self.HpP2) / 1000.;
+            State.ThreatHpAtMs = Frame.Public.NowMs - 250;
+            State.ThreatHpP2 = Frame.Self.HpP2;
+            return State;
+        };
+        FLDOpponentPolicyState Dying = Hurt();
+        const auto Leave = LDOpponentPolicy::Decide(Frame, C, Dying);
+        bGood &= Test.TestTrue(TEXT("A body a second from death in a losing trade leaves at 40% health"),
+            Leave.Mode == EMode::Disengage && Leave.Reason == ELDOpponentReason::Recover && Leave.Trace.bBailed);
+        auto Off = Frame;
+        Off.Self.TacticsOff = LDOpponentTactic::Foresight;
+        FLDOpponentPolicyState Stays = Hurt();
+        bGood &= Test.TestTrue(TEXT("Without foresight it waits for the retreat line"),
+            LDOpponentPolicy::Decide(Off, C, Stays).Mode != EMode::Disengage);
+        auto Final = Frame;
+        Final.Public.Timeline.Stage = ELDMatchStage::FinalField;
+        FLDOpponentPolicyState Holds = Hurt();
+        bGood &= Test.TestFalse(TEXT("The final never retreats early"), LDOpponentPolicy::Decide(Final, C, Holds).Trace.bBailed);
+        // A fight under way against a rival three times the own pool.
+        Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2 * 3;
+        const auto Fighting = [&Frame]()
+        {
+            FLDOpponentPolicyState State;
+            State.Generation = Frame.Generation;
+            State.Life = Frame.Self.Life;
+            State.TargetHandle = Frame.Units[0].Handle;
+            State.TargetEpoch = Frame.Units[0].Epoch;
+            State.TargetEngagedAtMs = Frame.Public.NowMs - 1000;
+            return State;
+        };
+        FLDOpponentPolicyState Turned = Fighting();
+        bGood &= Test.TestTrue(TEXT("A fight that has turned under the bail line is left"),
+            LDOpponentPolicy::Decide(Frame, C, Turned).Mode == EMode::Disengage);
+        Off = Frame;
+        Off.Self.TacticsOff = LDOpponentTactic::Foresight;
+        FLDOpponentPolicyState Kept = Fighting();
+        bGood &= Test.TestTrue(TEXT("Without foresight the fight is kept"), LDOpponentPolicy::Decide(Off, C, Kept).Mode == EMode::Engage);
+    }
+
+    // 决策追踪: a decision explains itself: the errands weighed (the farm among them) and the odds against the nearest rival.
+    {
+        auto Frame = Base;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+        FLDOpponentPolicyState State;
+        const auto Decision = LDOpponentPolicy::Decide(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("The trace lists the farm among the errands weighed and the odds against the rival"),
+            Decision.Trace.Errands.ContainsByPredicate([](const TPair<uint8, double>& Each) { return Each.Key == 255; })
+            && Decision.Trace.NearestWinBp > 0 && Decision.Trace.NearestWinBp < 10000);
+    }
+
     // 顺手输出: walking in to the turf past a rival in reach, the ready Q goes at him; a legacy seat only walks.
     {
         auto Frame = Base;

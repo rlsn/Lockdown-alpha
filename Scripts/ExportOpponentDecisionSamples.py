@@ -1,4 +1,7 @@
-"""Export schema-1 LD_AI_SAMPLE records from an Unreal log as JSON Lines."""
+"""Export LD_AI_SAMPLE records (schema 1 or 2) from an Unreal log as JSON Lines.
+
+Schema 1 is the original sample, optionally with the later `ready` and `source`; schema 2 adds the decision trace
+(`persona`, `win_bp`, `hurt_per_s`, `lasts_ms`, `bailed`, `errands`; OPPONENT_AI.md「决策追踪」)."""
 
 import argparse
 import json
@@ -14,26 +17,37 @@ INTEGER_FIELDS = frozenset({
     "airdrop", "leader_level", "turf", "mode", "reason", "body", "build",
 })
 FIELDS = INTEGER_FIELDS | {"schema", "contender", "poi"}
+# Fields a schema-1 sample may carry or leave out (logged since the ready-skill sample).
+OPTIONAL_V1 = frozenset({"ready", "source"})
+TRACE_INTEGER_FIELDS = frozenset({"ready", "source", "win_bp", "hurt_per_s", "lasts_ms", "bailed"})
+FIELDS_V2 = FIELDS | TRACE_INTEGER_FIELDS | {"persona", "errands"}
 
 
 def parse_sample(line: str, line_number: int) -> dict | None:
     match = MARKER.search(line)
     if not match:
         return None
-    if int(match.group(1)) != 1:
+    schema = int(match.group(1))
+    if schema not in (1, 2):
         raise ValueError(f"line {line_number}: unsupported decision sample schema {match.group(1)}")
+    known = (FIELDS | OPTIONAL_V1 if schema == 1 else FIELDS_V2) - {"schema"}
+    required = (FIELDS if schema == 1 else FIELDS_V2) - {"schema"}
+    integers = INTEGER_FIELDS | TRACE_INTEGER_FIELDS
     values = {}
     for token in match.group(2).split():
         if "=" not in token:
             raise ValueError(f"line {line_number}: malformed sample field {token!r}")
         key, value = token.split("=", 1)
-        if key in values or key not in FIELDS - {"schema"}:
+        if key in values or key not in known:
             raise ValueError(f"line {line_number}: duplicate or unknown sample field {key!r}")
-        values[key] = int(value) if key in INTEGER_FIELDS else value
-    if values.keys() != FIELDS - {"schema"}:
-        missing = sorted((FIELDS - {"schema"}) - values.keys())
+        try:
+            values[key] = int(value) if key in integers else value
+        except ValueError:
+            raise ValueError(f"line {line_number}: sample field {key!r} is not an integer: {value!r}") from None
+    if not required <= values.keys():
+        missing = sorted(required - values.keys())
         raise ValueError(f"line {line_number}: missing sample fields {', '.join(missing)}")
-    values["schema"] = 1
+    values["schema"] = schema
     if not values["contender"] or values["gen"] < 0 or values["life"] < 0 or values["t_ms"] < 0:
         raise ValueError(f"line {line_number}: invalid sample identity or time")
     if values["level"] < 1 or values["xp"] < 0:
@@ -59,7 +73,7 @@ def collect(path: Path) -> list[dict]:
             previous[key] = sample
             samples.append(sample)
     if not samples:
-        raise ValueError(f"No LD_AI_SAMPLE schema=1 records found in {path}")
+        raise ValueError(f"No LD_AI_SAMPLE records found in {path}")
     return samples
 
 
