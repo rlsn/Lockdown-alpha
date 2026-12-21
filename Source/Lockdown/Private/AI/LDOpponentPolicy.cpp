@@ -730,8 +730,8 @@ void ForgetBody(FLDOpponentPolicyState& State)
 
 // 威胁档案: the chance to win a straight fight against Unit (defined with the errand values below).
 double ThreatWin(const FContext& C, const FLDOpponentUnit& Unit);
-// False for a DEV A/B seat that plays the strategy as it stood before the 2026-12 AI-intelligence work (bLegacyTactics).
-bool Smart(const FContext& C) { return !C.Self.bLegacyTactics; }
+// False when a DEV A/B seat plays without Tactic (FLDOpponentSelf::TacticsOff).
+bool Smart(const FContext& C, uint32 Tactic) { return (C.Self.TacticsOff & Tactic) == 0; }
 
 bool UnitBefore(const FContext& C, const FLDOpponentUnit& A, const FLDOpponentUnit& B)
 {
@@ -1179,7 +1179,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 // saw 44% of the warnings on an AI land while its dash was cooling down from a chase). It goes in only for a kill
                 // within reach (his visible health at most DashChaseExecuteBp), a reading carrier or a sprayer; a dash direction
                 // the caller asks for (a retreat, an urgent trip) is never held back.
-                if (Smart(C) && Slot == ELDOpponentSourceSlot::Dash && !Need.DashDirection.IsSet() && Need.Target
+                if (Smart(C, LDOpponentTactic::DashReserve) && Slot == ELDOpponentSourceSlot::Dash && !Need.DashDirection.IsSet() && Need.Target
                     // An armed auto-empower D host is an attack of its own (it passes through and slows), not a chase.
                     && !(C.Self.EmpowerHost == ELDCombatEntry::Dash && C.Self.EmpowerThresholdP2 > 0
                         && C.Self.MomentumP2 >= C.Self.EmpowerThresholdP2)
@@ -1238,7 +1238,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                         || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted && !C.bInsideCircle)))
                     || (bRival && (Shape.bStun || Shape.bSlow || (Shape.bTether && Shape.bCrafted)) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm)
                     // 先控后打 (OPPONENT_AI.md): a stun opens the trade inside basic reach too, so the damage that follows lands free.
-                    || (bRival && Smart(C) && Shape.bStun)
+                    || (bRival && Smart(C, LDOpponentTactic::StunFirst) && Shape.bStun)
                     || (bRival && Shape.bSwap && Shape.bCrafted && InGround(C, C.Self.FootCm, false) && !InGround(C, Need.Target->FootCm, false));
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
                 {
@@ -1362,7 +1362,7 @@ TOptional<FLDOpponentBodyIntent> DodgeIntent(const FContext& C, bool bRoll = tru
     if (!Dash || !Dash->bReady) { return WalkOutIntent(C, bRoll, KeepIn); }
     // 走位优先 (OPPONENT_AI.md): a warning the body can walk out of before it lands is walked out of, and the dash is kept for
     // the one it cannot (the playtests saw the dash cooling down under 44% of the warnings that landed on an AI).
-    if (Smart(C))
+    if (Smart(C, LDOpponentTactic::WalkFirst))
     {
         if (TOptional<FLDOpponentBodyIntent> Walk = WalkOutIntent(C, bRoll, KeepIn)) { return Walk; }
     }
@@ -2527,7 +2527,7 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
     if (Emblem && Emblem->Carrier.IsValid() && RivalCarrierBody(C, Prize, Gate.RadiusCm, GateRival, Out, OutReason)) { return true; }
     OutReason = EReason::ContestCapture;
     const bool bUrgent = SprayUrgent(C);
-    if (Smart(C) && FinalRegroupBody(C, bUrgent, Out)) { return true; }
+    if (Smart(C, LDOpponentTactic::FinalRegroup) && FinalRegroupBody(C, bUrgent, Out)) { return true; }
     Out = CircleBody(C, bUrgent);
     return true;
 }
@@ -2764,7 +2764,7 @@ bool WorthOpening(const FContext& C, const FLDOpponentUnit& Unit)
 {
     if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp)) { return false; }
     // 威胁档案: whatever the bars say, a rival this body has been seen to lose to is not opened on.
-    if (Smart(C) && ThreatWin(C, Unit) * 10000. < double(LDOpponentPolicy::ThreatOpenWinBp)) { return false; }
+    if (Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, Unit) * 10000. < double(LDOpponentPolicy::ThreatOpenWinBp)) { return false; }
     return !Unit.HpP2.IsSet() || Unit.HpP2.GetValue() <= C.Self.HpP2 || SoftTarget(C, Unit);
 }
 
@@ -2781,7 +2781,7 @@ const FLDOpponentUnit* StrongerRival(const FContext& C, double ReachCm = -1.)
         const bool bBars = Unit->HpP2.IsSet() && Unit->MaxHpP2.IsSet() && Unit->HpP2.GetValue() > C.Self.HpP2
             && Unit->MaxHpP2.GetValue() > C.Self.MaxHpP2 && !SoftTarget(C, *Unit);
         // 威胁档案: a rival the dossier says this body clearly loses to is stronger whatever the bars say.
-        const bool bDossier = Smart(C) && ThreatWin(C, *Unit) * 10000. < double(LDOpponentPolicy::ThreatAvoidWinBp);
+        const bool bDossier = Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, *Unit) * 10000. < double(LDOpponentPolicy::ThreatAvoidWinBp);
         if (!bBars && !bDossier) { continue; }
         if (!Best || C.Distance(Unit->FootCm) < C.Distance(Best->FootCm)) { Best = Unit; }
     }
@@ -2807,7 +2807,7 @@ bool FinishingCamp(const FContext& C)
 // rather than walking away from at the retreat line.
 bool FinishingLastMember(const FContext& C)
 {
-    if (!Smart(C) || !C.Enemies.IsEmpty() || C.Boss || !FinishingCamp(C)
+    if (!Smart(C, LDOpponentTactic::FinishLast) || !C.Enemies.IsEmpty() || C.Boss || !FinishingCamp(C)
         || !RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, LDOpponentPolicy::FinishCampMinHPBp)) { return false; }
     const FLDOpponentPOI* Camp = C.State.VisitPOI.IsNone() ? nullptr : C.FindPOI(C.State.VisitPOI);
     if (!Camp) { return false; }
@@ -2971,7 +2971,7 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
         { continue; }
         double PoiRate = Rate(POI, Value);
         // 危险记忆: a camp next to where a rival the own body would lose to was seen a moment ago pays a share of its rate.
-        if (Smart(C))
+        if (Smart(C, LDOpponentTactic::DangerMemory))
         {
             for (const FLDOpponentDossier& Row : C.State.Dossiers)
             {
@@ -3185,12 +3185,12 @@ double ThreatWin(const FContext& C, const FLDOpponentUnit& Unit)
     const double Max = PoolOf(Unit);
     const double Hp = Unit.HpP2.IsSet() ? double(Unit.HpP2.GetValue()) : Max;
     const double Own = OwnRivalPerMs(C);
-    if (!Smart(C) || !(Own > 0)) { return WinChance(C, Hp, Max); }
+    if (!Smart(C, LDOpponentTactic::Dossier) || !(Own > 0)) { return WinChance(C, Hp, Max); }
     // 集火: a third contender standing nearer to him than to the own body is taken to be fighting him.
     double OwnKillMs = FMath::Max(1., Hp) / Own;
     for (const FLDOpponentUnit* Other : C.Enemies)
     {
-        if (Other == &Unit || Other->bProtected || FVector::Dist2D(Other->FootCm, Unit.FootCm) > C.AcquireRadiusCm
+        if (!Smart(C, LDOpponentTactic::Focus) || Other == &Unit || Other->bProtected || FVector::Dist2D(Other->FootCm, Unit.FootCm) > C.AcquireRadiusCm
             || FVector::Dist2D(Other->FootCm, Unit.FootCm) >= C.Distance(Other->FootCm)) { continue; }
         OwnKillMs *= double(LDOpponentPolicy::ThreatBrawlKillBp) / 10000.;
         break;
@@ -3199,7 +3199,7 @@ double ThreatWin(const FContext& C, const FLDOpponentUnit& Unit)
     for (const FLDOpponentUnit* Other : C.Enemies)
     {
         if (Other == &Unit || Other->bProtected || C.Distance(Other->FootCm) > C.AcquireRadiusCm
-            || FVector::Dist2D(Other->FootCm, Unit.FootCm) < C.Distance(Other->FootCm)) { continue; }
+            || (Smart(C, LDOpponentTactic::Focus) && FVector::Dist2D(Other->FootCm, Unit.FootCm) < C.Distance(Other->FootCm))) { continue; }
         Incoming += .5 * LDOpponentPolicy::RivalDamagePerMs(C.State, Other->ContenderId, Own * PoolOf(*Other) / SelfMax);
     }
     if (!(Incoming > 0)) { return 1.; }
@@ -3379,7 +3379,7 @@ FErrand ChooseErrand(const FContext& C)
         if (!Rate.IsSet()) { continue; }
         if (C.Distance(Unit->FootCm) <= C.AttackRangeCm)
         {
-            if (!Smart(C)) { if (!Close || UnitBefore(C, *Unit, *Close)) { Close = Unit; } }
+            if (!Smart(C, LDOpponentTactic::Focus)) { if (!Close || UnitBefore(C, *Unit, *Close)) { Close = Unit; } }
             else
             {
                 // 集火: of the rivals in reach, the one the own body wins against most (the nearly dead, the one fighting a
@@ -5123,7 +5123,7 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
         // 主技能: the main host (the damaging skill holding the most build cards, then the lowest slot) is stacked on, not
         // spread from: its cards pay MainHostCardScore each instead of the stacking penalty.
         bool bMainHost = false;
-        if (!Self.bLegacyTactics && HostRow && !Active->bNonAttack)
+        if ((Self.TacticsOff & LDOpponentTactic::MainHost) == 0 && HostRow && !Active->bNonAttack)
         {
             const auto CardsOn = [&Without, &Content](const FString& Id)
             {
@@ -5219,7 +5219,7 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     ScoreMemo::FMemo* Memo = ScoreMemo::Current;
     if (!Memo) { return ComputeBuildCardGain(Self, Catalog, Card, OutHost, OutScore, IgnoreSerial); }
     ScoreMemo::FView View;
-    View.Kind = Self.bLegacyTactics ? ScoreMemo::EKind::CardGainLegacy : ScoreMemo::EKind::CardGain;
+    View.Kind = (Self.TacticsOff & LDOpponentTactic::MainHost) != 0 ? ScoreMemo::EKind::CardGainLegacy : ScoreMemo::EKind::CardGain;
     View.Catalog = &Catalog;
     View.Level = Self.Level;
     View.Actives = Self.Actives;
@@ -5969,6 +5969,43 @@ uint64 Fingerprint(ELDOpponentFailure Category, const FLDOpponentSelf& Self)
     }
 }
 
+namespace Detail
+{
+// 顺手输出 (OPPONENT_AI.md): a body that is only walking or keeping a walk on a final or field errand (the turf, a carrier
+// chase, an ambush, an airdrop, an objective, a roam) spends a ready Q/W/E on the nearest visible rival contender it
+// reaches, as a player throws a skill on the way instead of carrying it ready (AI samples near a rival in the final had a
+// skill ready at 75% of the decisions and cast at 7%). The dash is never spent here; a carrier only answers a rival in
+// basic reach; nothing replaces a live action (a spray, a read).
+void PokeBody(const FContext& C, ELDOpponentMode Mode, ELDOpponentReason Reason, FLDOpponentBodyIntent& Body)
+{
+    if (!Smart(C, LDOpponentTactic::Poke) || C.Self.Phase != ELDLifePhase::Alive || C.Self.bChanneling) { return; }
+    if (C.Frame.Order.IsLive() && C.Frame.Order.Kind == ELDOpponentOrderKind::Action) { return; }
+    if (Mode != ELDOpponentMode::Contest && Mode != ELDOpponentMode::Explore && Mode != ELDOpponentMode::Airdrop
+        && Mode != ELDOpponentMode::Objective) { return; }
+    if (Body.Kind != EBody::Keep && Body.Kind != EBody::MoveGround && Body.Kind != EBody::None && Body.Kind != EBody::Stop) { return; }
+    const bool bCarrier = Reason == ELDOpponentReason::CarryEmblem
+        || C.Frame.Public.Emblems.ContainsByPredicate([&C](const FLDEmblemView& Row) { return Row.Carrier == C.Self.ContenderId; });
+    const FLDOpponentUnit* Target = nullptr;
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || (bCarrier && C.Distance(Enemy->FootCm) > C.AttackRangeCm)) { continue; }
+        if (!Target || C.Distance(Enemy->FootCm) < C.Distance(Target->FootCm)) { Target = Enemy; }
+    }
+    if (!Target) { return; }
+    FActivationNeed Need;
+    Need.bProtect = C.NeedProtection();
+    Need.bAllowDamage = true;
+    Need.bInterrupt = IsSprayer(C, *Target);
+    Need.bChannel = IsHighValueChannel(C, *Target, &Need.ChannelCentreCm, &Need.ChannelRadiusCm);
+    Need.Target = Target;
+    if (const TOptional<FLDOpponentBodyIntent> Cast = PickActivation(C, Need);
+        Cast.IsSet() && Cast->Source != ELDOpponentSourceSlot::Dash)
+    {
+        Body = Cast.GetValue();
+    }
+}
+}
+
 FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State)
 {
@@ -5997,6 +6034,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         Out.Mode = Mode;
         Out.Reason = Reason;
         State.Mode = Mode;
+        if (Decided) { PokeBody(*Decided, Mode, Reason, Out.Body); }
         if (Decided) { FlushFinalNotes(*Decided, Out.Notes); }
         return Out;
     };
@@ -6234,7 +6272,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         && C.Distance(C.Boss->FootCm) > C.BossReachCm;
     // 恢复中清野: the members of a camp a recovering body chose to farm (nothing hostile in sight) are its errand, not a threat.
     const bool bHostile = !C.Enemies.IsEmpty() || C.Boss != nullptr;
-    if (State.bRecovering && (!Smart(C) ? !C.Threats.IsEmpty() : (bHostile || (!State.bRecoverFarm && !C.Threats.IsEmpty()))))
+    if (State.bRecovering && (!Smart(C, LDOpponentTactic::RecoverFarm) ? !C.Threats.IsEmpty() : (bHostile || (!State.bRecoverFarm && !C.Threats.IsEmpty()))))
     {
         // 回头拼: a rival already in attack range that the dossier says this body still beats is fought, not run from (the
         // playtests' retreating AIs died 128 times and got away 39: a back turned on a rival in reach only feeds him hits).
@@ -6245,7 +6283,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
                 || ThreatWin(C, *Enemy) < .5) { continue; }
             if (!Turn || C.Distance(Enemy->FootCm) < C.Distance(Turn->FootCm)) { Turn = Enemy; }
         }
-        if (Turn && !C.Boss && Smart(C))
+        if (Turn && !C.Boss && Smart(C, LDOpponentTactic::TurnFight))
         {
             EndVisit(State, false);
             Body(EngageBody(C, *Turn));
@@ -6341,7 +6379,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         // Below the retreat line itself the body still waits: only the climb from AI.RetreatHPRatio back to
         // AI.ResumeFarmHPRatio is farmed.
         FLDOpponentBodyIntent Farm;
-        if (Smart(C) && !bHostile && RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.RetreatHPBp) && FarmBody(C, Farm)
+        if (Smart(C, LDOpponentTactic::RecoverFarm) && !bHostile && RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.RetreatHPBp) && FarmBody(C, Farm)
             && Farm.Kind != EBody::Stop && Farm.Kind != EBody::None)
         {
             State.bRecoverFarm = true;

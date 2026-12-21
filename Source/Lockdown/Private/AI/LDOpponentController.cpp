@@ -191,16 +191,34 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
     DecisionClock.Start(Mode->GetAuthorityNowMs(), RosterSlot, RosterSlots, Content->Get().Parameters.AI.DecisionIntervalMs);
 #if !UE_BUILD_SHIPPING
     {
+        // -LDAILegacySeats=0,2,4 turns every tactic off on those roster slots; -LDAITacticsOff=1:20,3:20 turns off the
+        // LDOpponentTactic bits (hex) on a slot.
         FString Seats;
         if (FParse::Value(FCommandLine::Get(), TEXT("LDAILegacySeats="), Seats, false))
         {
             TArray<FString> Listed;
             Seats.ParseIntoArray(Listed, TEXT(","));
-            bLegacyTactics = Listed.ContainsByPredicate([RosterSlot](const FString& Each)
-                { return Each.TrimStartAndEnd().IsNumeric() && FCString::Atoi(*Each.TrimStartAndEnd()) == RosterSlot; });
+            if (Listed.ContainsByPredicate([RosterSlot](const FString& Each)
+                { return Each.TrimStartAndEnd().IsNumeric() && FCString::Atoi(*Each.TrimStartAndEnd()) == RosterSlot; }))
+            { TacticsOff = LDOpponentTactic::All; }
         }
-        UE_LOG(LogLDAI, Display, TEXT("LD_AI_TACTICS contender=%s slot=%d legacy=%d"), *InBinding.GetContender().ToString(),
-            RosterSlot, bLegacyTactics ? 1 : 0);
+        FString Masks;
+        if (FParse::Value(FCommandLine::Get(), TEXT("LDAITacticsOff="), Masks, false))
+        {
+            TArray<FString> Listed;
+            Masks.ParseIntoArray(Listed, TEXT(","));
+            for (const FString& Each : Listed)
+            {
+                FString SlotText, MaskText;
+                if (Each.Split(TEXT(":"), &SlotText, &MaskText) && SlotText.TrimStartAndEnd().IsNumeric()
+                    && FCString::Atoi(*SlotText.TrimStartAndEnd()) == RosterSlot)
+                {
+                    TacticsOff |= uint32(FCString::Strtoui64(*MaskText.TrimStartAndEnd(), nullptr, 16)) & LDOpponentTactic::All;
+                }
+            }
+        }
+        UE_LOG(LogLDAI, Display, TEXT("LD_AI_TACTICS contender=%s slot=%d legacy=%d off=%x"), *InBinding.GetContender().ToString(),
+            RosterSlot, TacticsOff == LDOpponentTactic::All ? 1 : 0, TacticsOff);
     }
 #endif
 #if WITH_DEV_AUTOMATION_TESTS
@@ -648,6 +666,12 @@ void ALDOpponentController::Tick(float DeltaSeconds)
     }();
     if (UE_LOG_ACTIVE(LogLDAI, Verbose))
     {
+        // Bit per source slot that is ready and affordable now (the casts this decision could have made).
+        uint32 ReadyMask = 0;
+        for (const FLDOpponentSource& Source : Frame.Self.Sources)
+        {
+            if (Source.bReady && Source.MomentumCostP2 <= Frame.Self.MomentumP2) { ReadyMask |= 1u << uint32(Source.Slot); }
+        }
         int32 VisibleContenders = 0;
         int32 VisibleCampMembers = 0;
         int32 NearestContenderCm = MAX_int32;
@@ -672,7 +696,7 @@ void ALDOpponentController::Tick(float DeltaSeconds)
             TEXT("LD_AI_SAMPLE schema=1 contender=%s gen=%u life=%u view=%u t_ms=%lld phase=%u stage=%u level=%u xp=%lld ")
             TEXT("hp_p2=%lld max_hp_p2=%lld momentum_p2=%lld max_momentum_p2=%lld visible_contenders=%d ")
             TEXT("visible_camp_members=%d nearest_contender_cm=%d nearest_camp_member_cm=%d warnings=%d grounds=%d ")
-            TEXT("marked_camps=%d airdrop=%u leader_level=%u turf=%u mode=%u reason=%u body=%u build=%u poi=%s"),
+            TEXT("marked_camps=%d airdrop=%u leader_level=%u turf=%u mode=%u reason=%u body=%u build=%u poi=%s ready=%u source=%u"),
             *Binding.GetContender().ToString(), Frame.Generation, Frame.Self.Life, Frame.ViewRevision, MatchMs,
             uint32(Frame.Public.Phase), uint32(Frame.Public.BuildStage()), uint32(Frame.Self.Level),
             Reads.Owner.Growth.Progression.CumulativeXP, Frame.Self.HpP2, Frame.Self.MaxHpP2, Frame.Self.MomentumP2,
@@ -681,7 +705,7 @@ void ALDOpponentController::Tick(float DeltaSeconds)
             NearestCampMemberCm == MAX_int32 ? -1 : NearestCampMemberCm, Frame.Warnings.Num(), Frame.Grounds.Num(),
             Frame.Public.MarkedCamps.Num(), Frame.Public.AirdropPOI.IsNone() ? 0u : 1u, uint32(Frame.Public.LeaderLevel),
             uint32(Frame.Public.TurfState), uint32(Decision.Mode), uint32(Decision.Reason), uint32(Decision.Body.Kind),
-            uint32(Decision.Build.Kind), *GoalPOI);
+            uint32(Decision.Build.Kind), *GoalPOI, ReadyMask, uint32(Decision.Body.Source));
     }
     NoteContest(Frame, Decision);
     WatchDodges(Frame, Decision, NowMs);
@@ -920,7 +944,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.POIs.RemoveAll([&View](const FLDOpponentPOI& Place)
         { return Place.Kind == ELDOpponentPOIKind::Camp && View.WitnessedEmptyCamps.Contains(Place.Id); });
     if (const ALDCharacter* OwnBody = Cast<ALDCharacter>(GetPawn())) { Me.Seat = OwnBody->PresentationKey; }
-    Me.bLegacyTactics = bLegacyTactics;
+    Me.TacticsOff = TacticsOff;
     LDOpponentFrame::ReadGrounds(View, Me.Seat, Frame.Grounds);
     if (const FLDOpponentPOI* Capture = Frame.POIs.FindByPredicate([](const FLDOpponentPOI& Place) { return Place.Kind == ELDOpponentPOIKind::Capture; }))
     {

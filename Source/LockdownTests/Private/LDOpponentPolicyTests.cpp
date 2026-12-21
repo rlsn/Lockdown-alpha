@@ -1971,7 +1971,7 @@ bool RunHumanLikeTactics(FAutomationTestBase& Test)
     // 同场对照: a legacy seat plays as before the dossier and opens on the same rival.
     {
         auto Frame = Base;
-        Frame.Self.bLegacyTactics = true;
+        Frame.Self.TacticsOff = LDOpponentTactic::All;
         Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
         FLDOpponentPolicyState Burnt;
         Burnt.Generation = Frame.Generation;
@@ -1996,6 +1996,27 @@ bool RunHumanLikeTactics(FAutomationTestBase& Test)
         const auto Focus = LDOpponentPolicy::Decide(Frame, C, State);
         bGood &= Test.TestTrue(TEXT("The rival nearest a kill is the one fought"), Focus.Mode == EMode::Engage
             && State.TargetHandle == Frame.Units[1].Handle);
+    }
+
+    // 顺手输出: walking in to the turf past a rival in reach, the ready Q goes at him; a legacy seat only walks.
+    {
+        auto Frame = Base;
+        FinalFrame(Frame);
+        Frame.Self.FootCm = Frame.Public.TurfCentreCm + FVector(0, Frame.Public.TurfRadiusCm + 600, 0);
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Frame.Self.FootCm.X + 150, Frame.Self.FootCm.Y)};
+        FLDOpponentSource Bolt;
+        Bolt.Slot = ELDOpponentSourceSlot::Q;
+        Bolt.DefinitionId = Frame.Self.Actives[0].DefinitionId;
+        Bolt.bReady = true;
+        Bolt.RangeCm = 420;
+        Frame.Self.Sources = {Bolt};
+        FLDOpponentPolicyState State;
+        const auto Poke = LDOpponentPolicy::Decide(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("A rival in reach on the walk in takes the ready Q"), Poke.Body.Kind == EBody::Activate
+            && Poke.Body.Source == ELDOpponentSourceSlot::Q);
+        Frame.Self.TacticsOff = LDOpponentTactic::Poke;
+        FLDOpponentPolicyState Off;
+        bGood &= Test.TestTrue(TEXT("Without it the walk goes on"), LDOpponentPolicy::Decide(Frame, C, Off).Body.Kind != EBody::Activate);
     }
 
     // 走位优先: a warning the body can walk out of in time is walked out of, the ready dash kept.
@@ -3759,8 +3780,14 @@ bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
         Decision.Body.Kind == EBody::Activate && Decision.Body.Source == StunSlot && Decision.Body.Handle == Stun.Units[0].Handle,
         EReason::ContestCapture);
     Stun.Public.Sprays.Reset();
+    // 顺手输出 (OPPONENT_AI.md): a rival without a spray in a ready skill's reach takes it on the way in; the walk is not turned
+    // into a chase, and without the tactic the body only walks in.
     Decision = Decide(Stun);
-    bGood &= Says(TEXT("A rival without a spray is not fought on the way in"), Decision, WalksTo(Decision, Turf), EReason::ContestCapture);
+    bGood &= Says(TEXT("A rival without a spray in reach takes the ready skill on the way in"), Decision,
+        Decision.Body.Kind == EBody::Activate && Decision.Body.Source == StunSlot, EReason::ContestCapture);
+    Stun.Self.TacticsOff = LDOpponentTactic::Poke;
+    Decision = Decide(Stun);
+    bGood &= Says(TEXT("Without it a rival without a spray is not fought on the way in"), Decision, WalksTo(Decision, Turf), EReason::ContestCapture);
     return bGood;
 }
 

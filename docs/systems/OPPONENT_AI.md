@@ -74,7 +74,8 @@
 - **先控后打**：带眩晕的技能就绪时，对普攻距离内的对手选手也先放眩晕再输出（原来只在对手超出普攻距离时才先控）。
 - **危险记忆**：最近 `DangerRecallMs`（15 s）内在某营地 `DangerCampRadiusCm`（15 m）内见过、按威胁档案自己打不过（胜率低于 `ThreatAvoidWinBp`）的对手，该营地的收益率只按 `DangerCampRateBp`（25%）计，打野转去别处。只用自己见过的位置，不读隐藏信息。
 - **主技能**（选牌打分 `ComputeBuildCardGain`）：主技能（装了最多构筑牌的伤害技能，同数取槽位小的）不再受「超过两张每张扣分」的堆叠惩罚，改为每张已装的牌加 `MainHostCardScore`（0.25 个词条分），直到主技能装满 `MainHostCardCap`（4 张）；装满 4 张之后，按原规则同样扣分（与「已有 4 张时新牌换槽」一致），让构筑围绕一个主技能叠到 4 张。
-- **同场对照**（仅 DEV 遥测）：`-LDAILegacySeats=0,2,4` 列出的 AI 席位按 2026-12 AI 智能增强之前的策略行动（威胁档案、冲刺预留、残血收尾、恢复中清野、回头拼、终局重整、走位优先、集火、先控后打、危险记忆、主技能全部关闭），同一局里新旧策略直接对抗。每名 AI 绑定时记录一行 `LD_AI_TACTICS contender=… slot=… legacy=0|1`。正式对局中该开关始终关闭。
+- **顺手输出**（`PokeBody`）：在终局抢圈、追持章者、设伏、抢空投、走向目标或漫游时，身体只是在走路或保持走路，且视野内有对手选手在某个就绪的 Q/W/E 射程内，就对最近的那个放出去，不把技能一直攥在手里（DEV 决策样本：终局离对手 7 m 内时 75% 的决策有技能就绪，只有 7% 在施法）。不交冲刺；持章者只对进入普攻距离的对手出手；正在喷漆或读条时不打断。
+- **同场对照**（仅 DEV 遥测）：`-LDAILegacySeats=0,2,4` 列出的 AI 席位按 2026-12 AI 智能增强之前的策略行动（威胁档案、冲刺预留、残血收尾、恢复中清野、回头拼、终局重整、走位优先、集火、先控后打、危险记忆、主技能、顺手输出全部关闭）；`-LDAITacticsOff=1:20,3:120` 按席位关掉 `LDOpponentTactic` 中的单项（十六进制位），用于逐项排查，同一局里新旧策略直接对抗。每名 AI 绑定时记录一行 `LD_AI_TACTICS contender=… slot=… legacy=0|1 off=<位>`；`LD_AI_SAMPLE` 另记 `ready`（就绪且付得起的技能槽位）和 `source`。正式对局中该开关始终关闭。
 - **自动强化实验**开启时，AI 会为宿主技能攒劲到门槛（有最长等待），见[自动强化实验](COMBAT_AND_GROWTH.md#自动强化实验)。
 - **交章拦截**：合格守方占圈是暂停，不是清零。未抗断的有效眩晕或携带者实际出圈才使其重读；不能从击退命中推断读条已断，钉墙（Phase 2C，非眩晕）同样不断读。`TurfBody` 仍按公共徽章与可见对手选目标，不获得对手的隐藏移动轨迹。
 - **决策样本**：用 `.\Scripts\RunDemoOpponentCheck.ps1 -Telemetry -Accelerated -MatchCount 5 -AICount 7 -LogCmds "LogLDAI Verbose"` 运行 DEV 遥测对局时，每次决策额外记录一条 `LD_AI_SAMPLE schema=1`；运行 `python -B Scripts\ExportOpponentDecisionSamples.py <Telemetry.log>` 可导出为 `DecisionSamples.jsonl`。样本只含 AI 自己的生命、等级和 XP、公开阶段、可见对手 / 营地成员数量与最近距离、公开事件摘要，以及所选模式、原因、身体 / 构筑动作和公共 POI；不记录隐藏对手状态。每行含比赛时间和累计 XP，可按 `contender + gen + life + t_ms` 排序，并以相邻样本 XP 差值作短期成长结果代理。模式、原因、动作字段是 `LDOpponentPolicy.h` 中对应枚举的数值。该日志是离线分析数据，不会改变决策；UE 日志默认级别不显示它。

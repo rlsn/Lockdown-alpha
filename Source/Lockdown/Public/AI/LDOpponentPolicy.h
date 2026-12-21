@@ -144,9 +144,9 @@ struct FLDOpponentSelf
     FVector FootCm = FVector::ZeroVector;
     // The own roster seat (its ground states are its own; 255 = unknown).
     uint8 Seat = 255;
-    // DEV A/B only (-LDAILegacySeats, OPPONENT_AI.md「同场对照」): this seat plays the strategy as it stood before the 2026-12
-    // AI-intelligence work, so one match can set the two against each other. Always false outside DEV telemetry.
-    bool bLegacyTactics = false;
+    // DEV A/B only (-LDAILegacySeats / -LDAITacticsOff, OPPONENT_AI.md「同场对照」): the LDOpponentTactic bits this seat plays
+    // without; all of them is the strategy as it stood before the 2026-12 AI-intelligence work. Always 0 outside DEV telemetry.
+    uint32 TacticsOff = 0;
     int64 HpP2 = 0;
     int64 MaxHpP2 = 0;
     int64 MomentumP2 = 0;
@@ -515,6 +515,24 @@ struct FLDOpponentSighting
 // visibility intervals and lives (a human remembers who hurt him). Only the own health drops while that rival stood in its
 // acquisition radius and nothing else could have hit it (no camp member near, no Boss in sight) are counted, split among the
 // rivals then near; ExposureMs is the time any rival stood that near. Never a hidden fact: the own health and the own sight.
+// The 2026-12 AI-intelligence tactics, one bit each (FLDOpponentSelf::TacticsOff turns them off for a DEV A/B seat).
+namespace LDOpponentTactic
+{
+    constexpr uint32 Dossier = 1u << 0;      // 威胁档案 win chance and its open / avoid gates
+    constexpr uint32 DashReserve = 1u << 1;  // 冲刺预留
+    constexpr uint32 FinishLast = 1u << 2;   // 残血收尾
+    constexpr uint32 RecoverFarm = 1u << 3;  // 恢复中清野
+    constexpr uint32 TurnFight = 1u << 4;    // 回头拼
+    constexpr uint32 FinalRegroup = 1u << 5; // 终局重整
+    constexpr uint32 WalkFirst = 1u << 6;    // 走位优先
+    constexpr uint32 Focus = 1u << 7;        // 集火
+    constexpr uint32 StunFirst = 1u << 8;    // 先控后打
+    constexpr uint32 DangerMemory = 1u << 9; // 危险记忆
+    constexpr uint32 MainHost = 1u << 10;    // 主技能
+    constexpr uint32 Poke = 1u << 11;        // 顺手输出
+    constexpr uint32 All = (1u << 12) - 1;
+}
+
 struct FLDOpponentDossier
 {
     FGuid Contender;
