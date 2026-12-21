@@ -305,6 +305,9 @@ private:
     // this adapter makes its countdown build decisions (1-4 s).
     int64 OpeningPickAfterMs = 0;
     FLDOpponentRequestTally Tally;
+    // DEV A/B (-LDAILegacySeats, -LDAITacticsOff; OPPONENT_AI.md「同场对照」): the LDOpponentTactic bits this seat plays without.
+    // Read once at bind; always 0 in shipping builds.
+    uint32 TacticsOff = 0;
 #if WITH_DEV_AUTOMATION_TESTS
     // DEV build evaluation (-LDBuildEvaluation only): the profile the Host probe staged for this contender, taken at bind.
     // It replaces only the decision; frames, requests, receipts and failure memory stay this adapter's.

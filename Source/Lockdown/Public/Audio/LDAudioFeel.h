@@ -63,6 +63,17 @@ namespace LDAudioFeel
     LOCKDOWN_API void StateOnset(const UObject& Body, bool bOwnBody, int32 Index, const FVector& At);
     // Another visible body knocked out, at its fall (the own death sounds from the owner tracker); a camp member's is MobDeath.
     LOCKDOWN_API void Fall(const UObject& Body, const FVector& At, bool bCamp = false);
+    // 死亡音效 (2026-12-20 playtest: a death should be loud and clear, a treat for its killer): a contender's fall lays a deep
+    // drop (the finisher's thud lowered) under its body fall, both above the danger level. The own kill adds a 2D crunch
+    // (the death splat raised) under SelfKill. Existing recordings only, re-pitched (音效不替换).
+    inline constexpr float FallGain = 1.15f;
+    inline constexpr ELDAudioCue FallDrop = ELDAudioCue::HitFinisher;
+    inline constexpr float FallDropPitch = .7f;
+    inline constexpr float FallDropGain = .85f;
+    inline constexpr ELDAudioCue OwnKillCrunch = ELDAudioCue::DeathSplat;
+    inline constexpr float OwnKillCrunchPitch = 1.12f;
+    inline constexpr float OwnKillCrunchGain = .8f;
+    LOCKDOWN_API void OwnKill(const UObject& Context);
     // A moment of a visible body (another body's dash, a hard control starting, a camp member's aggro or walk home, a
     // visible unit's heal): 2D for the own body, else at the body at OtherGain.
     LOCKDOWN_API void BodyCue(const UObject& Body, bool bOwnBody, ELDAudioCue Cue, const FVector& At);
@@ -71,6 +82,16 @@ namespace LDAudioFeel
     LOCKDOWN_API ELDAudioCue ImpactCue(ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, ELDSkillVoice Element);
     // The owner's confirmation of its own landed hit (the receipt), by tier, at the trims of the effects tab.
     LOCKDOWN_API void Confirm(const UObject& Context, uint8 HitFlags, float Volume);
+    // 暴击更爽 (2026-12-20 playtest): the own critical hit's accent plays louder over a short low punch (the finisher's thud
+    // raised a little) and a bright crack (the taken critical raised); a critical the player watches is louder too.
+    inline constexpr float CritAccentGain = 1.35f;
+    inline constexpr ELDAudioCue CritPunch = ELDAudioCue::HitFinisher;
+    inline constexpr float CritPunchPitch = 1.08f;
+    inline constexpr float CritPunchGain = .7f;
+    inline constexpr ELDAudioCue CritCrack = ELDAudioCue::CritTaken;
+    inline constexpr float CritCrackPitch = 1.25f;
+    inline constexpr float CritCrackGain = .55f;
+    inline constexpr float WatchedCritGain = 1.3f;
     // A visible bag or trap going off (the CreationBurst record): a low blast under its main element's hit (Elements in
     // LDObservation::MainElementOf packing). bOwn: the local player's creation (2D).
     LOCKDOWN_API void CreationBurst(const UObject& Context, bool bOwn, uint8 Elements, const FVector& At);

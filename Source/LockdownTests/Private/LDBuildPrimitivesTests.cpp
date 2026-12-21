@@ -3173,8 +3173,8 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_encore"), ELDDemoEffectOp::AutoRecast, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
 {
     FLDCombatActiveTerms Terms;
-    return HostTerms(*this, F, Holder, Terms) && TestTrue(TEXT("K06: one repeat per copy, 0.6 s later at 60%"),
-        Terms.AutoRecasts == Copies && Terms.AutoRecastDelayMs == 600 && Terms.AutoRecastScaleBp == 6000);
+    return HostTerms(*this, F, Holder, Terms) && TestTrue(TEXT("K06: one repeat per copy, 0.6 s later at 50%"),
+        Terms.AutoRecasts == Copies && Terms.AutoRecastDelayMs == 600 && Terms.AutoRecastScaleBp == 5000);
 });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK17Test, "Lockdown.Rules.Combat.Cards.K17",
@@ -3555,12 +3555,12 @@ bool FLDElementsRotTest::RunTest(const FString& Parameters)
     F.Now(6000);
     FLDCombatHit L16Rot = ElementHit(A, T, ELDCombatElement::Rot);
     L16Rot.ElementLevel = 16;
-    TestTrue(TEXT("A level-16 applier rots T with G(16)=2.35 base scaling"),
+    TestTrue(TEXT("A level-16 applier rots T with G(16)=3.25 base scaling"),
         F.Apply(L16Rot, Error) && Body.ElementMark.Applier.Level == 16);
     Pending.Reset();
     F.Now(6500);
-    TestTrue(TEXT("Level-16 rot tick grows 3.00 -> 7.05/s (3.52 per 0.5 s tick)"),
-        FAccess::AdvanceElements(*F.Driver, 6500, Error) && Pending.Num() == 1 && Pending[0].BaseP2 == 352);
+    TestTrue(TEXT("Level-16 rot tick grows 3.00 -> 9.75/s (4.87 per 0.5 s tick)"),
+        FAccess::AdvanceElements(*F.Driver, 6500, Error) && Pending.Num() == 1 && Pending[0].BaseP2 == 487);
     return true;
 }
 
@@ -12343,7 +12343,7 @@ bool FLDSkillCraftPackageClampTest::RunTest(const FString& Parameters)
         bLanded = bLanded || Struck.Resources.HpP2 < HpBefore;
     });
     for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
-    bGood &= TestEqual(TEXT("The release's hit carries the x10 package"), ReleasedScaleBp, int64(100000));
+    bGood &= TestEqual(TEXT("The release's hit carries the x3 release growth cap"), ReleasedScaleBp, LDCombatSourceRules::ReleaseGrowthCapBp);
     bGood &= TestTrue(TEXT("The clamped release deals its damage"), bLanded || F.Body(Run.Target).Resources.HpP2 < HpBefore);
     return bGood;
 }
@@ -13203,12 +13203,12 @@ bool FLDCombatDuplicateCopiesTest::RunTest(const FString&)
     LDEffectOps::ScaleCopy(Buff, 6500);
     bGood &= TestTrue(TEXT("A second self_buff copy lends 65% of its numbers for as long"), Buff.DurationMs == 3000 && Buff.RatioBp == 1300
         && Buff.Stats[0].Amount == 650 && Buff.ByStat[0].Stats[0].Amount == 1300 && Buff.ByStat[0].ReceiveBp == 1950);
-    // 连珠炮 x2: no extra shot, the second copy's follow-up share at 65% (40% + 26%).
+    // 连珠炮 x2: no extra shot, the second copy's follow-up share at 65% (25% + 16.25%).
     FLDCombatActiveTerms Barrage, Barrages;
     if (!Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Barrage)
         || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("build_rapid_fire")}, Barrages)) { return false; }
-    bGood &= TestTrue(TEXT("连珠炮 x2: the same shots and window, each follow-up 40% + 65% x 40%"), Barrage.BarrageScaleBp == 4000
-        && Barrages.BarrageScaleBp == 6600 && Barrages.BarrageShots == Barrage.BarrageShots && Barrages.BarrageWindowMs == Barrage.BarrageWindowMs
+    bGood &= TestTrue(TEXT("连珠炮 x2: the same shots and window, each follow-up 25% + 65% x 25%"), Barrage.BarrageScaleBp == 2500
+        && Barrages.BarrageScaleBp == 4125 && Barrages.BarrageShots == Barrage.BarrageShots && Barrages.BarrageWindowMs == Barrage.BarrageWindowMs
         && Barrages.BarrageBreakBp == Barrage.BarrageBreakBp);
 
     // 二阶形态.
@@ -13451,7 +13451,7 @@ bool FLDCards2ERefreshTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The card collects: ") + Error, FAccess::CardsOn(*F.Driver, Body, ELDDemoEffectOp::HitRefund,
         SourceOf(ELDCombatSourceKind::Learned, CardHost), Refunds, Error) && Refunds.Num() == 1)) { return false; }
     const FLDDemoEffectDefinition Row = Refunds[0].Effect;
-    bool bGood = TestTrue(TEXT("The card's data: 40%, 85%, a 4 s mark and a 4 s window"), Row.RatioBp == 4000 && Row.SecondaryRatioBp == 8500
+    bool bGood = TestTrue(TEXT("The card's data: 40%, 60%, a 4 s mark and a 4 s window"), Row.RatioBp == 4000 && Row.SecondaryRatioBp == 6000
         && Row.DurationMs == 4000 && Row.IntervalMs == 4000);
     // One release at NowMs (cooldown 10 s left) striking Targets in order; returns the slot's ReadyAtMs after it.
     const auto Release = [&](int64 NowMs, TArray<FLDCombatBodyRef> Targets, int64 FloorMs = 0)
@@ -13477,21 +13477,22 @@ bool FLDCards2ERefreshTest::RunTest(const FString&)
     {
         return F.Body(Target).RefreshMarks.ContainsByPredicate([&](const TPair<FGuid, int64>& Mark) { return Mark.Key == Holder.Victim.EntityId && Mark.Value > NowMs; });
     };
-    bGood &= TestEqual(TEXT("A fresh contender returns 85%"), Release(1000, {A}), int64(1000 + 1500));
+    bGood &= TestEqual(TEXT("A fresh contender returns 60%"), Release(1000, {A}), int64(1000 + 4000));
     bGood &= TestTrue(TEXT("It leaves the holder's mark under him for 4 s"), Marked(A, 4999) && !Marked(A, 5000));
     bGood &= TestEqual(TEXT("The marked contender returns 40%"), Release(2000, {A}), int64(2000 + 6000));
     bGood &= TestEqual(TEXT("Another fresh contender inside the slot's 4 s returns 40%"), Release(3000, {B}), int64(3000 + 6000));
     bGood &= TestEqual(TEXT("A monster returns 40%"), Release(3500, {Camp}), int64(3500 + 6000));
     bGood &= TestTrue(TEXT("No mark on the monster"), !Marked(Camp, 3500));
-    bGood &= TestEqual(TEXT("Past the window and the mark, 85% again"), Release(7000, {A}), int64(7000 + 1500));
+    bGood &= TestEqual(TEXT("Past the window and the mark, 60% again"), Release(7000, {A}), int64(7000 + 4000));
     // A release striking a marked contender first, then a fresh one: the base return is topped up to the fresh share.
     F.Body(C).RefreshMarks.Reset();
     F.Body(B).RefreshMarks.Reset();
     F.Body(C).RefreshMarks.Emplace(Holder.Victim.EntityId, 30000);
-    bGood &= TestEqual(TEXT("Marked then fresh in one release: 85% in all"), Release(12000, {C, B}), int64(12000 + 1500));
+    // The 40% return lands first and the top-up to 60% takes the remaining share of what is left (whole ms, rounded up once).
+    bGood &= TestEqual(TEXT("Marked then fresh in one release: 60% in all"), Release(12000, {C, B}), int64(12000 + 4001));
     // The shortest reuse (2A-2) bounds even the fresh return.
     F.Body(A).RefreshMarks.Reset();
-    bGood &= TestEqual(TEXT("The fresh return stops at the slot's floor"), Release(20000, {A}, 22400), int64(22400));
+    bGood &= TestEqual(TEXT("The fresh return stops at the slot's floor"), Release(20000, {A}, 25400), int64(25400));
     return bGood;
 }
 
@@ -13900,9 +13901,9 @@ bool FLDCards2EPunchHealTest::RunTest(const FString&)
     bool bGood = true;
     struct FCase { uint8 Step; bool bCrit; bool bCamp; int64 Healed; const TCHAR* What; };
     const FCase Cases[] = {
-        {3, false, false, 4500, TEXT("A third punch on a contender heals 4.5%")},
-        {3, true, false, 4500, TEXT("A critical third punch heals the same")},
-        {3, false, true, 2250, TEXT("On a monster half")},
+        {3, false, false, 2500, TEXT("A third punch on a contender heals 2.5%")},
+        {3, true, false, 2500, TEXT("A critical third punch heals the same")},
+        {3, false, true, 1250, TEXT("On a monster half")},
         {1, false, false, 0, TEXT("A first punch heals nothing")},
         {2, false, false, 0, TEXT("A second punch heals nothing")},
     };
@@ -14183,8 +14184,8 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     if (!Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Plain) || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire")}, Fast, 120)
         || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("card_encore")}, Encore)
         || !Compile(TEXT("craft_q_directional"), {TEXT("build_rapid_fire"), TEXT("build_fan_shot")}, Fan)) { return false; }
-    bGood &= TestTrue(TEXT("3 shots over 0.3 s at 40%, a 1.2x break"), Plain.BarrageShots == 3 && Plain.BarrageWindowMs == 300
-        && Plain.BarrageScaleBp == 4000 && Plain.BarrageBreakBp == 12000);
+    bGood &= TestTrue(TEXT("3 shots over 0.3 s at 25%, a 1.2x break"), Plain.BarrageShots == 3 && Plain.BarrageWindowMs == 300
+        && Plain.BarrageScaleBp == 2500 && Plain.BarrageBreakBp == 12000);
     bGood &= TestEqual(TEXT("4 shots from 1.2 attacks per second"), Fast.BarrageShots, 4);
     bGood &= TestTrue(TEXT("再来一遍 and 天女散花 keep the barrage (product decision 2026-12)"), Encore.BarrageShots == 3
         && Encore.AutoRecasts == 1 && Fan.BarrageShots == 3);
@@ -14207,9 +14208,9 @@ bool FLDCards2ERapidFireTest::RunTest(const FString&)
     Queued.Reset();
     if (!TestTrue(TEXT("The barrage queues: ") + Error, FAccess::ScheduleAutoRecasts(*F.Driver, F.Body(Holder), Action.Source, Plain, Action, 1000, Error)))
     { return false; }
-    bGood &= TestTrue(TEXT("Two follow-ups 0.15 s apart, derived shots of one barrage at 40%"), Queued.Num() == 2
+    bGood &= TestTrue(TEXT("Two follow-ups 0.15 s apart, derived shots of one barrage at 25%"), Queued.Num() == 2
         && Queued[0].Action.BarrageShot == 1 && Queued[1].Action.BarrageShot == 2 && Queued[0].DueMs == 1150 && Queued[1].DueMs == 1300
-        && Queued[0].Action.AutoRecastScaleBp == 4000 && Queued[0].Action.bAutoRecast && Queued[0].Action.BarrageId == Queued[1].Action.BarrageId
+        && Queued[0].Action.AutoRecastScaleBp == 2500 && Queued[0].Action.bAutoRecast && Queued[0].Action.BarrageId == Queued[1].Action.BarrageId
         && Queued[0].Action.BarrageBreakBp == 12000 && Queued[0].Card == FName(TEXT("build_rapid_fire")));
     // A thrown barrage carpets its throw, one blast radius per shot.
     FLDCombatActiveTerms Thrown;
@@ -15448,4 +15449,64 @@ bool FLDMechanicsPhase2WallRiseKnockTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGroundTouchOnceTest, "Lockdown.Rules.DemoBuildPrimitives.GroundTouchOncePerTick",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGroundTouchOnceTest::RunTest(const FString&)
+{
+    // 火地面多次触发: two overlapping fire floors of one owner touch a body once per tick period; another owner's still counts.
+    TArray<FLDGroundTouch> Touches;
+    const FGuid Owner=FGuid::NewGuid(), Other=FGuid::NewGuid();
+    const uint8 Fire=uint8(ELDGroundStateKind::Fire), Field=uint8(ELDGroundStateKind::Field);
+    TestTrue(TEXT("The first floor's tick lands"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1000,500));
+    TestFalse(TEXT("The overlapping floor of the same owner on the same tick does not"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1000,500));
+    TestFalse(TEXT("Nor one ticking inside the same period"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1300,500));
+    TestTrue(TEXT("Another owner's floor lands on its own"), LDCombatElements::TakeGroundTouch(Touches,Other,Fire,1300,500));
+    TestTrue(TEXT("Another kind of the same owner lands on its own"), LDCombatElements::TakeGroundTouch(Touches,Owner,Field,1300,500));
+    TestTrue(TEXT("The next period's tick lands again"), LDCombatElements::TakeGroundTouch(Touches,Owner,Fire,1500,500));
+    TestTrue(TEXT("Old touches are pruned"), Touches.Num()<=3);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDeathSightTest, "Lockdown.Rules.DemoBuildPrimitives.DeathSightHolds",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDeathSightTest::RunTest(const FString&)
+{
+    // 死亡保留视野: the fallen life sees from where it fell for three seconds, then never again; a respawn starts afresh.
+    FLDDeathSight Sight;
+    const FVector Fell(100, 200, 0);
+    TestFalse(TEXT("A living sample holds nothing"), Sight.Observe(true, 3, Fell, 10.));
+    TestTrue(TEXT("The death holds the sight"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5));
+    TestTrue(TEXT("At the fallen spot"), Sight.FootCm.Equals(Fell));
+    TestTrue(TEXT("Still just before three seconds"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5 + FLDDeathSight::Seconds - .01));
+    TestFalse(TEXT("Gone at three seconds"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5 + FLDDeathSight::Seconds));
+    TestFalse(TEXT("And it never comes back for that life"), Sight.Observe(false, 3, FVector::ZeroVector, 10.5));
+    TestFalse(TEXT("Another life's death without a living sample holds nothing"), Sight.Observe(false, 4, FVector::ZeroVector, 20.));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBossFrenzyStageTest, "Lockdown.Rules.DemoBuildPrimitives.BossFrenzyStage",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDBossFrenzyStageTest::RunTest(const FString&)
+{
+    // 厨子狂暴: full and lightly hurt stay calm; each threshold of health lost adds a stage, and the stages only grow.
+    const int64 Max=550000;
+    TestEqual(TEXT("Full health: calm"), int32(LDMonsterRules::BossFrenzyStage(Max,Max)), 0);
+    TestEqual(TEXT("Above 70%: calm"), int32(LDMonsterRules::BossFrenzyStage(Max*71/100,Max)), 0);
+    TestEqual(TEXT("At 70%: first stage"), int32(LDMonsterRules::BossFrenzyStage(Max*70/100,Max)), 1);
+    TestEqual(TEXT("At 40%: second"), int32(LDMonsterRules::BossFrenzyStage(Max*40/100,Max)), 2);
+    TestEqual(TEXT("At 15%: third"), int32(LDMonsterRules::BossFrenzyStage(Max*15/100,Max)), 3);
+    TestEqual(TEXT("Nearly dead: third"), int32(LDMonsterRules::BossFrenzyStage(1,Max)), 3);
+    TestEqual(TEXT("No maximum: calm"), int32(LDMonsterRules::BossFrenzyStage(0,0)), 0);
+    bool bGrowing=true;
+    for (int32 I=1;I<3;++I)
+    {
+        bGrowing&=LDMonsterRules::FrenzyAttackSpeedBp[I]>LDMonsterRules::FrenzyAttackSpeedBp[I-1]
+            && LDMonsterRules::FrenzyAttackBp[I]>LDMonsterRules::FrenzyAttackBp[I-1]
+            && LDMonsterRules::FrenzyMoveSpeedBp[I]>LDMonsterRules::FrenzyMoveSpeedBp[I-1]
+            && LDMonsterRules::FrenzyAtBp[I]<LDMonsterRules::FrenzyAtBp[I-1];
+    }
+    TestTrue(TEXT("Each stage is wilder than the one before"), bGrowing);
+    return true;
+}
 #endif

@@ -663,6 +663,8 @@ struct FLDBodyCombatState
     int64 ComboStartMs=0;
     int32 MonsterAttackCount=0;
     bool bMonsterEnraged=false;
+    // 厨子狂暴: the Boss's frenzy stage (LDMonsterRules::BossFrenzyStage), 0 for any other body.
+    uint8 BossFrenzyStage=0;
     int64 MonsterGuardUntilMs=0;
     int64 MonsterRecoverUntilMs=0;
     int64 MonsterNextAttackAtMs=0;         // contenders keep their cadence on the persistent record
@@ -726,6 +728,8 @@ struct FLDBodyCombatState
     // 人传人: until this authority ms the body takes no passed element.
     int64 ContagionReadyAtMs=0;
     int64 TurfSinceMs=0;
+    // 火地面多次触发: the recent ground ticks this body took, one per owner and kind (LDCombatElements::TakeGroundTouch).
+    TArray<FLDGroundTouch> GroundTouches;
     // #198 B12: the voluntary dash in flight (ResolveDashCompletions arms DashComplete empowers when it completes).
     TOptional<FLDCombatVoluntaryDash> VoluntaryDash;
     // Card state of this life (LDCombatCards.cpp): the watched knockback, per-release budgets, K04's marks, A12's focus

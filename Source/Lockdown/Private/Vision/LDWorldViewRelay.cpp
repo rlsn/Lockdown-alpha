@@ -7,6 +7,7 @@
 #include "World/LDRecoveryOrbMarker.h"
 #include "Art/LDArtSubsystem.h"
 #include "Art/LDArtCatalog.h"
+#include "Art/LDLocalArt.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Character/LDImpactFx.h"
 #include "NiagaraComponent.h"
@@ -889,7 +890,7 @@ void ALDObservedGroundProxy::ShowRimFlames()
             }
             Left -= Span;
         }
-        RimFlames[Index] = Impacts->ShowFireRim(*RootComponent, RimFlames[Index], GetActorTransform().TransformPosition(Local));
+        RimFlames[Index] = Impacts->ShowFireRim(*RootComponent, RimFlames[Index], GetActorTransform().TransformPosition(Local), Shown.RadiusCm);
     }
 }
 
@@ -1234,6 +1235,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     ShownLength=Effect.LengthCm;bShownOwn=Effect.bOwn;ShownElements=Effect.Elements;
     ShownCreation=Effect.Creation;
     bShownReturning=(Effect.FlightVisual & LDObservation::ReturningSkillFlight)!=0;
+    bShownBasicBall=(Effect.FlightVisual & LDObservation::BasicFlight)!=0;
     ShownColor=Color;
     ShownHeading=FRotator(0,float(Effect.Heading)/65536.f*360.f,0);
     // The prop parts painted below (and by LayLine, LayStrings) take their inks afresh; the instances themselves are kept.
@@ -1369,6 +1371,19 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         Chalk->SetRelativeLocation(FVector::ZeroVector);
         Chalk->SetRelativeRotation(FRotator::ZeroRotator);
         Chalk->SetRelativeScale3D(FVector::OneVector);
+    }
+    // 2026-12-20 playtest: a basic attack's flight is the basketball (24 cm, its own materials) with the flight's trail; a
+    // checkout without the local store keeps the thrown chalk above.
+    if (bFlight && (Effect.FlightVisual & LDObservation::BasicFlight)!=0)
+    {
+        if (UStaticMesh* Ball=LDLocalArt::LoadMesh(LDLocalArt::BasketballMesh,TEXT("the basic attack's flight (thrown chalk)")))
+        {
+            Chalk->SetStaticMesh(Ball);
+            Chalk->EmptyOverrideMaterials();
+            Chalk->SetRelativeLocation(FVector::ZeroVector);
+            Chalk->SetRelativeRotation(FRotator::ZeroRotator);
+            Chalk->SetRelativeScale3D(FVector(1.15));
+        }
     }
     Shape->ClearInstances();
     Skirt->ClearInstances();
@@ -1939,7 +1954,8 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         || ShownInnerRadius!=Projectile.InnerRadiusCm || ShownAngle!=Projectile.AngleDegrees
         || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn || ShownElements!=Projectile.Elements
         || ShownCreation!=Projectile.Creation
-        || bShownReturning!=((Projectile.FlightVisual & LDObservation::ReturningSkillFlight)!=0)) { ApplyLook(Projectile); }
+        || bShownReturning!=((Projectile.FlightVisual & LDObservation::ReturningSkillFlight)!=0)
+        || bShownBasicBall!=((Projectile.FlightVisual & LDObservation::BasicFlight)!=0)) { ApplyLook(Projectile); }
     if ((bAppear || bWasAreaWarning) && !bAreaWarning) { PlayBurst(false); }
     // A tape or link line being laid: it unrolls along its length with a snap of tape and a puff at each end.
     if (bAppear && Projectile.Look==ELDObservedProjectileLook::CordonTape && !LDMechanicFeel::Legacy())

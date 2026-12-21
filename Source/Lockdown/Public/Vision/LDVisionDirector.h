@@ -343,6 +343,20 @@ namespace LDObservation
 
 // Per-observer authorization bookkeeping. It owns opaque handles, epochs, revisions, ObservedDeath
 // facts and the single current navigation pin; HP, life and body truth stay with their core owners.
+// 死亡保留视野 (2026-12-20 playtest): a contender who just died keeps seeing from the spot it fell on for Seconds (3 s): the
+// server goes on sampling its sight there as if it still stood, then its view resets as before. Only the life that died holds
+// it; a new life (respawn) or a later death needs its own living sample first.
+struct LOCKDOWN_API FLDDeathSight
+{
+    static constexpr double Seconds = 3.;
+    uint32 Life = 0;
+    FVector FootCm = FVector::ZeroVector;
+    double DiedAt = -1.;
+    bool bHasAlive = false;
+    // Feeds one sample. True while the fallen life still sees from FootCm.
+    bool Observe(bool bAlive, uint32 InLife, const FVector& InFootCm, double Now);
+};
+
 class LOCKDOWN_API FLDObserverLedger
 {
 public:
@@ -486,6 +500,8 @@ private:
         TMap<FGuid, FSeen> LastSeen;
         uint8 EmptyCampSegment = MAX_uint8;
         TSet<FName> WitnessedEmptyCamps;
+        // 死亡保留视野: the last living foot and the death's grace (FLDDeathSight).
+        FLDDeathSight DeathSight;
         // PERF-13 measurement only: the coverage bytes each sent frame carried, and what the change against the
         // previously sent bitmap would have taken instead.
         TArray<uint8> LastSentBits;

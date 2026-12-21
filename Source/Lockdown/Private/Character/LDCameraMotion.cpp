@@ -137,3 +137,27 @@ float LDCameraMotion::EntryArmFactor(double AgeSeconds)
     // The picture EntryZoom larger at the start: the arm that much shorter.
     return FMath::Lerp(1.f / EntryZoom, 1.f, 1.f - U * U * U);
 }
+
+FVector LDCameraMotion::FFollow::Step(const FVector& TargetCm, float DeltaSeconds)
+{
+    const float Delta = FMath::IsFinite(DeltaSeconds) ? FMath::Clamp(DeltaSeconds, 0.f, .25f) : 0.f;
+    if (!bHasTarget || TargetCm.ContainsNaN())
+    {
+        LagCm = FVector::ZeroVector;
+        bHasTarget = !TargetCm.ContainsNaN();
+        LastTargetCm = TargetCm;
+        return TargetCm;
+    }
+    const FVector Moved = TargetCm - LastTargetCm;
+    LastTargetCm = TargetCm;
+    if (Moved.SizeSquared() > FMath::Square(double(FollowSnapCm))) { LagCm = FVector::ZeroVector; return TargetCm; }
+    // The part of this frame's move beyond the free pace stays behind; the vertical follows the floor at once.
+    const FVector Planar(Moved.X, Moved.Y, 0.);
+    const FVector Free = Planar.GetClampedToMaxSize(double(FollowFreeSpeedCm) * Delta);
+    LagCm -= Planar - Free;
+    LagCm.Z = 0.;
+    LagCm *= double(FMath::Pow(.5f, Delta / FollowHalfLifeSeconds));
+    LagCm = LagCm.GetClampedToMaxSize(FollowMaxLagCm);
+    if (LagCm.SizeSquared() < 1.) { LagCm = FVector::ZeroVector; }
+    return TargetCm + LagCm;
+}

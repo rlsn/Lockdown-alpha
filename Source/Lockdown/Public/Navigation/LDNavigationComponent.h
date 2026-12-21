@@ -502,6 +502,8 @@ private:
     int32 PointIndex=0;
     FVector ActiveGoal=FVector::ZeroVector;
     FVector CameraCentre=FVector::ZeroVector;
+    // 追镜: the followed camera's lag behind a blink or dash (LDCameraMotion::FFollow).
+    LDCameraMotion::FFollow CameraFollow;
     // Local presentation around that centre (LDCameraMotion): the delivery's step back, the memory of what was seen and the
     // glide after the own death. The glide only offsets the shown centre, so stopping or ending it leaves CameraCentre.
     float DeliveryProgress=0.f;

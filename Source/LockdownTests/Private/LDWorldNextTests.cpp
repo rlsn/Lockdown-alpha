@@ -41,6 +41,38 @@ bool FLDWorldNextCameraTest::RunTest(const FString&)
     TestTrue(TEXT("Reading pulls out one step"), FMath::IsNearlyEqual(DeliveryFactor(Step), DeliveryArmFactor, .0001f));
     for (int32 Frame = 0; Frame < 60; ++Frame) { Step = AdvanceDelivery(Step, false, 1.f / 60.f); }
     TestEqual(TEXT("And comes back exactly"), DeliveryFactor(Step), 1.f);
+
+    // 追镜: walking (even at the speed cap) is followed exactly; a blink is caught up with, not jumped to; a respawn snaps.
+    FFollow Follow;
+    FVector Body(0, 0, 100);
+    TestTrue(TEXT("The first frame stands on the body"), Follow.Step(Body, 1.f / 60.f).Equals(Body));
+    bool bWalkExact = true;
+    for (int32 Frame = 0; Frame < 60; ++Frame)
+    {
+        Body.X += 540. / 60.;
+        bWalkExact &= Follow.Step(Body, 1.f / 60.f).Equals(Body, .01);
+    }
+    TestTrue(TEXT("Walking at the speed cap is followed without lag"), bWalkExact);
+    const FVector Before = Body;
+    Body.Y += 600.;
+    const FVector Caught = Follow.Step(Body, 1.f / 60.f);
+    TestTrue(TEXT("A blink leaves the camera most of the way behind on its frame"), FVector::Dist2D(Caught, Before) < 120.);
+    float Seconds = 1.f / 60.f;
+    double Gap = FVector::Dist2D(Caught, Body);
+    bool bCloser = true;
+    while (Seconds < .3f)
+    {
+        const double Next = FVector::Dist2D(Follow.Step(Body, 1.f / 60.f), Body);
+        bCloser &= Next < Gap || Next == 0.;
+        Gap = Next;
+        Seconds += 1.f / 60.f;
+    }
+    TestTrue(TEXT("The camera closes in every frame"), bCloser);
+    TestTrue(TEXT("Most of the gap is gone after .3 s"), Gap < 600. * .2);
+    for (int32 Frame = 0; Frame < 60; ++Frame) { Follow.Step(Body, 1.f / 60.f); }
+    TestTrue(TEXT("And it arrives"), Follow.Step(Body, 1.f / 60.f).Equals(Body, .01));
+    Body.X += FollowSnapCm + 1.;
+    TestTrue(TEXT("A respawn across the map snaps"), Follow.Step(Body, 1.f / 60.f).Equals(Body, .01));
     return true;
 }
 

@@ -76,6 +76,25 @@ namespace LDCameraMotion
         void Stop() { StartedAt = -1.; }
     };
 
+    // 追镜 (2026-12-20 playtest): a blink or dash used to throw the followed camera to the new place in one frame. The camera
+    // now follows the body exactly at walking pace (any speed up to FollowFreeSpeedCm, above STAT.MoveSpeed.Max 540) and
+    // only the jump beyond that pace is left behind as a lag that it catches up with (exponential, FollowHalfLifeSeconds).
+    // A move farther than FollowSnapCm in one frame (respawn, a new body) snaps. Presentation only: sight is the server's.
+    inline constexpr float FollowFreeSpeedCm = 700.f;
+    inline constexpr float FollowHalfLifeSeconds = .1f;
+    inline constexpr float FollowMaxLagCm = 1600.f;
+    inline constexpr float FollowSnapCm = 4000.f;
+    struct LOCKDOWN_API FFollow
+    {
+        // Where the camera stands minus where the body is shown.
+        FVector LagCm = FVector::ZeroVector;
+        FVector LastTargetCm = FVector::ZeroVector;
+        bool bHasTarget = false;
+        void Reset() { LagCm = FVector::ZeroVector; bHasTarget = false; }
+        // One frame: the followed centre for the body shown at TargetCm.
+        FVector Step(const FVector& TargetCm, float DeltaSeconds);
+    };
+
     // 进场片花 (HUD motion batch 3, bold): as the bumper opens on the field the picture settles from EntryZoom closer over
     // EntrySeconds (ease-out cubic); exactly 1 outside it.
     inline constexpr double EntrySeconds = LDMotionTokens::Moment;

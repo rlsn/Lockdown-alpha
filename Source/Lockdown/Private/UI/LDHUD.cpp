@@ -3094,6 +3094,8 @@ void ULDHUD::RebuildReadModelSections(ALDPlayerController& PlayerController,cons
             {
                 UGameInstance* Instance=GetGameInstance();
                 if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(ELDAudioCue::SelfKill,1.f,LDHudNext::StreakPitch(Streak));}
+                // 死亡音效: the own kill lands with a crunch under its own sound.
+                LDAudioFeel::OwnKill(*this);
             }
             if(PendingKillSeats.Num()<PersonalLaneRows)
             {

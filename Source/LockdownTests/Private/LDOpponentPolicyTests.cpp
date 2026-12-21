@@ -1856,8 +1856,16 @@ bool RunInnateDash(FAutomationTestBase& Test)
     bool bGood = Expect(Test, TEXT("A rival within half a dash of attack range is attacked, not dashed at"), Near, EMode::Engage,
         EBody::AttackUnit);
     Frame.Units[0].FootCm = FVector(Attack + .75 * Reach, 0, 0);
+    // 冲刺预留: a healthy rival is walked after, the dash kept for his telegraphs; one within a kill is dashed at.
+    {
+        FLDOpponentPolicyState Kept = Chase;
+        const auto Healthy = LDOpponentPolicy::Decide(Frame, C, Kept);
+        bGood &= Test.TestTrue(TEXT("A fleeing healthy rival one dash away keeps the dash for dodging"),
+            Healthy.Mode == EMode::Engage && !IsDash(Healthy));
+    }
+    Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2.Get(Frame.Self.MaxHpP2) * LDOpponentPolicy::DashChaseExecuteBp / 10000;
     const auto Fleeing = LDOpponentPolicy::Decide(Frame, C, Chase);
-    bGood &= Test.TestTrue(TEXT("A fleeing engaged rival one dash away is closed with the dash toward it"),
+    bGood &= Test.TestTrue(TEXT("A fleeing engaged rival within a kill and one dash away is closed with the dash toward it"),
         Fleeing.Mode == EMode::Engage && IsDash(Fleeing) && Fleeing.Body.Direction.Equals(FVector(1, 0, 0), 1.e-4));
     auto Cooling = Frame;
     Cooling.Self.Sources[0].bReady = false;
@@ -1901,6 +1909,237 @@ bool RunInnateDash(FAutomationTestBase& Test)
     FLDOpponentPolicyState Calm;
     bGood &= Test.TestFalse(TEXT("A turf trip that walking still makes keeps the dash"),
         IsDash(LDOpponentPolicy::Decide(Frame, C, Calm)));
+    return bGood;
+}
+
+// OPPONENT_AI.md「威胁档案」「恢复中清野」「残血收尾」「回头拼」「终局重整」: the strategy keeps what the own body saw a rival do
+// to it, farms the climb back from the retreat line, finishes a nearly cleared camp, turns on a beaten pursuer in reach and
+// does not walk into a turf held by a rival it would lose to alone.
+bool RunHumanLikeTactics(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(Test, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    using EBody = ELDOpponentBodyKind;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(Test, C, Base)) { return false; }
+    const double Attack = double(Base.Self.Attributes.AttackRangeCm.Numerator) / double(Base.Self.Attributes.AttackRangeCm.Denominator);
+
+    // Pure parts: equal kill times are an even fight; the dossier blends the seen rate with the mirror prior.
+    bool bGood = Test.TestEqual(TEXT("Equal kill times are an even fight"), LDOpponentPolicy::DuelWinChance(1000., 1000.), .5);
+    bGood &= Test.TestEqual(TEXT("An unknown kill time is no fight"), LDOpponentPolicy::DuelWinChance(0., 1000.), 0.);
+    {
+        FLDOpponentPolicyState State;
+        bGood &= Test.TestEqual(TEXT("An unseen rival reads as the prior"), LDOpponentPolicy::RivalDamagePerMs(State, FGuid(0xE0, 0, 0, 2), 3.), 3.);
+        auto Frame = Base;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Attack, 0)};
+        LDOpponentPolicy::ObserveThreats(Frame, State, 2. * Attack, C.Get().Boss.Id);
+        Frame.Public.NowMs += 250;
+        Frame.Self.HpP2 -= 10000;
+        LDOpponentPolicy::ObserveThreats(Frame, State, 2. * Attack, C.Get().Boss.Id);
+        const FLDOpponentDossier* Row = State.Dossiers.FindByPredicate([](const FLDOpponentDossier& Each)
+            { return Each.Contender == FGuid(0xE0, 0, 0, 2); });
+        bGood &= Test.TestTrue(TEXT("A drop with only one rival near is his"), Row && Row->DamageP2 == 10000. && Row->ExposureMs == 250.);
+        bGood &= Test.TestEqual(TEXT("His rate blends the seen damage with the prior's weight"),
+            LDOpponentPolicy::RivalDamagePerMs(State, FGuid(0xE0, 0, 0, 2), 0.), 10000. / (250. + LDOpponentPolicy::ThreatPriorWeightMs));
+        Frame.Units.Add(Unit(1, ELDOpponentUnitKind::CampMember, 0, Attack, TEXT("monster_scavenger")));
+        Frame.Public.NowMs += 250;
+        Frame.Self.HpP2 -= 10000;
+        LDOpponentPolicy::ObserveThreats(Frame, State, 2. * Attack, C.Get().Boss.Id);
+        bGood &= Test.TestTrue(TEXT("A drop with a camp member near is nobody's"), Row && Row->DamageP2 == 10000.);
+    }
+
+    // 威胁档案: an even rival on the bars is engaged, but not after he has been seen to tear the own body apart.
+    {
+        auto Frame = Base;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+        FLDOpponentPolicyState Fresh;
+        bGood &= Test.TestTrue(TEXT("An unknown rival in reach is engaged"), LDOpponentPolicy::Decide(Frame, C, Fresh).Mode == EMode::Engage);
+        FLDOpponentPolicyState Burnt;
+        Burnt.Generation = Frame.Generation;
+        Burnt.Life = Frame.Self.Life;
+        FLDOpponentDossier& Row = Burnt.Dossiers.AddDefaulted_GetRef();
+        Row.Contender = Frame.Units[0].ContenderId;
+        Row.DamageP2 = double(Frame.Self.MaxHpP2) * 4.;
+        Row.ExposureMs = 2000.;
+        const auto Avoid = LDOpponentPolicy::Decide(Frame, C, Burnt);
+        bGood &= Test.TestTrue(TEXT("A rival seen to kill the own body in half a second is stepped away from"),
+            Avoid.Mode == EMode::Disengage && Avoid.Reason == ELDOpponentReason::AvoidStronger);
+    }
+
+    // 同场对照: a legacy seat plays as before the dossier and opens on the same rival.
+    {
+        auto Frame = Base;
+        Frame.Self.TacticsOff = LDOpponentTactic::All;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+        FLDOpponentPolicyState Burnt;
+        Burnt.Generation = Frame.Generation;
+        Burnt.Life = Frame.Self.Life;
+        FLDOpponentDossier& Row = Burnt.Dossiers.AddDefaulted_GetRef();
+        Row.Contender = Frame.Units[0].ContenderId;
+        Row.DamageP2 = double(Frame.Self.MaxHpP2) * 4.;
+        Row.ExposureMs = 2000.;
+        bGood &= Test.TestTrue(TEXT("A legacy seat engages the rival whatever the dossier says"),
+            LDOpponentPolicy::Decide(Frame, C, Burnt).Mode == EMode::Engage);
+    }
+
+    // 集火: of two rivals in reach, the nearly dead one is hit, even standing farther.
+    {
+        auto Frame = Base;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Attack * .4, 0), Unit(3, ELDOpponentUnitKind::Contender, 0, Attack * .9)};
+        Frame.Units[0].HpP2 = Frame.Self.HpP2 / 2;
+        Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2;
+        Frame.Units[1].HpP2 = Frame.Self.HpP2 / 10;
+        Frame.Units[1].MaxHpP2 = Frame.Self.MaxHpP2;
+        FLDOpponentPolicyState State;
+        const auto Focus = LDOpponentPolicy::Decide(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("The rival nearest a kill is the one fought"), Focus.Mode == EMode::Engage
+            && State.TargetHandle == Frame.Units[1].Handle);
+    }
+
+    // 顺手输出: walking in to the turf past a rival in reach, the ready Q goes at him; a legacy seat only walks.
+    {
+        auto Frame = Base;
+        FinalFrame(Frame);
+        Frame.Self.FootCm = Frame.Public.TurfCentreCm + FVector(0, Frame.Public.TurfRadiusCm + 600, 0);
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Frame.Self.FootCm.X + 150, Frame.Self.FootCm.Y)};
+        FLDOpponentSource Bolt;
+        Bolt.Slot = ELDOpponentSourceSlot::Q;
+        Bolt.DefinitionId = Frame.Self.Actives[0].DefinitionId;
+        Bolt.bReady = true;
+        Bolt.RangeCm = 420;
+        Frame.Self.Sources = {Bolt};
+        FLDOpponentPolicyState State;
+        const auto Poke = LDOpponentPolicy::Decide(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("A rival in reach on the walk in takes the ready Q"), Poke.Body.Kind == EBody::Activate
+            && Poke.Body.Source == ELDOpponentSourceSlot::Q);
+        Frame.Self.TacticsOff = LDOpponentTactic::Poke;
+        FLDOpponentPolicyState Off;
+        bGood &= Test.TestTrue(TEXT("Without it the walk goes on"), LDOpponentPolicy::Decide(Frame, C, Off).Body.Kind != EBody::Activate);
+    }
+
+    // 走位优先: a warning the body can walk out of in time is walked out of, the ready dash kept.
+    {
+        auto Frame = Base;
+        WithoutCamps(Frame);
+        FLDOpponentSource Dash;
+        Dash.Slot = ELDOpponentSourceSlot::Dash;
+        Dash.DefinitionId = TEXT("innate_dash");
+        Dash.bReady = true;
+        Dash.RangeCm = 450;
+        Frame.Self.Sources.Add(Dash);
+        FLDOpponentWarning Disc;
+        Disc.Handle = FGuid(0xF4, 0, 0, 7);
+        Disc.CentreCm = FVector(-20, 0, 0);
+        Disc.RadiusCm = 120;
+        Disc.RemainingMs = 3000;
+        Frame.Warnings = {Disc};
+        FLDOpponentPolicyState State;
+        const TOptional<FLDOpponentBodyIntent> Dodge = LDOpponentPolicy::DodgeWarning(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("A warning with time to walk out is walked out of"), Dodge.IsSet() && Dodge->Kind == EBody::MoveGround
+            && FVector::Dist2D(Dodge->Point, Disc.CentreCm) > Disc.RadiusCm);
+        Frame.Warnings[0].RemainingMs = 100;
+        FLDOpponentPolicyState Late;
+        const TOptional<FLDOpponentBodyIntent> Dashed = LDOpponentPolicy::DodgeWarning(Frame, C, Late);
+        bGood &= Test.TestTrue(TEXT("One about to land is dashed out of"), Dashed.IsSet() && Dashed->Kind == EBody::Activate
+            && Dashed->Source == ELDOpponentSourceSlot::Dash);
+    }
+
+    // 回头拼: a recovering body with a nearly dead pursuer in attack range turns on him.
+    {
+        auto Frame = Base;
+        Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Attack - 10, 0)};
+        Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2.GetValue() / 20;
+        FLDOpponentPolicyState State;
+        bGood &= Test.TestTrue(TEXT("A beaten pursuer in reach is fought, not run from"),
+            LDOpponentPolicy::Decide(Frame, C, State).Mode == EMode::Engage);
+        Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2;
+        FLDOpponentPolicyState Healthy;
+        bGood &= Test.TestTrue(TEXT("A healthy pursuer in reach is still run from"),
+            LDOpponentPolicy::Decide(Frame, C, Healthy).Mode == EMode::Disengage);
+    }
+
+    // 恢复中清野: between the retreat and resume lines, with nothing hostile in sight, the body farms instead of standing still.
+    {
+        auto Frame = Base;
+        Frame.Self.HpP2 = Frame.Self.MaxHpP2 * (C.Get().Parameters.AI.ResumeFarmHPBp - 100) / 10000;
+        FLDOpponentPolicyState State;
+        State.Generation = Frame.Generation;
+        State.Life = Frame.Self.Life;
+        State.bRecovering = true;
+        const auto Farm = LDOpponentPolicy::Decide(Frame, C, State);
+        bGood &= Expect(Test, TEXT("A recovering body with nothing hostile in sight farms the low camp"), Farm, EMode::Farm,
+            EBody::MoveGround, TEXT("l1"));
+        Frame.Order.Kind = ELDOpponentOrderKind::MoveGround;
+        Frame.Order.Status = ELDOpponentOrderStatus::Active;
+        Frame.Order.POI = TEXT("l1");
+        Frame.Self.FootCm = FVector(1900, 100, 0);
+        Frame.Units = {Unit(1, ELDOpponentUnitKind::CampMember, 2000, 100, TEXT("monster_scavenger"))};
+        const auto Fight = LDOpponentPolicy::Decide(Frame, C, State);
+        bGood &= Test.TestTrue(TEXT("The camp it chose is fought, not fled as a threat"), Fight.Mode == EMode::Farm);
+        Frame.Order.Status = ELDOpponentOrderStatus::None;
+        State.VisitEngagedAtMs = Frame.Public.NowMs;
+        bGood &= Test.TestTrue(TEXT("Its engaged camp's members are no threat to the recovery farm"),
+            LDOpponentPolicy::Decide(Frame, C, State).Mode == EMode::Farm);
+        Frame.Units.Add(Unit(2, ELDOpponentUnitKind::Contender, 2600, 100));
+        bGood &= Test.TestTrue(TEXT("A rival in sight ends the recovery farm"),
+            LDOpponentPolicy::Decide(Frame, C, State).Mode == EMode::Disengage);
+    }
+
+    // 残血收尾: falling under the retreat line with the camp's last member nearly down finishes it while nothing hostile is seen.
+    {
+        auto Frame = Base;
+        Frame.Self.FootCm = FVector(1900, 100, 0);
+        Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
+        Frame.Units = {Unit(1, ELDOpponentUnitKind::CampMember, 2000, 100, TEXT("monster_scavenger"))};
+        Frame.Units[0].HpP2 = Frame.Units[0].MaxHpP2.GetValue() / 10;
+        FLDOpponentPolicyState State;
+        State.Generation = Frame.Generation;
+        State.Life = Frame.Self.Life;
+        State.VisitPOI = TEXT("l1");
+        State.VisitEngagedAtMs = Frame.Public.NowMs - 1000;
+        State.TargetHandle = Frame.Units[0].Handle;
+        State.TargetEpoch = Frame.Units[0].Epoch;
+        FLDOpponentPolicyState Seen = State;
+        bGood &= Test.TestTrue(TEXT("The last member nearly down is finished"), LDOpponentPolicy::Decide(Frame, C, State).Mode == EMode::Farm);
+        Frame.Units.Add(Unit(2, ELDOpponentUnitKind::Contender, 2600, 100));
+        bGood &= Test.TestTrue(TEXT("With a rival in sight the body retreats as before"),
+            LDOpponentPolicy::Decide(Frame, C, Seen).Mode == EMode::Disengage);
+    }
+
+    // 终局重整: outside the turf, a rival inside it who would win alone is waited out at the edge until a third body takes him
+    // on or the wait runs out.
+    {
+        auto Frame = Base;
+        FinalFrame(Frame);
+        const FVector Centre = Frame.Public.TurfCentreCm;
+        const double Radius = Frame.Public.TurfRadiusCm;
+        Frame.Self.FootCm = Centre + FVector(0, Radius + 900, 0);
+        FLDOpponentUnit Holder = Unit(2, ELDOpponentUnitKind::Contender, Centre.X, Centre.Y);
+        Holder.MaxHpP2 = Frame.Self.MaxHpP2 * 3;
+        Holder.HpP2 = Holder.MaxHpP2;
+        Frame.Units = {Holder};
+        FLDOpponentPolicyState State;
+        const auto Hold = LDOpponentPolicy::Decide(Frame, C, State);
+        const bool bOutside = Hold.Body.Kind == EBody::MoveGround && FVector::Dist2D(Hold.Body.Point, Centre) > Radius;
+        bGood &= Test.TestTrue(TEXT("A turf held by a rival who wins alone is waited out beyond its edge"),
+            Hold.Mode == EMode::Contest && bOutside);
+        auto Brawl = Frame;
+        Brawl.Units.Add(Unit(3, ELDOpponentUnitKind::Contender, Centre.X + 100, Centre.Y));
+        FLDOpponentPolicyState Join;
+        const auto Joined = LDOpponentPolicy::Decide(Brawl, C, Join);
+        bGood &= Test.TestTrue(TEXT("Once a third body takes him on the turf is walked into"),
+            Joined.Body.Kind == EBody::MoveGround && FVector::Dist2D(Joined.Body.Point, Centre) < Radius);
+        FLDOpponentPolicyState Waited;
+        Waited.Generation = Frame.Generation;
+        Waited.Life = Frame.Self.Life;
+        Waited.FinalHoldSinceMs = Frame.Public.NowMs - LDOpponentPolicy::FinalHoldMaxMs - 1;
+        const auto Late = LDOpponentPolicy::Decide(Frame, C, Waited);
+        bGood &= Test.TestTrue(TEXT("A healthy body that waited its longest goes in"),
+            Late.Body.Kind == EBody::MoveGround && FVector::Dist2D(Late.Body.Point, Centre) < Radius);
+    }
     return bGood;
 }
 
@@ -2773,6 +3012,14 @@ bool FLDDemoOpponentInnateDashTest::RunTest(const FString& Parameters)
     return LDOpponentPolicyTests::RunInnateDash(*this);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentHumanLikeTacticsTest, "Lockdown.Rules.DemoOpponentPolicy.HumanLikeTactics",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentHumanLikeTacticsTest::RunTest(const FString& Parameters)
+{
+    return LDOpponentPolicyTests::RunHumanLikeTactics(*this);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCampCostTest, "Lockdown.Rules.DemoOpponentPolicy.CampCost",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3533,8 +3780,14 @@ bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
         Decision.Body.Kind == EBody::Activate && Decision.Body.Source == StunSlot && Decision.Body.Handle == Stun.Units[0].Handle,
         EReason::ContestCapture);
     Stun.Public.Sprays.Reset();
+    // 顺手输出 (OPPONENT_AI.md): a rival without a spray in a ready skill's reach takes it on the way in; the walk is not turned
+    // into a chase, and without the tactic the body only walks in.
     Decision = Decide(Stun);
-    bGood &= Says(TEXT("A rival without a spray is not fought on the way in"), Decision, WalksTo(Decision, Turf), EReason::ContestCapture);
+    bGood &= Says(TEXT("A rival without a spray in reach takes the ready skill on the way in"), Decision,
+        Decision.Body.Kind == EBody::Activate && Decision.Body.Source == StunSlot, EReason::ContestCapture);
+    Stun.Self.TacticsOff = LDOpponentTactic::Poke;
+    Decision = Decide(Stun);
+    bGood &= Says(TEXT("Without it a rival without a spray is not fought on the way in"), Decision, WalksTo(Decision, Turf), EReason::ContestCapture);
     return bGood;
 }
 
@@ -4019,7 +4272,7 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         LDCombatSourceRules::BrainsAPPerPointP2(C.Get()), 7500);
     bGood &= TestTrue(TEXT("The AI evaluates the grown blank plus the separately grown card"),
         LDOpponentPolicy::EffectiveActive(MaxLevel, MaxLevel.Actives[0], C, Locked, LookupError)
-        && !Locked.Values.Effects.IsEmpty() && BlazeTermP2 > 0 && Locked.Values.Effects[0].BaseP2 == 30562 + 7050 + BlazeTermP2
+        && !Locked.Values.Effects.IsEmpty() && BlazeTermP2 > 0 && Locked.Values.Effects[0].BaseP2 == 30562 + 9750 + BlazeTermP2
         && Locked.Values.Effects[0].APRatioBp == 10500 - 7500);
     return bGood;
 }

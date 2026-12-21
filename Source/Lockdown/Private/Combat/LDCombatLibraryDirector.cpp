@@ -927,7 +927,9 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
             if (Mode && !Mode->RebaseBodyMotion({Body.Victim,Body.Identity},NowMs,ELDCommitPhase::Effects,Error)) { return false; }
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_PIERCE t=%lld body=%s through=%s left=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 *LDLog::Id(Other->Victim.EntityId),Push.KnockbackPierce-1);
-            return HandOn(Actor,Body,Way,FMath::Max(LeftCm-Gap,0.),Push.KnockbackRebounds,Push.KnockbackPierce-1);
+            // The pierce's own gap may spend what was left: the body stops just past the one it went through.
+            if (LeftCm-Gap<=1.) { return true; }
+            return HandOn(Actor,Body,Way,LeftCm-Gap,Push.KnockbackRebounds,Push.KnockbackPierce-1);
         }
         CrashBoth();
         // push_transfer: what is left of the push goes on through the body run into (each body takes one release's push once);

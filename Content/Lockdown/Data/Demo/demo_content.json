@@ -13,11 +13,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 10000,
+            "bp": 18000,
             "unit": "ratio"
           },
           "base": {
-            "p2": 10000,
+            "p2": 18000,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -94,11 +94,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 9000,
+            "bp": 16200,
             "unit": "ratio"
           },
           "base": {
-            "p2": 8100,
+            "p2": 14580,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -156,11 +156,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 9000,
+            "bp": 16200,
             "unit": "ratio"
           },
           "base": {
-            "p2": 8100,
+            "p2": 14580,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -203,11 +203,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 7500,
+            "bp": 13500,
             "unit": "ratio"
           },
           "base": {
-            "p2": 7500,
+            "p2": 13500,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -497,11 +497,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 10000,
+            "bp": 13000,
             "unit": "ratio"
           },
           "base": {
-            "p2": 10000,
+            "p2": 13000,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -578,11 +578,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 9000,
+            "bp": 11700,
             "unit": "ratio"
           },
           "base": {
-            "p2": 8100,
+            "p2": 10530,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -640,11 +640,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 9000,
+            "bp": 11700,
             "unit": "ratio"
           },
           "base": {
-            "p2": 8100,
+            "p2": 10530,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -687,11 +687,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 7500,
+            "bp": 9750,
             "unit": "ratio"
           },
           "base": {
-            "p2": 7500,
+            "p2": 9750,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -764,7 +764,7 @@
       "unit": "cm"
     },
     "hp": {
-      "p2": 550000,
+      "p2": 1100000,
       "unit": "hp"
     },
     "id": "monster_dean",
@@ -792,7 +792,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 12600,
+          "p2": 18900,
           "unit": "points"
         },
         "attack_interval_ms": 1667,
@@ -1098,7 +1098,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 12600,
+          "p2": 18900,
           "unit": "points"
         },
         "attack_interval_ms": 1667,
@@ -1251,7 +1251,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 12600,
+          "p2": 18900,
           "unit": "points"
         },
         "attack_interval_ms": 1667,
@@ -1863,7 +1863,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 18200,
+          "p2": 27300,
           "unit": "points"
         },
         "attack_interval_ms": 1819,
@@ -2169,7 +2169,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 18200,
+          "p2": 27300,
           "unit": "points"
         },
         "attack_interval_ms": 1819,
@@ -2934,7 +2934,7 @@
           "unit": "points"
         },
         "attack": {
-          "p2": 18200,
+          "p2": 27300,
           "unit": "points"
         },
         "attack_interval_ms": 1819,
@@ -3845,7 +3845,7 @@
       "effects": [
         {
           "damage_ratio": {
-            "bp": 6000,
+            "bp": 5000,
             "unit": "ratio"
           },
           "delay": {
@@ -3984,7 +3984,7 @@
           "op": "skill_growth",
           "opcode": 209,
           "ratio": {
-            "bp": 300,
+            "bp": 75,
             "unit": "ratio"
           }
         },
@@ -4210,7 +4210,7 @@
       "effects": [
         {
           "max_hp_ratio": {
-            "bp": 450,
+            "bp": 250,
             "unit": "ratio"
           },
           "monster_ratio": {
@@ -4410,7 +4410,7 @@
             "unit": "ratio"
           },
           "hp_step": {
-            "p2": 40000,
+            "p2": 80000,
             "unit": "hp"
           },
           "knockback_cut": {
@@ -4422,11 +4422,11 @@
         },
         {
           "max_hp_ratio": {
-            "bp": 600,
+            "bp": 300,
             "unit": "ratio"
           },
           "monster_ratio": {
-            "bp": 1500,
+            "bp": 800,
             "unit": "ratio"
           },
           "op": "tonnage_crush",
@@ -5395,7 +5395,7 @@
             "unit": "points"
           },
           "max_hp_ratio": {
-            "bp": 900,
+            "bp": 500,
             "unit": "ratio"
           },
           "op": "damage",
@@ -5714,7 +5714,7 @@
           "op": "rapid_fire",
           "opcode": 342,
           "ratio": {
-            "bp": 4000,
+            "bp": 2500,
             "unit": "ratio"
           },
           "threshold": {
@@ -6014,7 +6014,7 @@
       "effects": [
         {
           "fresh_ratio": {
-            "bp": 8500,
+            "bp": 6000,
             "unit": "ratio"
           },
           "mark": {
@@ -7722,7 +7722,7 @@
             "ms": 2000,
             "unit": "ms"
           },
-          "max_stacks": 50,
+          "max_stacks": 15,
           "op": "chase_steal",
           "opcode": 337,
           "radius": {
@@ -9581,7 +9581,7 @@
     },
     {
       "description_key": "recipe_bloodletting.description",
-      "description_text": "这次付的血，在第一下命中时加倍变成伤害；你的血越少，这个技能打得越疼。",
+      "description_text": "这次付的血（有上限），在第一下命中时变成等量伤害；你的血越少，这个技能打得越疼。",
       "icon_id": "icon_recipe_bloodletting",
       "id": "recipe_bloodletting",
       "name_key": "recipe_bloodletting.name",
@@ -10578,7 +10578,7 @@
     "CARDS.OfferSize": 3,
     "CARDS.RerollWeightFade": 2,
     "CARDS.RerollsPerRest": 1,
-    "CARDS.SellPoints": 1,
+    "CARDS.SellPoints": 2,
     "CARDS.SkillScaleAgilityAttackSpeed": {
       "p2": 2400,
       "unit": "points"
@@ -10599,7 +10599,7 @@
       "bp": 2200,
       "unit": "ratio"
     },
-    "CARDS.SkipPoints": 1,
+    "CARDS.SkipPoints": 2,
     "CARDS.StanceCounterSlow": {
       "bp": 3000,
       "unit": "ratio"
@@ -10696,7 +10696,7 @@
       "unit": "points"
     },
     "COMBAT.BreachResistRatio": {
-      "bp": 1200,
+      "bp": 800,
       "unit": "ratio"
     },
     "COMBAT.BreachSec": {
@@ -12017,12 +12017,12 @@
       "bp": 2000,
       "unit": "ratio"
     },
-    "SHOP.CardPrice": 3,
+    "SHOP.CardPrice": 5,
     "SHOP.CardSlots": 4,
     "SHOP.RefreshPrice": 0,
     "SHOP.RefreshStep": 1,
     "SHOP.SkillPointMaxPerMatch": 2,
-    "SHOP.SkillPointPrice": 3,
+    "SHOP.SkillPointPrice": 5,
     "SHOP.VocabCardSlots": 2,
     "SHOP.VocabWeight": {
       "bp": 18000,
@@ -12037,11 +12037,11 @@
       "unit": "ms"
     },
     "SHOWDOWN.KillHealMaxHPRatio": {
-      "bp": 3500,
+      "bp": 2000,
       "unit": "ratio"
     },
     "SHOWDOWN.KillMomentum": {
-      "p2": 10000,
+      "p2": 4000,
       "unit": "momentum"
     },
     "SHOWDOWN.KillPoints": 2,
@@ -12119,7 +12119,7 @@
       "unit": "ratio"
     },
     "SKILL.GrowthPerLevel": {
-      "bp": 900,
+      "bp": 1500,
       "unit": "ratio"
     },
     "SKILL.KineticDamagePerStep": {
@@ -13184,7 +13184,7 @@
             "ms": 3000,
             "unit": "ms"
           },
-          "max_stacks": 50,
+          "max_stacks": 15,
           "op": "chase_steal",
           "opcode": 337,
           "radius": {
@@ -13193,11 +13193,11 @@
             "unit": "cm"
           },
           "ratio": {
-            "bp": 500,
+            "bp": 400,
             "unit": "ratio"
           },
           "resist_ratio": {
-            "bp": 200,
+            "bp": 150,
             "unit": "ratio"
           },
           "window": {
@@ -13237,7 +13237,7 @@
           "op": "hp_paid_damage",
           "opcode": 341,
           "ratio": {
-            "bp": 20000,
+            "bp": 10000,
             "unit": "ratio"
           }
         },
@@ -13275,7 +13275,7 @@
         },
         {
           "fresh_ratio": {
-            "bp": 8500,
+            "bp": 6000,
             "unit": "ratio"
           },
           "mark": {

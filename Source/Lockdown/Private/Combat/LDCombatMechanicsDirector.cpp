@@ -143,6 +143,9 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             Hit.KnockbackCm=Room;
         }
     }
+    // A push with no distance left (a derived push handed on with nothing to go, 2026-12-20 accelerated telemetry fault
+    // "A Demo dash needs ... a positive distance") moves nothing and opens no knockback window.
+    if (!FMath::IsFinite(Hit.KnockbackCm) || (Hit.KnockbackCm<=0. && Hit.KnockbackSlideCm<=0.)) { return true; }
     auto* Movement=Cast<ULDCharacterMovementComponent>(Target.GetCharacterMovement());
     if (!Movement) { Error=TEXT("Knockback requires the Demo character movement."); return false; }
     // 补一脚 (Review1-D): what the marked push had still to go along this push's heading, and what it would have left now
@@ -273,6 +276,9 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             PushCm=CarriedCm;
         }
     }
+    // Every scaling above can only shrink a positive push; one shrunk to nothing has already committed its window and moves
+    // nothing (the dash refuses a zero distance).
+    if (!(PushCm>0.)) { return true; }
     if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
     // The wave's first push that moved the carrier spent its cut.

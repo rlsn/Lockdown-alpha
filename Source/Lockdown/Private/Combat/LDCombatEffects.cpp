@@ -1536,6 +1536,23 @@ bool ALDCombatDirector::RefreshTemporary(FLDBodyCombatState& Body, ALDCharacter*
         if(S.LowHPThresholdBp>0 && Body.Resources.HpP2<=Body.Resources.MaxHpP2/10000*S.LowHPThresholdBp
             +Body.Resources.MaxHpP2%10000*S.LowHPThresholdBp/10000)
         {FLDDemoStatBonus Bonus;Bonus.Stat=ELDDemoBonusStat::AttackSpeedBonusRatio;Bonus.Amount=S.LowHPHasteBp;Terms.Bonuses.Add(Bonus);}
+        // 厨子狂暴: the Boss grows faster and harder hitting stage by stage as its health falls.
+        const uint8 Frenzy=Monster->Tier==ELDDemoCampTier::Boss ? LDMonsterRules::BossFrenzyStage(Body.Resources.HpP2,Body.Resources.MaxHpP2) : 0;
+        if(Frenzy>0)
+        {
+            const int32 At=int32(Frenzy)-1;
+            FLDDemoStatBonus Haste;Haste.Stat=ELDDemoBonusStat::AttackSpeedBonusRatio;Haste.Amount=LDMonsterRules::FrenzyAttackSpeedBp[At];Terms.Bonuses.Add(Haste);
+            FLDDemoStatBonus Stride;Stride.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;Stride.Amount=LDMonsterRules::FrenzyMoveSpeedBp[At];Terms.Bonuses.Add(Stride);
+            FLDDemoStatBonus Fury;Fury.Stat=ELDDemoBonusStat::ADBonusRatio;Fury.Amount=LDMonsterRules::FrenzyAttackBp[At];Terms.Bonuses.Add(Fury);
+        }
+        if(Frenzy!=Body.BossFrenzyStage)
+        {
+            UE_LOG(LogLDCombat,Log,TEXT("LD_BOSS_FRENZY t=%lld body=%s stage=%u hp=%lld/%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),Frenzy,
+                Body.Resources.HpP2,Body.Resources.MaxHpP2);
+            Body.BossFrenzyStage=Frenzy;
+            ++Body.StateRevision;
+            MarkViewChanged(Body.Victim.EntityId);
+        }
     }
     // Y15: every missing percent of HP adds its attack speed; A12: every focus stack adds its share (copies add).
     int64 CardHasteBp=0;

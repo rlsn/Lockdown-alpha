@@ -52,6 +52,12 @@ namespace LDBodyMotion
     // turn or a wall slide (LateralAccel in cm/s^2, positive to its right); presentation only. Zero when not dashing.
     constexpr float DashPitchDeg = 18.f, DashRollDeg = 14.f;
     LOCKDOWN_API FRotator DashLean(bool bDashing, float LateralAccel);
+    // 太空步 (2026-12-20 playtest): the only locomotion clip runs forward, so a body shown moving against its facing (a light
+    // skill winding up on the move keeps its release facing, a BlinkBack, a remote facing that arrives late) slid backwards.
+    // The shown facing of a moving body stays within MoveTwistDegrees of where it goes; presentation only (the capsule and its
+    // facing are the rules'). At or below MoveFacingFromCmPerSec, a knocked-back or rooted body, the facing is kept.
+    constexpr float MoveTwistDegrees = 70.f, MoveFacingFromCmPerSec = 60.f;
+    LOCKDOWN_API float MovingFacingYaw(float FacingYaw, const FVector& Velocity, bool bFreeToTurn);
     // S2: the two launch echoes of a dash, at DashEchoSeconds after the launch, each fading over DashEchoFadeSeconds. Given
     // the age since the launch and how many were already left, how many are due now (0..2).
     inline constexpr float DashEchoSeconds[2] = {.035f, .095f};

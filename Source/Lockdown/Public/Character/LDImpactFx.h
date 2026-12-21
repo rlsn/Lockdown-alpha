@@ -26,13 +26,19 @@ class UTexture2D;
 namespace LDImpactFx
 {
     // The most short effects (and pending impacts of one body) kept at once; the oldest decoration goes first.
-    constexpr int32 MaxBursts = 48;
+    // 同屏 dp (2026-12-20 playtest): the pool and its caps were cut from 48 (24/8/16) to keep the on-screen draw count down.
+    constexpr int32 MaxBursts = 40;
     // The warm-up plays its systems a few per frame within this game-thread budget (at least one a frame), so the frame the
     // world's effects finish loading never stalls on all of them at once.
     constexpr double WarmStepBudgetSeconds = .004;
+    // 空闲粒子尖峰 (2026-12-20 playtest: 300+ or 2000+ particles with nothing happening). The warm-up played every system for a
+    // whole second under the map, a dozen at once, right after load; their PSOs only need a few rendered frames. Each now plays
+    // WarmPlaySeconds and at most MaxWarming play together (a forced FinishLoadingNow ignores the cap).
+    constexpr float WarmPlaySeconds = .2f;
+    constexpr int32 MaxWarming = 4;
     // The short effects by kind, each under its own cap within MaxBursts: hits (and every untyped burst), releases, warnings.
     enum class EBudget : uint8 { Hit, Release, Telegraph, Count };
-    constexpr int32 BudgetCap[int32(EBudget::Count)] = {24, 8, 16};
+    constexpr int32 BudgetCap[int32(EBudget::Count)] = {20, 6, 14};
     // One live short effect as the budget sees it, oldest first: a kept one (a warning's danger edge) never goes.
     struct FBudgetEntry { EBudget Budget = EBudget::Hit; bool bOwn = false; bool bKept = false; };
     // The entry to remove so the entries of Budget (EBudget::Count: all of them) fit Cap: another body's oldest unkept one,
@@ -50,7 +56,7 @@ namespace LDImpactFx
     // the view; a trimmed interior pauses hidden until there is room again. Its danger edge (the observed ground proxy's
     // outline, skirt and rim jets) is drawn apart from this and always shows. A shown interior counts in the pool as a kept
     // entry of kind EBudget::Count: the short effects make room around it and never evict it.
-    constexpr int32 MaxGroundDecor = 12;
+    constexpr int32 MaxGroundDecor = 8;
     struct FGroundDecorCandidate { bool bOwn = false; double DistanceSq = 0.; };
     LOCKDOWN_API TArray<bool> GroundDecorShown(TConstArrayView<FGroundDecorCandidate> Candidates);
     // P3-C 火海压脚踝: a lasting fire floor's jet (NS_Fire_Jet_Trial, authored FireJetAuthoredCm tall) is scaled to burn no higher
@@ -62,10 +68,19 @@ namespace LDImpactFx
     constexpr float FireRimCm = 50.f;
     constexpr float FireRimSpacingCm = 320.f;
     constexpr int32 FireRimMin = 2;
-    constexpr int32 FireRimMax = 6;
+    constexpr int32 FireRimMax = 4;
     inline float FireAnkleScale() { return FireAnkleCm / FireJetAuthoredCm; }
     inline float FireRimScale() { return FireRimCm / FireJetAuthoredCm; }
     LOCKDOWN_API int32 FireRimFlames(float RimCm, float EffectScale);
+    // 火地面收进伤害范围 (PO 2026-12-20: the floor's flames read about five times its damage area). The jet's particles have
+    // absolute sizes and speeds, so its User.Spread (added by -run=LDFireJetSpread) scales them instead of the component: at 1
+    // its flames reach FireJetReachCm from the anchor. The centre jet reaches FireCoreFill of the floor's radius and each rim jet
+    // FireRimFill of it, never past the authored jet.
+    constexpr float FireJetReachCm = 270.f;
+    constexpr float FireCoreFill = .8f;
+    constexpr float FireRimFill = .3f;
+    LOCKDOWN_API float FireCoreSpread(float RadiusCm);
+    LOCKDOWN_API float FireRimSpread(float RadiusCm);
 
     // View culling: instant effects and the worn burn/rot loops are checked against the local camera's view grown by
     // ViewMarginCm on every side. An instant effect starting outside it is skipped; a worn loop outside it pauses hidden and
@@ -105,8 +120,23 @@ namespace LDImpactFx
     // A worn fluid instance is never reset while it runs: an ended, hidden, out-of-view or demoted one parks (paused and
     // hidden, its Grid3D data kept) on its body for reuse. At most FluidPoolCap instances of a kind live at once (the longest
     // parked goes first) and one parked for FluidParkedSeconds is released.
-    constexpr int32 FluidPoolCap = 8;
-    constexpr double FluidParkedSeconds = 20.;
+    // A parked grid still holds its particles (they counted in the idle spikes): 5 per kind (the own, the hero others and one
+    // more) for 8 s; was 8 for 20 s.
+    constexpr int32 FluidPoolCap = 5;
+    // 燃烧流体卡顿 (2026-12-20 measured on the Windows box: at 120 five bodies burning together hitched 0.2-1 s every 1-2 s;
+    // at 48 the p99 frame was about 7 ms): every worn burn grid starts at this resolution (never above the authored one).
+    constexpr int32 BurnFluidResolution = 48;
+    constexpr double FluidParkedSeconds = 8.;
+
+    // 特效灯光上限 (2026-12-20 playtest): at most MaxEffectLights effect systems light the scene at once. Only the effects' own
+    // lights and their rendering change: a system with a light renderer carries User.LDLightOn (added by -run=LDEffectLightGate,
+    // bound to its light renderers' enabled flag); every LightBudgetSeconds the lit ones are re-ranked, the own body's first, then
+    // the nearest to the view's focus, a lit one keeping its light against a newcomer less than HeroStickCm nearer.
+    constexpr int32 MaxEffectLights = 5;
+    constexpr double LightBudgetSeconds = .1;
+    inline constexpr const TCHAR* EffectLightParameter = TEXT("User.LDLightOn");
+    struct FLightCandidate { bool bOwn = false; bool bLit = false; double Distance = 0.; };
+    LOCKDOWN_API TArray<bool> EffectLightsShown(TConstArrayView<FLightCandidate> Candidates);
 
     // Reaction bursts (ULDImpactFxSubsystem::PlayReactionEvent): only a true duplicate merges, the same reaction's same part
     // within ReactionMergeCm and ReactionMergeSeconds of a live one (one full original effect shows). A safety cap far above a
@@ -276,9 +306,9 @@ public:
     // at its authoritative radius; Alpha <= 0 removes it. OwnerSeat: the own body's seat shows the decoration in full.
     void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat,
         const FVector4& Layout = FVector4(0, 0, 0, 0));
-    // P3-C: one of a fire floor's sparse half-body rim jets (LDImpactFx::FireRimScale) on the floor under At, owned by the
+    // P3-C: one of a fire floor's sparse half-body rim jets (LDImpactFx::FireRimScale, spread LDImpactFx::FireRimSpread) on the floor under At, owned by the
     // caller like ShowLoop; null (Existing removed) where it cannot show.
-    UNiagaraComponent* ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At);
+    UNiagaraComponent* ShowFireRim(USceneComponent& Owner, UNiagaraComponent* Existing, const FVector& At, float GroundRadiusCm);
     void FinishMiasma(const AActor& Owner);
     // The generated system of a ground state kind; ESystem::Count for a kind without one.
     static LDSliceVfx::ESystem GroundSystem(uint8 Kind);
@@ -561,6 +591,11 @@ private:
     const LDImpactFx::FViewVolume& CurrentView() const;
     mutable LDImpactFx::FViewVolume CachedView;
     mutable FVector CachedFocus = FVector::ZeroVector;
+    // 特效灯光上限: the light gate pass (LDImpactFx::MaxEffectLights), the systems known to carry the gate and the lit ones.
+    void BudgetEffectLights();
+    double LightBudgetAt = -1.;
+    TMap<TWeakObjectPtr<UNiagaraSystem>, bool> LightGated;
+    TSet<TWeakObjectPtr<UNiagaraComponent>> LitEffects;
     mutable uint64 ViewFrame = MAX_uint64;
     // One body's worn burn or rot (ShowLoop with bBodyStatus): the original fluid system while it is a hero in view, else the
     // light layer, which is also the caller's stable handle.

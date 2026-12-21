@@ -1841,9 +1841,25 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         Bolt.Look = ELDObservedProjectileLook::Chalk;
         TestFalse(TEXT("Other flight looks decline directional visual flags"), LDObservation::ValidateProjectile(Bolt, Reason));
         Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
-        // Schema 50: bit 16 is now the returning flight's (ReturningSkillFlight); 32 stays unknown.
-        Bolt.FlightVisual = 32;
+        // Schema 50: bit 16 is now the returning flight's (ReturningSkillFlight); schema 52: 32 is the basic attack's flight
+        // (BasicFlight) and 64 stays unknown.
+        Bolt.FlightVisual = 64;
         TestFalse(TEXT("Unknown flight presentation bits are refused"), LDObservation::ValidateProjectile(Bolt, Reason));
+        Bolt.FlightVisual = LDObservation::BasicFlight;
+        TestFalse(TEXT("The basketball bit is not a skill flight's"), LDObservation::ValidateProjectile(Bolt, Reason));
+        {
+            FLDWorldView BallSent = Full;
+            auto& Ball = BallSent.Projectiles[0];
+            Ball.Look = ELDObservedProjectileLook::Chalk;
+            Ball.FlightVisual = LDObservation::BasicFlight;
+            TestTrue(TEXT("A basic attack's chalk flight may wear the basketball"), LDObservation::ValidateProjectile(Ball, Reason));
+            FLDWorldView BallReceived;
+            TestTrue(TEXT("The basketball bit survives the wire on a chalk flight"),
+                Wire(BallSent, BallReceived) && !BallReceived.Projectiles.IsEmpty()
+                && BallReceived.Projectiles[0].FlightVisual == LDObservation::BasicFlight);
+            Ball.FlightVisual = LDObservation::BasicFlight | LDObservation::OngoingSkillFlight;
+            TestFalse(TEXT("A chalk flight carries no skill flight flags"), LDObservation::ValidateProjectile(Ball, Reason));
+        }
         Bolt.FlightVisual = LDObservation::ReturningSkillFlight;
         FLDWorldView Back = Sent;
         Back.Projectiles[0] = Bolt;

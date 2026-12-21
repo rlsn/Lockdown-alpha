@@ -1229,6 +1229,24 @@ bool FLDObserverLedger::Begin(uint32 InMatchGeneration, FString& Error)
     return true;
 }
 
+bool FLDDeathSight::Observe(bool bAlive, uint32 InLife, const FVector& InFootCm, double Now)
+{
+    if (bAlive)
+    {
+        Life = InLife;
+        FootCm = InFootCm;
+        DiedAt = -1.;
+        bHasAlive = true;
+        return false;
+    }
+    if (!bHasAlive || InLife != Life) { bHasAlive = false; DiedAt = -1.; return false; }
+    if (DiedAt < 0.) { DiedAt = Now; }
+    if (Now - DiedAt < Seconds) { return true; }
+    // Spent: this life never sees again.
+    bHasAlive = false;
+    return false;
+}
+
 bool FLDObserverLedger::Bind(ELDLifePhase InPhase, uint32 InLife, bool& bReset, FString& Error)
 {
     bReset = false;
@@ -2101,8 +2119,15 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     FLDContenderLifeRead Life;
     FVector Foot;
     if (!ReadObserver(Observer, Life, Foot, Error)) { return false; }
+    // 死亡保留视野: a contender that just fell still sees from where it fell for FLDDeathSight::Seconds; its ledger stays bound
+    // to the living phase until then, so nothing it saw is concealed early.
+    const bool bLiving = Life.Phase == ELDLifePhase::Alive;
+    const bool bDeathSight = Life.Phase == ELDLifePhase::Dead && AuthorityMode()
+        && Observer.DeathSight.Observe(false, Life.Life, Foot, AuthorityMode()->GetAuthorityNowSeconds());
+    if (bLiving && AuthorityMode()) { Observer.DeathSight.Observe(true, Life.Life, Foot, AuthorityMode()->GetAuthorityNowSeconds()); }
+    if (bDeathSight) { Foot = Observer.DeathSight.FootCm; }
     bool bReset = false;
-    if (!Observer.Ledger.Bind(Life.Phase, Life.Life, bReset, Error)) { return false; }
+    if (!Observer.Ledger.Bind(bDeathSight ? ELDLifePhase::Alive : Life.Phase, Life.Life, bReset, Error)) { return false; }
     if (bReset) { Observer.Coverage.Reset(); Observer.LastSeen.Reset(); }
     ALDWorldViewRelay* Relay = Observer.Relay.Get();
     if (bReset && Relay)
@@ -2113,12 +2138,13 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         if (!Observer.Ledger.AllocateRevision(ResetNotice.Revision, Error)) { return false; }
         Relay->ClientConceal(ResetNotice);
     }
-    const bool bAlive = Life.Phase == ELDLifePhase::Alive;
+    // The fallen body's grace samples its sight as a living one would (no runes: those end with the life).
+    const bool bAlive = bLiving || bDeathSight;
     TArray<const FLDObservedTarget*> Visible;
     // #198 rest vision filter: contenders share the rest group, while the frozen field stays hidden.
     const ALDGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
     const ALDCombatDirector* Combat = Mode ? Mode->Combat.Get() : nullptr;
-    const uint8 RuneFlags = bAlive && Combat ? Combat->ActiveRunes(Observer.ContenderId, Mode->GetAuthorityNowMs()) : 0;
+    const uint8 RuneFlags = bLiving && Combat ? Combat->ActiveRunes(Observer.ContenderId, Mode->GetAuthorityNowMs()) : 0;
     const bool bRuneSight = (RuneFlags & LDObservation::RuneSightFlag) != 0;
     if (bAlive)
     {

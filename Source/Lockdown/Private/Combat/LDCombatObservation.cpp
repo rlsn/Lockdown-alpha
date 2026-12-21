@@ -156,7 +156,8 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         Error=TEXT("The visible cast has no approved ability source.");
         return false;
     }
-    if(State->bMonsterEnraged){InOut.Statuses.Add({uint8(ELDDemoStatusId::CampEnraged),1,0});}
+    // 厨子狂暴: a frenzied Boss shows as enraged (one status, as the validation wants it unique).
+    if(State->bMonsterEnraged || State->BossFrenzyStage>0){InOut.Statuses.Add({uint8(ELDDemoStatusId::CampEnraged),1,0});}
     if(State->MonsterGuardUntilMs>NowMs){InOut.Statuses.Add({uint8(ELDDemoStatusId::CampGuarding),1,State->MonsterGuardUntilMs});}
     InOut.ActionCue=Cue.Cue;
     InOut.ActionCueAtMs=Cue.AtMs;
@@ -454,6 +455,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             // The way back wears the return look (its trail's return dust).
             if (Projectile.bReturned) { Fact.FlightVisual |= LDObservation::ReturningSkillFlight; }
         }
+        // 2026-12-20 playtest: a flying basic (card basic_projectile) is a basketball with its trail, not the chalk throw.
+        if (bFlyingBasic && Fact.Look==ELDObservedProjectileLook::Chalk) { Fact.FlightVisual |= LDObservation::BasicFlight; }
         // A crafted flight carries its hit's elements, so its body takes their ink.
         if (!bSpellWave && !bMonster && !bFlyingBasic) { Fact.Elements=ElementsOfHit(Projectile.Payload); }
     }

@@ -913,4 +913,20 @@ bool FLDDashLeanEchoTest::RunTest(const FString& Parameters)
     return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMovingFacingTest, "Lockdown.Rules.DemoBodyMotion.MovingFacing",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMovingFacingTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBodyMotion;
+    // 太空步: running east (yaw 0) while the facing points west is shown at most MoveTwistDegrees off the run.
+    const float Back = MovingFacingYaw(180.f, FVector(300, 0, 0), true);
+    TestTrue(TEXT("A body running against its facing turns to within the twist of the run"), FMath::Abs(FMath::FindDeltaAngleDegrees(0.f, Back)) <= MoveTwistDegrees + .01f);
+    TestEqual(TEXT("A facing inside the twist is kept"), MovingFacingYaw(30.f, FVector(300, 0, 0), true), 30.f);
+    TestTrue(TEXT("Running north with the facing south-east keeps the near side"),
+        FMath::IsNearlyEqual(FMath::FindDeltaAngleDegrees(MovingFacingYaw(-45.f, FVector(0, 300, 0), true), 90.f - MoveTwistDegrees), 0.f, .01f));
+    TestEqual(TEXT("A standing body keeps its facing"), MovingFacingYaw(180.f, FVector(MoveFacingFromCmPerSec - 1.f, 0, 0), true), 180.f);
+    TestEqual(TEXT("A knocked-back body keeps its facing"), MovingFacingYaw(180.f, FVector(900, 0, 0), false), 180.f);
+    return true;
+}
 #endif

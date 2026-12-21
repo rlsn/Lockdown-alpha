@@ -1641,7 +1641,14 @@ void ULDNavigationComponent::UpdateLocalCamera(float Delta)
         PanCamera(Axis.GetClampedToMaxSize(1),Delta);
     }
     const bool bFollowingBody = Body && (bFollowCamera || bRecenterHeld);
-    if (bFollowingBody) { CameraCentre=Body->PresentedLocation(); }
+    // 追镜: the continuous follow (the follow camera on) catches up with a blink or dash instead of jumping; a recenter, the
+    // first frame of a body or any frame not following snaps and starts the follow afresh.
+    if (bFollowingBody && bFollowCamera && !bRecenterHeld) { CameraCentre=CameraFollow.Step(Body->PresentedLocation(),Delta); }
+    else
+    {
+        CameraFollow.Reset();
+        if (bFollowingBody) { CameraCentre=Body->PresentedLocation(); }
+    }
     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
     const auto* Geometry=Registry?Registry->GetGeometry():nullptr;
     FVector Min,Max;

@@ -193,7 +193,16 @@ void LDAudioFeel::StateOnset(const UObject& BodyContext, bool bOwnBody, int32 In
 void LDAudioFeel::Fall(const UObject& BodyContext, const FVector& At, bool bCamp)
 {
     // A knockout is a high-value event for everyone who sees it, so it plays at the threat level, not as a plain blow.
-    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Audio->PlayAt(bCamp ? ELDAudioCue::MobDeath : ELDAudioCue::BodyFall, At, OtherDangerGain); }
+    ULDAudioSubsystem* Audio = AudioOf(BodyContext);
+    if (!Audio) { return; }
+    if (bCamp) { Audio->PlayAt(ELDAudioCue::MobDeath, At, OtherDangerGain); return; }
+    Audio->PlayAt(ELDAudioCue::BodyFall, At, OtherDangerGain * FallGain);
+    Audio->PlayAt(FallDrop, At, OtherDangerGain * FallDropGain, FallDropPitch);
+}
+
+void LDAudioFeel::OwnKill(const UObject& Context)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->Play(OwnKillCrunch, OwnKillCrunchGain, OwnKillCrunchPitch); }
 }
 
 void LDAudioFeel::Confirm(const UObject& Context, uint8 HitFlags, float Volume)
@@ -205,7 +214,11 @@ void LDAudioFeel::Confirm(const UObject& Context, uint8 HitFlags, float Volume)
     Audio->Play(ELDAudioCue::SelfDealtImpact, Volume);
     switch (LDHitFeel::TierOf(HitFlags))
     {
-    case LDHitFeel::ETier::Critical: Audio->Play(ELDAudioCue::SelfDealtCrit, Volume); break;
+    case LDHitFeel::ETier::Critical:
+        Audio->Play(ELDAudioCue::SelfDealtCrit, Volume * CritAccentGain);
+        Audio->Play(CritPunch, Volume * CritPunchGain, CritPunchPitch);
+        Audio->Play(CritCrack, Volume * CritCrackGain, CritCrackPitch);
+        break;
     // The own blow breaking another's shield: an own action (Event), not the own shield's alarm.
     case LDHitFeel::ETier::ShieldBreak: Audio->PlayTier(EMixTier::Event, ELDAudioCue::SelfShieldBreak, false, FVector::ZeroVector, Volume); break;
     default: Audio->Play(ELDAudioCue::SelfDealtAccent, Volume); break;
@@ -293,7 +306,7 @@ void LDAudioFeel::HitMarks(const UObject& BodyContext, bool bOwnBody, uint8 HitF
     if (HitFlags & LDObservation::BasicWound) { Body(*Audio, ELDAudioCue::WoundSplat, bOwnBody, At); }
     if (HitFlags & LDObservation::Swapped) { Body(*Audio, ELDAudioCue::SwapArrive, bOwnBody, At); }
     if (HitFlags & LDObservation::Threaded) { Body(*Audio, ELDAudioCue::TapeCatch, bOwnBody, At); }
-    if ((HitFlags & LDObservation::Critical) && !bMine) { Body(*Audio, ELDAudioCue::CritTaken, bOwnBody, At); }
+    if ((HitFlags & LDObservation::Critical) && !bMine) { Body(*Audio, ELDAudioCue::CritTaken, bOwnBody, At, WatchedCritGain); }
 }
 
 ELDAudioCue LDAudioFeel::CreationEdgeCue(bool bOwn, ELDObservedProjectileLook Look, bool bEnd)

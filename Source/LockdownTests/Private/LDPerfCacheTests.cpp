@@ -259,4 +259,30 @@ bool FLDImpactReactionDedupeTest::RunTest(const FString& Parameters)
         FindDuplicateBurst(Shown, Make(5, 12, FVector(30., 40., 0.), 3.)) == 0 && FindDuplicateBurst(Shown, Make(5, 12, FVector(-100., 0., 50.), 3.016)) == 0);
     return bGood;
 }
+
+// 特效灯光上限: at most MaxEffectLights effect systems light the scene, the own body's first, then the nearest; a lit one keeps
+// its light against a newcomer less than HeroStickCm nearer.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEffectLightBudgetTest, "Lockdown.Rules.PerfCache.EffectLightBudget",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDEffectLightBudgetTest::RunTest(const FString&)
+{
+    using namespace LDImpactFx;
+    TArray<FLightCandidate> Many;
+    for (int32 Index = 0; Index < 12; ++Index) { Many.Add({false, false, 1000. - 50. * Index}); }
+    Many[0].bOwn = true;
+    const TArray<bool> Shown = EffectLightsShown(Many);
+    int32 Count = 0;
+    for (const bool bShown : Shown) { Count += bShown ? 1 : 0; }
+    TestEqual(TEXT("Never more than MaxEffectLights lights"), Count, MaxEffectLights);
+    TestTrue(TEXT("The own body's effect is lit although it is the farthest"), Shown[0]);
+    TestTrue(TEXT("Then the nearest"), Shown[11] && Shown[10] && Shown[9] && Shown[8] && !Shown[7]);
+    TArray<FLightCandidate> Sticky{{false, true, 500.}, {false, false, 400.}};
+    TArray<FLightCandidate> Five;
+    for (int32 Index = 0; Index < MaxEffectLights - 1; ++Index) { Five.Add({false, true, 10.}); }
+    Five.Append(Sticky);
+    const TArray<bool> Kept = EffectLightsShown(Five);
+    TestTrue(TEXT("A lit light keeps its slot against a slightly nearer newcomer"), Kept[MaxEffectLights - 1] && !Kept[MaxEffectLights]);
+    TestEqual(TEXT("Nothing to light: nothing lit"), EffectLightsShown({}).Num(), 0);
+    return true;
+}
 #endif
