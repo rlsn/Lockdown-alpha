@@ -217,10 +217,13 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
                 }
             }
         }
-        UE_LOG(LogLDAI, Display, TEXT("LD_AI_TACTICS contender=%s slot=%d legacy=%d off=%x"), *InBinding.GetContender().ToString(),
-            RosterSlot, TacticsOff == LDOpponentTactic::All ? 1 : 0, TacticsOff);
     }
 #endif
+    // 战斗个性: one archetype per seat, spread over the roster and rotated by the match so a seat does not keep its own.
+    Persona = (TacticsOff & LDOpponentTactic::Persona) != 0 ? ELDOpponentPersona::Balanced
+        : ELDOpponentPersona((uint32(FMath::Max(RosterSlot, 0)) + InBinding.GetMatch().Generation) % uint32(ELDOpponentPersona::Count));
+    UE_LOG(LogLDAI, Display, TEXT("LD_AI_TACTICS contender=%s slot=%d legacy=%d off=%x persona=%s"), *InBinding.GetContender().ToString(),
+        RosterSlot, TacticsOff == LDOpponentTactic::All ? 1 : 0, TacticsOff, LDOpponentPolicy::PersonaName(Persona));
 #if WITH_DEV_AUTOMATION_TESTS
     Evaluation = LDEvaluationProfiles::Find(Binding.GetContender());
     if (Evaluation)
@@ -672,6 +675,13 @@ void ALDOpponentController::Tick(float DeltaSeconds)
         {
             if (Source.bReady && Source.MomentumCostP2 <= Frame.Self.MomentumP2) { ReadyMask |= 1u << uint32(Source.Slot); }
         }
+        // The errands weighed, as kind:rate (XP-equivalent per second; kind 255 is the farm), best first as offered.
+        FString Errands;
+        for (const TPair<uint8, double>& Each : Decision.Trace.Errands)
+        {
+            Errands += FString::Printf(TEXT("%s%u:%.2f"), Errands.IsEmpty() ? TEXT("") : TEXT("|"), uint32(Each.Key), Each.Value * 1000.);
+        }
+        if (Errands.IsEmpty()) { Errands = TEXT("-"); }
         int32 VisibleContenders = 0;
         int32 VisibleCampMembers = 0;
         int32 NearestContenderCm = MAX_int32;
@@ -693,10 +703,11 @@ void ALDOpponentController::Tick(float DeltaSeconds)
         const FString GoalPOI = Decision.Body.POI.IsNone() ? TEXT("-") : Decision.Body.POI.ToString();
         const int64 MatchMs = FMath::Max<int64>(0, NowMs - Frame.Public.StartedAtMs);
         UE_LOG(LogLDAI, Verbose,
-            TEXT("LD_AI_SAMPLE schema=1 contender=%s gen=%u life=%u view=%u t_ms=%lld phase=%u stage=%u level=%u xp=%lld ")
+            TEXT("LD_AI_SAMPLE schema=2 contender=%s gen=%u life=%u view=%u t_ms=%lld phase=%u stage=%u level=%u xp=%lld ")
             TEXT("hp_p2=%lld max_hp_p2=%lld momentum_p2=%lld max_momentum_p2=%lld visible_contenders=%d ")
             TEXT("visible_camp_members=%d nearest_contender_cm=%d nearest_camp_member_cm=%d warnings=%d grounds=%d ")
-            TEXT("marked_camps=%d airdrop=%u leader_level=%u turf=%u mode=%u reason=%u body=%u build=%u poi=%s ready=%u source=%u"),
+            TEXT("marked_camps=%d airdrop=%u leader_level=%u turf=%u mode=%u reason=%u body=%u build=%u poi=%s ready=%u source=%u ")
+            TEXT("persona=%s win_bp=%d hurt_per_s=%.0f lasts_ms=%d bailed=%d errands=%s"),
             *Binding.GetContender().ToString(), Frame.Generation, Frame.Self.Life, Frame.ViewRevision, MatchMs,
             uint32(Frame.Public.Phase), uint32(Frame.Public.BuildStage()), uint32(Frame.Self.Level),
             Reads.Owner.Growth.Progression.CumulativeXP, Frame.Self.HpP2, Frame.Self.MaxHpP2, Frame.Self.MomentumP2,
@@ -705,7 +716,9 @@ void ALDOpponentController::Tick(float DeltaSeconds)
             NearestCampMemberCm == MAX_int32 ? -1 : NearestCampMemberCm, Frame.Warnings.Num(), Frame.Grounds.Num(),
             Frame.Public.MarkedCamps.Num(), Frame.Public.AirdropPOI.IsNone() ? 0u : 1u, uint32(Frame.Public.LeaderLevel),
             uint32(Frame.Public.TurfState), uint32(Decision.Mode), uint32(Decision.Reason), uint32(Decision.Body.Kind),
-            uint32(Decision.Build.Kind), *GoalPOI, ReadyMask, uint32(Decision.Body.Source));
+            uint32(Decision.Build.Kind), *GoalPOI, ReadyMask, uint32(Decision.Body.Source),
+            LDOpponentPolicy::PersonaName(Frame.Self.Persona), Decision.Trace.NearestWinBp, Decision.Trace.HurtPerMs * 1000. / 100.,
+            Decision.Trace.LastsMs, Decision.Trace.bBailed ? 1 : 0, *Errands);
     }
     NoteContest(Frame, Decision);
     WatchDodges(Frame, Decision, NowMs);
@@ -945,6 +958,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         { return Place.Kind == ELDOpponentPOIKind::Camp && View.WitnessedEmptyCamps.Contains(Place.Id); });
     if (const ALDCharacter* OwnBody = Cast<ALDCharacter>(GetPawn())) { Me.Seat = OwnBody->PresentationKey; }
     Me.TacticsOff = TacticsOff;
+    Me.Persona = Persona;
     LDOpponentFrame::ReadGrounds(View, Me.Seat, Frame.Grounds);
     if (const FLDOpponentPOI* Capture = Frame.POIs.FindByPredicate([](const FLDOpponentPOI& Place) { return Place.Kind == ELDOpponentPOIKind::Capture; }))
     {

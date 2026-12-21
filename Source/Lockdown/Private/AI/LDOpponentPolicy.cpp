@@ -372,6 +372,8 @@ struct FContext
     mutable TOptional<ELDOpponentSourceSlot> ChannelBreakSlot;
     // 威胁档案: the own output on a contender (OwnRivalPerMs), evaluated once per decision.
     mutable TOptional<double> OwnRivalPerMsMemo;
+    // The errands ChooseErrand weighed this decision (FLDOpponentTrace::Errands).
+    mutable TArray<TPair<uint8, double>, TInlineAllocator<10>> ErrandTrace;
 
     bool Initialize()
     {
@@ -732,6 +734,11 @@ void ForgetBody(FLDOpponentPolicyState& State)
 double ThreatWin(const FContext& C, const FLDOpponentUnit& Unit);
 // False when a DEV A/B seat plays without Tactic (FLDOpponentSelf::TacticsOff).
 bool Smart(const FContext& C, uint32 Tactic) { return (C.Self.TacticsOff & Tactic) == 0; }
+// 战斗个性: the thresholds this seat plays by (Balanced with the tactic off).
+LDOpponentPolicy::FLDOpponentPersonaTerms Persona(const FContext& C)
+{
+    return LDOpponentPolicy::PersonaTerms(Smart(C, LDOpponentTactic::Persona) ? C.Self.Persona : ELDOpponentPersona::Balanced);
+}
 
 bool UnitBefore(const FContext& C, const FLDOpponentUnit& A, const FLDOpponentUnit& B)
 {
@@ -2764,7 +2771,7 @@ bool WorthOpening(const FContext& C, const FLDOpponentUnit& Unit)
 {
     if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp)) { return false; }
     // 威胁档案: whatever the bars say, a rival this body has been seen to lose to is not opened on.
-    if (Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, Unit) * 10000. < double(LDOpponentPolicy::ThreatOpenWinBp)) { return false; }
+    if (Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, Unit) * 10000. < double(Persona(C).OpenWinBp)) { return false; }
     return !Unit.HpP2.IsSet() || Unit.HpP2.GetValue() <= C.Self.HpP2 || SoftTarget(C, Unit);
 }
 
@@ -2781,7 +2788,7 @@ const FLDOpponentUnit* StrongerRival(const FContext& C, double ReachCm = -1.)
         const bool bBars = Unit->HpP2.IsSet() && Unit->MaxHpP2.IsSet() && Unit->HpP2.GetValue() > C.Self.HpP2
             && Unit->MaxHpP2.GetValue() > C.Self.MaxHpP2 && !SoftTarget(C, *Unit);
         // 威胁档案: a rival the dossier says this body clearly loses to is stronger whatever the bars say.
-        const bool bDossier = Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, *Unit) * 10000. < double(LDOpponentPolicy::ThreatAvoidWinBp);
+        const bool bDossier = Smart(C, LDOpponentTactic::Dossier) && ThreatWin(C, *Unit) * 10000. < double(Persona(C).AvoidWinBp);
         if (!bBars && !bDossier) { continue; }
         if (!Best || C.Distance(Unit->FootCm) < C.Distance(Best->FootCm)) { Best = Unit; }
     }
@@ -2983,7 +2990,7 @@ const FLDOpponentPOI* SelectCampWith(const FContext& C, double* OutRate, bool bB
                 Ghost.FootCm = Row.LastSeenCm;
                 if (Row.LastSeenMaxHpP2 > 0) { Ghost.MaxHpP2 = Row.LastSeenMaxHpP2; }
                 if (Row.LastSeenHpP2 >= 0) { Ghost.HpP2 = Row.LastSeenHpP2; }
-                if (ThreatWin(C, Ghost) * 10000. < double(LDOpponentPolicy::ThreatAvoidWinBp))
+                if (ThreatWin(C, Ghost) * 10000. < double(Persona(C).AvoidWinBp))
                 {
                     PoiRate *= double(LDOpponentPolicy::DangerCampRateBp) / 10000.;
                     break;
@@ -3192,7 +3199,7 @@ double ThreatWin(const FContext& C, const FLDOpponentUnit& Unit)
     {
         if (!Smart(C, LDOpponentTactic::Focus) || Other == &Unit || Other->bProtected || FVector::Dist2D(Other->FootCm, Unit.FootCm) > C.AcquireRadiusCm
             || FVector::Dist2D(Other->FootCm, Unit.FootCm) >= C.Distance(Other->FootCm)) { continue; }
-        OwnKillMs *= double(LDOpponentPolicy::ThreatBrawlKillBp) / 10000.;
+        OwnKillMs *= double(Persona(C).BrawlKillBp) / 10000.;
         break;
     }
     double Incoming = LDOpponentPolicy::RivalDamagePerMs(C.State, Unit.ContenderId, Own * Max / SelfMax);
@@ -3290,6 +3297,7 @@ struct FErrand
 // on XP-equivalent per ms; immediate danger, current fights and recovery retain their priority.
 FErrand ChooseErrand(const FContext& C)
 {
+    C.ErrandTrace.Reset();
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_P_ChooseErrand);
     const auto& P = C.Catalog.Get().Parameters;
     const auto& Public = C.Frame.Public;
@@ -3355,9 +3363,11 @@ FErrand ChooseErrand(const FContext& C)
             Best = FErrand{EErrand::Objective, Value / FMath::Max(1., Time), nullptr, Goal, GoalView};
         }
     }
-    const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit,
+    C.ErrandTrace.Emplace(uint8(255), FarmRate);
+    const auto Offer = [&Best, &C](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit,
         const FLDObjectiveView* Row = nullptr)
     {
+        C.ErrandTrace.Emplace(uint8(Kind), Rate);
         if (Rate > Best.Rate) { Best = FErrand{Kind, Rate, Unit, POI, Row}; }
     };
 
@@ -3384,7 +3394,8 @@ FErrand ChooseErrand(const FContext& C)
             {
                 // 集火: of the rivals in reach, the one the own body wins against most (the nearly dead, the one fighting a
                 // third contender); the current target stays unless another wins by FocusSwitchWinBp more.
-                const double Win = ThreatWin(C, *Unit) + (IsCurrentTarget(C, *Unit) ? double(LDOpponentPolicy::FocusSwitchWinBp) / 10000. : 0.);
+                const double Win = ThreatWin(C, *Unit) + (IsCurrentTarget(C, *Unit) ? double(LDOpponentPolicy::FocusSwitchWinBp) / 10000. : 0.)
+                    + (bLeader ? double(Persona(C).LeaderBonusBp) / 10000. : 0.);
                 if (!Close || Win > CloseWin || (Win == CloseWin && UnitBefore(C, *Unit, *Close))) { Close = Unit; CloseWin = Win; }
             }
         }
@@ -6035,6 +6046,19 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         Out.Reason = Reason;
         State.Mode = Mode;
         if (Decided) { PokeBody(*Decided, Mode, Reason, Out.Body); }
+        if (Decided)
+        {
+            const FContext& At = *Decided;
+            Out.Trace.Errands = At.ErrandTrace;
+            Out.Trace.HurtPerMs = State.HurtPerMs;
+            Out.Trace.LastsMs = State.HurtPerMs > 0 ? int32(FMath::Min(double(At.Self.HpP2) / State.HurtPerMs, 3600000.)) : -1;
+            const FLDOpponentUnit* Near = nullptr;
+            for (const FLDOpponentUnit* Enemy : At.Enemies)
+            {
+                if (!Near || At.Distance(Enemy->FootCm) < At.Distance(Near->FootCm)) { Near = Enemy; }
+            }
+            if (Near && At.Self.Phase == ELDLifePhase::Alive) { Out.Trace.NearestWinBp = int32(ThreatWin(At, *Near) * 10000.); }
+        }
         if (Decided) { FlushFinalNotes(*Decided, Out.Notes); }
         return Out;
     };
@@ -6088,9 +6112,15 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     const bool bBuilt = DecideBuild(Frame, Catalog, State, Out.Build);
     if (Self.Phase == ELDLifePhase::Dead)
     {
+        if (!State.bDeathNoted)
+        {
+            State.bDeathNoted = true;
+            if (Smart(C, LDOpponentTactic::Grudge)) { NoteDeath(State, C.Now, Self.MaxHpP2); }
+        }
         ForgetBody(State);
         return Finish(EMode::DeadWaiting, bBuilt ? EReason::ChooseOffer : EReason::DeadWaiting);
     }
+    State.bDeathNoted = false;
     WatchOutput(C);
     ObserveMotion(Frame, State);
     ObserveThreats(Frame, State, C.AcquireRadiusCm, Catalog.Get().Boss.Id);
@@ -6102,6 +6132,33 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     State.bRecovering = bWasRecovering
         ? !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.ResumeFarmHPBp)
         : !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.RetreatHPBp);
+    // 预判撤退 / 对拼中止损: the retreat line is a rate, not only a level. In the field, above the line but under the resume
+    // line and with a rival contender near, the body leaves early when it will not last ForesightLeadMs at the rate it is
+    // being hurt and is not winning, or when the fight has turned under its bail line. The final never retreats.
+    if (!State.bRecovering && !bWasRecovering && Smart(C, LDOpponentTactic::Foresight)
+        && Frame.Public.Timeline.Stage != ELDMatchStage::FinalField
+        && !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.ResumeFarmHPBp))
+    {
+        const FLDOpponentUnit* Foe = nullptr;
+        for (const FLDOpponentUnit* Enemy : C.Enemies)
+        {
+            if (Enemy->bProtected || C.Distance(Enemy->FootCm) > C.AcquireRadiusCm) { continue; }
+            if (IsCurrentTarget(C, *Enemy)) { Foe = Enemy; break; }
+            if (!Foe || C.Distance(Enemy->FootCm) < C.Distance(Foe->FootCm)) { Foe = Enemy; }
+        }
+        if (Foe)
+        {
+            const double Win = ThreatWin(C, *Foe);
+            const auto Terms = Persona(C);
+            const double LeadMs = double(LDOpponentPolicy::ForesightLeadMs) * double(Terms.LeadBp) / 10000.;
+            const bool bDying = State.HurtPerMs > 0 && double(Self.HpP2) / State.HurtPerMs < LeadMs && Win < .5;
+            if (bDying || (IsCurrentTarget(C, *Foe) && Win * 10000. < double(Terms.BailWinBp)))
+            {
+                State.bRecovering = true;
+                Out.Trace.bBailed = true;
+            }
+        }
+    }
     // 残血收尾: the last visible member of the own camp nearly down, nothing hostile in sight and the body not yet critical: it is
     // finished first (walking away lets it heal back and wastes the clear).
     if (State.bRecovering && !bWasRecovering && FinishingLastMember(C)) { State.bRecovering = false; }
@@ -6280,7 +6337,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         for (const FLDOpponentUnit* Enemy : C.Enemies)
         {
             if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || C.Distance(Enemy->FootCm) > C.AttackRangeCm
-                || ThreatWin(C, *Enemy) < .5) { continue; }
+                || ThreatWin(C, *Enemy) < .5 || Out.Trace.bBailed) { continue; }
             if (!Turn || C.Distance(Enemy->FootCm) < C.Distance(Turn->FootCm)) { Turn = Enemy; }
         }
         if (Turn && !C.Boss && Smart(C, LDOpponentTactic::TurnFight))
@@ -6688,7 +6745,15 @@ void LDOpponentPolicy::ObserveThreats(const FLDOpponentDecisionFrame& Frame, FLD
         }
     }
     const int64 SpanMs = Now - State.ThreatHpAtMs;
-    if (State.ThreatHpAtMs >= 0 && SpanMs > 0 && SpanMs <= ThreatSampleGapMs && !Near.IsEmpty() && !bAmbiguous)
+    const bool bSampled = State.ThreatHpAtMs >= 0 && SpanMs > 0 && SpanMs <= ThreatSampleGapMs;
+    // 预判撤退: the own health lost per ms, whoever took it, smoothed over the last decisions.
+    if (bSampled)
+    {
+        const double Rate = double(FMath::Max<int64>(0, State.ThreatHpP2 - Self.HpP2)) / double(SpanMs);
+        State.HurtPerMs = State.HurtPerMs * (1. - HurtSmoothing) + Rate * HurtSmoothing;
+    }
+    else { State.HurtPerMs = 0; }
+    if (bSampled && !Near.IsEmpty() && !bAmbiguous)
     {
         const double Lost = double(FMath::Max<int64>(0, State.ThreatHpP2 - Self.HpP2));
         for (const FLDOpponentUnit* Unit : Near)
@@ -6696,6 +6761,11 @@ void LDOpponentPolicy::ObserveThreats(const FLDOpponentDecisionFrame& Frame, FLD
             FLDOpponentDossier& Row = RowOf(Unit->ContenderId);
             Row.DamageP2 += Lost / double(Near.Num());
             Row.ExposureMs += double(SpanMs);
+            if (Lost > 0)
+            {
+                if (Row.LastHurtMs < 0 || Now - Row.LastHurtMs > GrudgeStreakGapMs) { Row.StreakStartMs = Now - SpanMs; }
+                Row.LastHurtMs = Now;
+            }
         }
     }
     State.ThreatHpP2 = Self.HpP2;
@@ -6708,7 +6778,51 @@ double LDOpponentPolicy::RivalDamagePerMs(const FLDOpponentPolicyState& State, c
         { return Each.Contender == Rival; });
     const double Prior = FMath::Max(0., PriorPerMs);
     if (!Row || !(Row->ExposureMs > 0)) { return Prior; }
-    return (Row->DamageP2 + Prior * ThreatPriorWeightMs) / (Row->ExposureMs + ThreatPriorWeightMs);
+    // 记仇: never below a share of the rate he has killed the own body at.
+    return FMath::Max((Row->DamageP2 + Prior * ThreatPriorWeightMs) / (Row->ExposureMs + ThreatPriorWeightMs),
+        Row->KillPerMs * GrudgeWeight);
+}
+
+void LDOpponentPolicy::NoteDeath(FLDOpponentPolicyState& State, int64 NowMs, int64 OwnMaxHpP2)
+{
+    FLDOpponentDossier* Killer = nullptr;
+    for (FLDOpponentDossier& Row : State.Dossiers)
+    {
+        if (Row.LastHurtMs < 0 || NowMs - Row.LastHurtMs > GrudgeBlameMs) { continue; }
+        if (!Killer || Row.LastHurtMs > Killer->LastHurtMs) { Killer = &Row; }
+    }
+    if (!Killer || OwnMaxHpP2 <= 0) { return; }
+    ++Killer->Kills;
+    const double KillMs = double(FMath::Max<int64>(GrudgeMinKillMs, Killer->LastHurtMs - Killer->StreakStartMs));
+    Killer->KillPerMs = FMath::Max(Killer->KillPerMs, double(OwnMaxHpP2) / KillMs);
+}
+
+LDOpponentPolicy::FLDOpponentPersonaTerms LDOpponentPolicy::PersonaTerms(ELDOpponentPersona Persona)
+{
+    switch (Persona)
+    {
+    // Opens on worse odds, stays in longer, leaves late.
+    case ELDOpponentPersona::Berserker: return {2500, 1500, 1500, 6000, ThreatBrawlKillBp, 0};
+    // Needs good odds, steps away early, leaves a losing trade first.
+    case ELDOpponentPersona::Survivor: return {4500, 3500, 3500, 15000, ThreatBrawlKillBp, 0};
+    // Lives off other people's fights: a third contender on the rival is worth far more to it.
+    case ELDOpponentPersona::Opportunist: return {4000, ThreatAvoidWinBp, 3000, 10000, 5000, 1000};
+    // Goes for the trending leader whenever he is in reach.
+    case ELDOpponentPersona::Hunter: return {3000, 2000, 2000, 8000, ThreatBrawlKillBp, 2500};
+    default: return {ThreatOpenWinBp, ThreatAvoidWinBp, ThreatAvoidWinBp, 10000, ThreatBrawlKillBp, 0};
+    }
+}
+
+const TCHAR* LDOpponentPolicy::PersonaName(ELDOpponentPersona Persona)
+{
+    switch (Persona)
+    {
+    case ELDOpponentPersona::Berserker: return TEXT("berserker");
+    case ELDOpponentPersona::Survivor: return TEXT("survivor");
+    case ELDOpponentPersona::Opportunist: return TEXT("opportunist");
+    case ELDOpponentPersona::Hunter: return TEXT("hunter");
+    default: return TEXT("balanced");
+    }
 }
 
 double LDOpponentPolicy::DuelWinChance(double OwnKillMs, double HisKillMs)

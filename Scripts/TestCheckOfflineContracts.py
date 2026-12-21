@@ -1,4 +1,5 @@
 import copy
+import json
 import subprocess
 import tempfile
 import unittest
@@ -81,6 +82,14 @@ class OfflineContractTests(unittest.TestCase):
                 bad = copy.deepcopy(content)
                 change(bad)
                 self.assertTrue(any(needle in e for e in gate.check_balance(bad)))
+
+    def test_stat_value_bounds(self):
+        content = json.loads((gate.ROOT / "SourceData/Demo/content.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(gate.check_stat_value(content), [])
+        # The weights before 2026-12-21 (every stat 6): all in on physique out-fought every other spread.
+        for stat in ("Physique", "ThickSkin", "Strength", "Brains", "Agility"):
+            content["parameters"][f"SKILL.BlankScale{stat}PerPoint"]["value"] = 6
+        self.assertTrue(any("physique at L8" in e for e in gate.check_stat_value(content)))
 
     def test_objective_regressions_fail(self):
         for key, bad in (("OBJECTIVE.ArenaMinOpenSec", value(4)), ("OBJECTIVE.ArenaFloorDamage", value(1)),

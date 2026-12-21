@@ -14,6 +14,10 @@ SAMPLE = (
     "nearest_camp_member_cm=400 warnings=1 grounds=0 marked_camps=1 airdrop=0 leader_level=5 turf=0 "
     "mode=4 reason=12 body=3 build=0 poi=camp_high"
 )
+TRACED = (
+    SAMPLE.replace("schema=1", "schema=2") + " ready=3 source=1 persona=survivor win_bp=2950 hurt_per_s=140 "
+    "lasts_ms=1400 bailed=1 errands=255:1.20|3:0.80"
+)
 
 
 class ExportOpponentDecisionSamplesTest(unittest.TestCase):
@@ -25,10 +29,22 @@ class ExportOpponentDecisionSamplesTest(unittest.TestCase):
         self.assertEqual(sample["contender"], "00000000000000000000000000000001")
         self.assertEqual(sample["poi"], "camp_high")
 
+    def test_schema_two_carries_the_decision_trace(self):
+        sample = parse_sample(TRACED, 3)
+        self.assertEqual(sample["schema"], 2)
+        self.assertEqual((sample["persona"], sample["win_bp"], sample["bailed"]), ("survivor", 2950, 1))
+        self.assertEqual(sample["errands"], "255:1.20|3:0.80")
+        # Schema 1 may carry the ready-skill fields; schema 2 must carry the trace.
+        self.assertEqual(parse_sample(SAMPLE + " ready=1 source=0", 4)["ready"], 1)
+        with self.assertRaisesRegex(ValueError, "missing sample fields"):
+            parse_sample(SAMPLE.replace("schema=1", "schema=2"), 5)
+        with self.assertRaisesRegex(ValueError, "unknown sample field 'persona'"):
+            parse_sample(SAMPLE + " persona=hunter", 6)
+
     def test_collect_rejects_bad_schema_and_non_monotonic_progress(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "Telemetry.log"
-            log.write_text(SAMPLE + "\n" + SAMPLE.replace("schema=1", "schema=2") + "\n", encoding="utf-8")
+            log.write_text(SAMPLE + "\n" + SAMPLE.replace("schema=1", "schema=3") + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unsupported decision sample schema"):
                 collect(log)
             log.write_text(SAMPLE + "\n" + SAMPLE.replace("t_ms=3000", "t_ms=2000") + "\n", encoding="utf-8")

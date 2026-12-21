@@ -144,6 +144,23 @@ def _amount(value):
     return value.get("value") if isinstance(value, dict) else value
 
 
+STAT_STACK_POWER = (0.85, 1.2)
+
+
+def check_stat_value(content):
+    """No single stat may dominate or be dead: all in on one stat stays within STAT_STACK_POWER of an even spread's
+    dps x raw-damage-to-kill at L8 and L16 (Scripts/BalanceModel.py, blank kit, no cards)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from BalanceModel import Model
+    model, errors = Model(content), []
+    low, high = STAT_STACK_POWER
+    for level in (8, 16):
+        for stat, power in model.stack_power(level).items():
+            if not low <= power <= high:
+                errors.append(f"balance: all in on {stat} at L{level} is x{power:.2f} of an even spread (allowed {low}..{high})")
+    return errors
+
+
 def check_balance(content):
     errors = []
     p = content["parameters"]
@@ -371,7 +388,7 @@ def run(root, base, skip_git=False):
     errors = [f"{path} is missing; the grammar contract cannot be read" for key, path in GRAMMAR_SOURCES.items()
               if not sources[key]]
     errors += check_economy(content, world) + check_objectives(content, world) + check_grammar(content, sources)
-    errors += check_card_faces(content) + check_balance(content)
+    errors += check_card_faces(content) + check_balance(content) + check_stat_value(content)
     errors += check_runtime_labels(runtime_sources(root))
     if not skip_git:
         errors += check_removed_tests(root, base)

@@ -135,6 +135,24 @@ struct FLDOpponentCardOffer
     TArray<FString> Options;
 };
 
+// 战斗个性 (OPPONENT_AI.md): the combat archetype a seat plays for the whole match. It only moves the strategy's own
+// thresholds (LDOpponentPolicy::PersonaTerms); it grants no information, statistic or cooldown.
+enum class ELDOpponentPersona : uint8 { Balanced, Berserker, Survivor, Opportunist, Hunter, Count };
+
+// One decision's explanation for DEV traces (LD_AI_SAMPLE at Verbose): what was weighed and what the body believed.
+struct FLDOpponentTrace
+{
+    // The errands ChooseErrand weighed as kind:rate pairs (XP-equivalent per ms; the farm is kind 255).
+    TArray<TPair<uint8, double>, TInlineAllocator<10>> Errands;
+    // The dossier's win chance (bp) against the nearest visible rival contender; -1 with none in sight.
+    int32 NearestWinBp = -1;
+    // The own health lost per ms lately (ObserveThreats) and the seconds it lasts at that rate; -1 when unhurt.
+    double HurtPerMs = 0;
+    int32 LastsMs = -1;
+    // This decision began an early retreat (预判撤退 / 对拼中止损).
+    bool bBailed = false;
+};
+
 // The AI's own authorized projection: owner life, progression and source readiness.
 struct FLDOpponentSelf
 {
@@ -147,6 +165,8 @@ struct FLDOpponentSelf
     // DEV A/B only (-LDAILegacySeats / -LDAITacticsOff, OPPONENT_AI.md「同场对照」): the LDOpponentTactic bits this seat plays
     // without; all of them is the strategy as it stood before the 2026-12 AI-intelligence work. Always 0 outside DEV telemetry.
     uint32 TacticsOff = 0;
+    // 战斗个性: drawn by the controller at bind (a spread over the roster); the policy never draws it.
+    ELDOpponentPersona Persona = ELDOpponentPersona::Balanced;
     int64 HpP2 = 0;
     int64 MaxHpP2 = 0;
     int64 MomentumP2 = 0;
@@ -456,6 +476,7 @@ struct FLDOpponentDecision
     FLDOpponentBodyIntent Body;
     FLDOpponentBuildIntent Build;
     TArray<FLDOpponentFinalNote> Notes;
+    FLDOpponentTrace Trace;
 };
 
 // What a domain's final answer to one intent teaches the failure memory (OPPONENT_AI.md §3.3).
@@ -530,7 +551,10 @@ namespace LDOpponentTactic
     constexpr uint32 DangerMemory = 1u << 9; // 危险记忆
     constexpr uint32 MainHost = 1u << 10;    // 主技能
     constexpr uint32 Poke = 1u << 11;        // 顺手输出
-    constexpr uint32 All = (1u << 12) - 1;
+    constexpr uint32 Foresight = 1u << 12;   // 预判撤退 and 对拼中止损
+    constexpr uint32 Grudge = 1u << 13;      // 记仇
+    constexpr uint32 Persona = 1u << 14;     // 战斗个性 (off: every seat plays Balanced)
+    constexpr uint32 All = (1u << 15) - 1;
 }
 
 struct FLDOpponentDossier
@@ -544,6 +568,12 @@ struct FLDOpponentDossier
     // His visible health and pool when last seen (unset: not shown).
     int64 LastSeenHpP2 = -1;
     int64 LastSeenMaxHpP2 = -1;
+    // 记仇: the run of hits he was last blamed for (its first and latest sample), how often the own body died within
+    // GrudgeBlameMs of one, and the fastest such kill as own pool per ms (0: never).
+    int64 StreakStartMs = -1;
+    int64 LastHurtMs = -1;
+    int32 Kills = 0;
+    double KillPerMs = 0;
 };
 
 // Strategy-only memory: never a second body, cooldown or camp table.
@@ -623,6 +653,9 @@ struct FLDOpponentPolicyState
     // A recovering body with nothing hostile in sight farms a camp its cost model still clears above the reserve instead of
     // standing still; its own visit's members then do not count as a threat that sends it away (OPPONENT_AI.md「恢复中清野」).
     bool bRecoverFarm = false;
+    // 预判撤退: the own health lost per ms, smoothed over the last decisions (ObserveThreats); 记仇: this life's death noted.
+    double HurtPerMs = 0;
+    bool bDeathNoted = false;
     // 终局重整: since when the body has held at the turf's edge (-1: not holding).
     int64 FinalHoldSinceMs = -1;
 };
@@ -993,6 +1026,34 @@ namespace LDOpponentPolicy
     constexpr int64 DangerRecallMs = 15000;
     constexpr double DangerCampRadiusCm = 1500.;
     constexpr int64 DangerCampRateBp = 2500;
+    // 预判撤退 / 对拼中止损 (OPPONENT_AI.md): above the retreat line but under AI.ResumeFarmHPRatio, with a rival contender in
+    // the acquisition radius, the body starts its recovery early when at the smoothed rate it is losing health it lasts less
+    // than ForesightLeadMs and does not win the fight (a dossier win chance under one half), or when that win chance has
+    // fallen under the persona's bail line. HurtSmoothing is the weight of the newest sample.
+    constexpr int64 ForesightLeadMs = 3000;
+    constexpr double HurtSmoothing = .3;
+    // 记仇: a death within GrudgeBlameMs of a rival's last blamed hit is his kill; his damage rate is then never read below
+    // GrudgeWeight of the own pool over that kill's time (at least GrudgeMinKillMs).
+    constexpr int64 GrudgeBlameMs = 3000;
+    constexpr int64 GrudgeStreakGapMs = 5000;
+    constexpr int64 GrudgeMinKillMs = 1500;
+    constexpr double GrudgeWeight = .5;
+
+    // 战斗个性: the thresholds one archetype plays by (bp). Balanced is the strategy's own constants.
+    struct FLDOpponentPersonaTerms
+    {
+        int64 OpenWinBp;     // a new fight needs this win chance (ThreatOpenWinBp)
+        int64 AvoidWinBp;    // a rival under this win chance is stepped away from (ThreatAvoidWinBp)
+        int64 BailWinBp;     // a fight under way is left under this win chance
+        int64 LeadBp;        // scales ForesightLeadMs (how early the body leaves a losing trade)
+        int64 BrawlKillBp;   // ThreatBrawlKillBp: how much a third contender on the rival is worth
+        int64 LeaderBonusBp; // added to the focus score of the trending leader in reach
+    };
+    LOCKDOWN_API FLDOpponentPersonaTerms PersonaTerms(ELDOpponentPersona Persona);
+    LOCKDOWN_API const TCHAR* PersonaName(ELDOpponentPersona Persona);
+    // 记仇: the own body died at NowMs; the rival blamed for its last hits (if any) is charged with the kill.
+    LOCKDOWN_API void NoteDeath(FLDOpponentPolicyState& State, int64 NowMs, int64 OwnMaxHpP2);
+
     // 主技能: the build card score's stacking penalty skips the main host (the damaging skill holding the most build cards),
     // which earns MainHostCardScore of AI.CardVocabScore per build card already on it while it holds fewer than MainHostCardCap;
     // from the cap on it weighs a new card down exactly as a crowded host with that many cards did before.

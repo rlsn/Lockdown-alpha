@@ -83,8 +83,8 @@
 **白板五维线性共鸣**（Phase 2A，`LDCombatSourceRules::BlankScaleTermP2`）：卡面自带伤害行的 `ap_ratio`（白板份额 r）不再只读技能强度，
 合成后（不含战术专精）从伤害行移走，改为 r ×（Σ 各维已投点数 × `SKILL.BlankScale<维>PerPoint` + 脑力点数解释不了的技能强度，如杀戮成长与临时增益）
 加进基础伤害（与 `CARDS.SkillScale*` 同为基础的一部分，吃乘区、不吃等级成长）。点数为投影的五维点（已分配 + 已装牌各 1 点，`FLDAttributeProjection::StatPoints`），
-五维全参与、线性无悬崖；装牌自带的伤害系数与 `CARDS.SkillScale*` 牌项照旧，不重复计算。五维每点均取 6（= 脑力每点技能强度），
-即总缩放强度与旧版「只吃技能强度」相同、按投点比例分摊到五维——这是待 PO 确认的假设（方案未给每维权重）。
+五维全参与、线性无悬崖；装牌自带的伤害系数与 `CARDS.SkillScale*` 牌项照旧，不重复计算。每点权重（2026-12-21 数值重审）：体格 2、脸皮 3、力道 9、脑力 10、身手 9。
+原来五维都取 6，防御点白拿与输出点一样的技能伤害：离线模型里全点体格对其余九种加点全胜，三种输出加点全败（`Scripts/BalanceModel.py`）。
 本人 HUD 预览经 `LDHUD::SetStatPoints` / `CraftTerms(..., Points)`、正式对局 AI 经 `ComputeEffectiveActive` 带同一份点数编译。
 入口 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款都从已装牌重新合成（`LDSkillCraft`），不为任何组合保存独立技能。
 

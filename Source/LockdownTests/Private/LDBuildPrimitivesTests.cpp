@@ -2392,12 +2392,13 @@ bool FLDCombatEventAttributeMarginalTest::RunTest(const FString& Parameters)
         { AddError(TEXT("S06 lookup: ") + Error); return false; }
         const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, Level);
         if (!TestNotNull(TEXT("S06 has level-grown values"), Values)) { return false; }
-        int64 SkillLoss[2] = {}, BasicLoss[2] = {};
-        for (int32 Variant = 0; Variant < 2; ++Variant)
+        // Variant n trades n brain points for n strength points.
+        int64 SkillLoss[3] = {}, BasicLoss[3] = {};
+        for (int32 Variant = 0; Variant < 3; ++Variant)
         {
             const int32 Budget = 3 * Level;
             TArray<FLDStatPointsValue> Points = {FLDStatPointsValue(TEXT("stat_brains"), Budget - Variant)};
-            if (Variant) { Points.Emplace(TEXT("stat_strength"), 1); }
+            if (Variant) { Points.Emplace(TEXT("stat_strength"), Variant); }
             const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(
                 FLDAttributeBuildValues(Level, MoveTemp(Points)), *F.Catalog);
             if (!TestTrue(TEXT("Equal-budget source attributes project"), Projected.IsSuccess())) { return false; }
@@ -2426,10 +2427,17 @@ bool FLDCombatEventAttributeMarginalTest::RunTest(const FString& Parameters)
                 uint32(Level), Variant, Stats.APP2, Stats.ADP2, Stats.CritChanceBp, Stats.CooldownHasteP2,
                 SkillLoss[Variant], BasicLoss[Variant]));
         }
-        // 白板五维线性共鸣: the blank's own share reads every invested point alike, so trading a brain point for a strength
-        // point keeps this S06 hit.
-        TestTrue(TEXT("A brain or a strength point scales this S06 hit alike; one strength point increases a noncritical basic"),
-            SkillLoss[0] == SkillLoss[1] && BasicLoss[1] > BasicLoss[0]);
+        // 白板五维线性共鸣: the blank's own share reads each invested point by its own weight (SKILL.BlankScale<Stat>PerPoint),
+        // so trading a brain point for a strength point moves this S06 hit by the weights' difference, the same for each
+        // point traded (linear, give or take a rounded hundredth), and in the direction of the heavier weight.
+        const FLDDemoSlotParameters& Slots = F.Catalog->Get().Parameters.Slots;
+        const int64 Step = SkillLoss[0] - SkillLoss[1], NextStep = SkillLoss[1] - SkillLoss[2];
+        const int64 Heavier = Slots.BrainsPerPointP2 - Slots.StrengthPerPointP2;
+        TestTrue(TEXT("Each brain point traded for a strength point moves this S06 hit by the same step"),
+            FMath::Abs(Step - NextStep) <= 1);
+        TestTrue(TEXT("The step follows the heavier of the brains and strength weights"),
+            Heavier > 0 ? Step > 0 : Heavier < 0 ? Step < 0 : FMath::Abs(Step) <= 1);
+        TestTrue(TEXT("Strength points increase a noncritical basic"), BasicLoss[1] > BasicLoss[0] && BasicLoss[2] > BasicLoss[1]);
     }
     return true;
 }
@@ -10375,21 +10383,23 @@ bool FLDCombatSlotSkeletonTest::RunTest(const FString&)
     using S = ELDMilestoneStat;
     if (!Scaled({}, 0, Base, Ratio)) { return false; }
     bGood &= TestTrue(TEXT("No point, no ability power: the blank's 100 alone, its ap_ratio moved into the term"), Base == 10000 && Ratio == 0);
-    for (const auto& Case : {TPair<const TCHAR*, int32>(TEXT("ten brains points"), 0), {TEXT("ten strength points"), 1},
-        {TEXT("five and five"), 2}, {TEXT("two of each and two more agility"), 3}})
+    // 2026-12-21 数值重审: the five weights differ (physique 2, thick skin 3, strength 9, brains 10, agility 9).
+    struct FScaleCase { const TCHAR* What; int32 Case; int64 BaseP2; };
+    for (const FScaleCase& Case : {FScaleCase{TEXT("Ten brains points (+100)"), 0, 20000}, {TEXT("Ten strength points (+90)"), 1, 19000},
+        {TEXT("Five and five (+95)"), 2, 19500}, {TEXT("Two of each (+66)"), 3, 16600}})
     {
         bool bOk = false;
-        switch (Case.Value)
+        switch (Case.Case)
         {
         case 0: bOk = Scaled({{S::Brains, 10}}, 6000, Base, Ratio); break;
         case 1: bOk = Scaled({{S::Strength, 10}}, 0, Base, Ratio); break;
         case 2: bOk = Scaled({{S::Strength, 5}, {S::Brains, 5}}, 3000, Base, Ratio); break;
         default: bOk = Scaled({{S::Physique, 2}, {S::ThickSkin, 2}, {S::Strength, 2}, {S::Brains, 2}, {S::Agility, 2}}, 1200, Base, Ratio); break;
         }
-        bGood &= TestTrue(FString(Case.Key) + TEXT(" scale the blank alike (+60)"), bOk && Base == 16000 && Ratio == 0);
+        bGood &= TestTrue(FString(Case.What) + TEXT(" scale the blank by their own weights"), bOk && Base == Case.BaseP2 && Ratio == 0);
     }
     if (!Scaled({{S::Physique, 3}}, 1500, Base, Ratio)) { return false; }
-    bGood &= TestTrue(TEXT("Three physique points and kill-growth power add up linearly (+18 + 15)"), Base == 10000 + 1800 + 1500);
+    bGood &= TestTrue(TEXT("Three physique points and kill-growth power add up linearly (+6 + 15)"), Base == 10000 + 600 + 1500);
 
     // The shortest reuse holds against a 95% hit refund, a further haste cut and a refresh; without it the refund goes through.
     const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();

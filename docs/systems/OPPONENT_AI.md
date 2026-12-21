@@ -75,10 +75,25 @@
 - **危险记忆**：最近 `DangerRecallMs`（15 s）内在某营地 `DangerCampRadiusCm`（15 m）内见过、按威胁档案自己打不过（胜率低于 `ThreatAvoidWinBp`）的对手，该营地的收益率只按 `DangerCampRateBp`（25%）计，打野转去别处。只用自己见过的位置，不读隐藏信息。
 - **主技能**（选牌打分 `ComputeBuildCardGain`）：主技能（装了最多构筑牌的伤害技能，同数取槽位小的）不再受「超过两张每张扣分」的堆叠惩罚，改为每张已装的牌加 `MainHostCardScore`（0.25 个词条分），直到主技能装满 `MainHostCardCap`（4 张）；装满 4 张之后，按原规则同样扣分（与「已有 4 张时新牌换槽」一致），让构筑围绕一个主技能叠到 4 张。
 - **顺手输出**（`PokeBody`）：在终局抢圈、追持章者、设伏、抢空投、走向目标或漫游时，身体只是在走路或保持走路，且视野内有对手选手在某个就绪的 Q/W/E 射程内，就对最近的那个放出去，不把技能一直攥在手里（DEV 决策样本：终局离对手 7 m 内时 75% 的决策有技能就绪，只有 7% 在施法）。不交冲刺；持章者只对进入普攻距离的对手出手；正在喷漆或读条时不打断。
-- **同场对照**（仅 DEV 遥测）：`-LDAILegacySeats=0,2,4` 列出的 AI 席位按 2026-12 AI 智能增强之前的策略行动（威胁档案、冲刺预留、残血收尾、恢复中清野、回头拼、终局重整、走位优先、集火、先控后打、危险记忆、主技能、顺手输出全部关闭）；`-LDAITacticsOff=1:20,3:120` 按席位关掉 `LDOpponentTactic` 中的单项（十六进制位），用于逐项排查，同一局里新旧策略直接对抗。每名 AI 绑定时记录一行 `LD_AI_TACTICS contender=… slot=… legacy=0|1 off=<位>`；`LD_AI_SAMPLE` 另记 `ready`（就绪且付得起的技能槽位）和 `source`。正式对局中该开关始终关闭。
+- **预判撤退 / 对拼中止损**（`Decide`，`LDOpponentTactic::Foresight`）：撤退线不只是固定血量。野外阶段，血量在撤退线之上、恢复线之下，且获取半径内有对手选手时：按最近几次决策平滑出的掉血速率（`HurtPerMs`，`HurtSmoothing`）撑不过 `ForesightLeadMs`（3 s，乘以个性的 `LeadBp`）且威胁档案胜率不到一半，就提前进入恢复；正在打的对手的胜率跌破个性的 `BailWinBp` 时同样脱离。终局阶段不撤退，不受影响。
+- **记仇**（`NoteDeath`）：阵亡时，最近 `GrudgeBlameMs`（3 s）内最后一个被记为打伤自己的对手记一次击杀，并记下这次击杀的速率（自身血量上限 ÷ 这一轮挨打的时长，至少 `GrudgeMinKillMs`）。此后对他的伤害率估计不低于该速率的 `GrudgeWeight`（一半）。只用自己的血量和视野。
+- **战斗个性**（`ELDOpponentPersona`，`PersonaTerms`）：每名 AI 整局扮演一种原型，绑定时按「席位 + 对局代数」轮转分配，同一局里 7 名 AI 覆盖全部原型。原型只改策略自己的阈值，不给任何信息、属性或冷却优势：
+
+  | 原型 | 开战胜率线 | 避战线 | 脱离线 | 撤退提前量 | 第三人加成 | 榜首权重 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 均衡 balanced | 35% | 25% | 25% | 1.0× | 70% | 0 |
+  | 狂战 berserker | 25% | 15% | 15% | 0.6× | 70% | 0 |
+  | 求生 survivor | 45% | 35% | 35% | 1.5× | 70% | 0 |
+  | 投机 opportunist | 40% | 25% | 30% | 1.0× | 50% | +10% |
+  | 猎手 hunter | 30% | 20% | 20% | 0.8× | 70% | +25% |
+
+  「第三人加成」是对手被第三人缠住时自己击杀时间的折算（越低越看重捡漏）；「榜首权重」加在集火打分里热搜榜首的胜率上。
+- **第三轮阈值均为占位**（2026-12-21，待 PO 确认）：`ForesightLeadMs` 3 s、`HurtSmoothing` 0.3、`GrudgeBlameMs` 3 s、`GrudgeStreakGapMs` 5 s、`GrudgeMinKillMs` 1.5 s、`GrudgeWeight` 0.5，以及上表各原型的数值。开关位：预判撤退 / 对拼中止损 `0x1000`、记仇 `0x2000`、战斗个性 `0x4000`，`-LDAITacticsOff=<席位>:7000` 一次关掉三项。
+- **决策追踪**（`FLDOpponentTrace`，仅 `LogLDAI Verbose`）：`LD_AI_SAMPLE` 另记 `persona`、`win_bp`（对最近可见对手的档案胜率）、`hurt_per_s` 与 `lasts_ms`（当前掉血速率和按此还能撑多久）、`bailed`（本次决策触发了预判撤退）、`errands`（本次权衡过的差事，`种类:每秒经验当量`，255 为打野，其余为 `EErrand` 序号）。
+- **同场对照**（仅 DEV 遥测）：`-LDAILegacySeats=0,2,4` 列出的 AI 席位按 2026-12 AI 智能增强之前的策略行动（威胁档案、冲刺预留、残血收尾、恢复中清野、回头拼、终局重整、走位优先、集火、先控后打、危险记忆、主技能、顺手输出、预判撤退、记仇、战斗个性全部关闭）；`-LDAITacticsOff=1:20,3:120` 按席位关掉 `LDOpponentTactic` 中的单项（十六进制位），用于逐项排查，同一局里新旧策略直接对抗。每名 AI 绑定时记录一行 `LD_AI_TACTICS contender=… slot=… legacy=0|1 off=<位> persona=<原型>`；`LD_AI_SAMPLE` 另记 `ready`（就绪且付得起的技能槽位）和 `source`。`python -B Scripts\CompareOpponentTactics.py <Telemetry.log>… [--by off|persona|slot]` 按开关位、个性或席位给每名 AI 的击杀、死亡、击杀减死亡分组，输出均值和自助法 95% 区间，以及组间击杀数；两种座位顺序的日志一起传入，座位本身的优势才会抵消。正式对局中该开关始终关闭。
 - **自动强化实验**开启时，AI 会为宿主技能攒劲到门槛（有最长等待），见[自动强化实验](COMBAT_AND_GROWTH.md#自动强化实验)。
 - **交章拦截**：合格守方占圈是暂停，不是清零。未抗断的有效眩晕或携带者实际出圈才使其重读；不能从击退命中推断读条已断，钉墙（Phase 2C，非眩晕）同样不断读。`TurfBody` 仍按公共徽章与可见对手选目标，不获得对手的隐藏移动轨迹。
-- **决策样本**：用 `.\Scripts\RunDemoOpponentCheck.ps1 -Telemetry -Accelerated -MatchCount 5 -AICount 7 -LogCmds "LogLDAI Verbose"` 运行 DEV 遥测对局时，每次决策额外记录一条 `LD_AI_SAMPLE schema=1`；运行 `python -B Scripts\ExportOpponentDecisionSamples.py <Telemetry.log>` 可导出为 `DecisionSamples.jsonl`。样本只含 AI 自己的生命、等级和 XP、公开阶段、可见对手 / 营地成员数量与最近距离、公开事件摘要，以及所选模式、原因、身体 / 构筑动作和公共 POI；不记录隐藏对手状态。每行含比赛时间和累计 XP，可按 `contender + gen + life + t_ms` 排序，并以相邻样本 XP 差值作短期成长结果代理。模式、原因、动作字段是 `LDOpponentPolicy.h` 中对应枚举的数值。该日志是离线分析数据，不会改变决策；UE 日志默认级别不显示它。
+- **决策样本**：用 `.\Scripts\RunDemoOpponentCheck.ps1 -Telemetry -Accelerated -MatchCount 5 -AICount 7 -LogCmds "LogLDAI Verbose"` 运行 DEV 遥测对局时，每次决策额外记录一条 `LD_AI_SAMPLE schema=2`（schema 2 在 1 的基础上加 `ready`、`source` 与决策追踪字段；导出脚本两种都读）；运行 `python -B Scripts\ExportOpponentDecisionSamples.py <Telemetry.log>` 可导出为 `DecisionSamples.jsonl`。样本只含 AI 自己的生命、等级和 XP、公开阶段、可见对手 / 营地成员数量与最近距离、公开事件摘要，以及所选模式、原因、身体 / 构筑动作和公共 POI；不记录隐藏对手状态。每行含比赛时间和累计 XP，可按 `contender + gen + life + t_ms` 排序，并以相邻样本 XP 差值作短期成长结果代理。模式、原因、动作字段是 `LDOpponentPolicy.h` 中对应枚举的数值。该日志是离线分析数据，不会改变决策；UE 日志默认级别不显示它。
 
 ## 终局
 
