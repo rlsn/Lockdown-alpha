@@ -626,8 +626,8 @@ class ApprovedDemoData(unittest.TestCase):
             # Phase 2F 终局 AI: ≥2 rivals on the main route make a carrier detour, ≥2 brawling on the bridge send others by the side.
             ("AI.RouteBlockCount", 2), ("AI.BridgeBrawlCount", 2),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
-            ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 6),
-            ("CARDS.RerollsPerRest", 2), ("CARDS.RerollWeightFade", 2),
+            ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
+            ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
             ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.RecipeCompleteScore", 5), ("AI.LeaderHuntMaxLevelGap", 5), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
             ("CARDS.SkipPoints", 2), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 5), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 5), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
