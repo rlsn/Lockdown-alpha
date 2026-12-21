@@ -2991,7 +2991,7 @@ bool FLDGrowthCardsRerollTest::RunTest(const FString& Parameters)
     bool bDrawn = false;
     LDProgression::RefreshCardOffer(Content, Build, Progression, Secret, Contender, bDrawn);
     if (!TestTrue(TEXT("An offer is current"), bDrawn)) { return false; }
-    bool bGood = TestEqual(TEXT("Three free rerolls at match start"), LDProgression::CardRerollsLeft(Progression), 3);
+    bool bGood = TestEqual(TEXT("Six free rerolls at match start"), LDProgression::CardRerollsLeft(Progression), 6);
     // Spec §4.4: the n-th reroll of one offer draws from its own seed with the weights of n rerolls; a new offer starts at none.
     const auto DrawnAs = [&](const FLDCardOfferState& Offer, uint32 Rerolls)
     {
@@ -3002,7 +3002,7 @@ bool FLDGrowthCardsRerollTest::RunTest(const FString& Parameters)
     };
     bGood &= TestTrue(TEXT("A new offer draws with no reroll's fade"), DrawnAs(*Progression.CardOffer, 0));
     TSet<FName> Seen(Progression.CardOffer->Options);
-    for (int32 Reroll = 1; Reroll <= 3; ++Reroll)
+    for (int32 Reroll = 1; Reroll <= 6; ++Reroll)
     {
         FLDProgressionState Out;
         const FGuid Before = Progression.CardOffer->OfferId;
@@ -3010,7 +3010,7 @@ bool FLDGrowthCardsRerollTest::RunTest(const FString& Parameters)
             Progression, Before, Secret, Contender, Live(), Out), ELDGrowthReason::None);
         bGood &= TestTrue(FString::Printf(TEXT("Reroll %d spends one and draws a new offer of three"), Reroll),
             Out.CardOffer.IsSet() && Out.CardOffer->OfferId != Before && Out.CardOffer->Options.Num() == 3
-            && Out.CardOffer->Revision > Progression.CardOffer->Revision && LDProgression::CardRerollsLeft(Out) == 3 - Reroll);
+            && Out.CardOffer->Revision > Progression.CardOffer->Revision && LDProgression::CardRerollsLeft(Out) == 6 - Reroll);
         bGood &= TestTrue(FString::Printf(TEXT("Reroll %d draws with the weights of %d rerolls"), Reroll, Reroll),
             Out.CardOffer.IsSet() && DrawnAs(*Out.CardOffer, uint32(Reroll)));
         Seen.Append(Out.CardOffer->Options);
@@ -3020,7 +3020,7 @@ bool FLDGrowthCardsRerollTest::RunTest(const FString& Parameters)
     FLDProgressionState Out;
     bGood &= GrowthTestReason(*this, TEXT("No reroll left"), LDProgression::ApplyRerollCards(Content, Build, Progression,
         Progression.CardOffer->OfferId, Secret, Contender, Live(), Out), ELDGrowthReason::NoReroll);
-    // Each mid-match rest grants one more (LDGrowthDirector::GrantRestRerolls adds CARDS.RerollsPerRest).
+    // Each mid-match rest grants two more (LDGrowthDirector::GrantRestRerolls adds CARDS.RerollsPerRest).
     Progression.CardRerollsGranted += Content.Parameters.Cards.RerollsPerRest;
     bGood &= TestEqual(TEXT("Two more per rest"), Content.Parameters.Cards.RerollsPerRest, 2)
         && GrowthTestReason(*this, TEXT("A rest reroll"), LDProgression::ApplyRerollCards(Content, Build, Progression,
